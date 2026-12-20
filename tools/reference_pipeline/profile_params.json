@@ -1,0 +1,106 @@
+{
+  "about": "Generator settings derived from the owner's black-and-white reference sample. No images, names, captions, or keywords from the archive.",
+  "references": 497,
+  "line_density": 0.22,
+  "ink_contrast": 0.251,
+  "mid_tone_lightness": 0.679,
+  "typical_aspect": 0.9,
+  "clusters": [
+    {
+      "id": 0,
+      "size": 11,
+      "line_density": 0.17,
+      "ink_contrast": 0.243,
+      "lightness": 0.409,
+      "aspect": 1.252
+    },
+    {
+      "id": 1,
+      "size": 106,
+      "line_density": 0.352,
+      "ink_contrast": 0.3,
+      "lightness": 0.788,
+      "aspect": 0.845
+    },
+    {
+      "id": 2,
+      "size": 32,
+      "line_density": 0.176,
+      "ink_contrast": 0.213,
+      "lightness": 0.51,
+      "aspect": 0.8
+    },
+    {
+      "id": 3,
+      "size": 42,
+      "line_density": 0.245,
+      "ink_contrast": 0.273,
+      "lightness": 0.571,
+      "aspect": 0.728
+    },
+    {
+      "id": 4,
+      "size": 31,
+      "line_density": 0.249,
+      "ink_contrast": 0.312,
+      "lightness": 0.713,
+      "aspect": 0.947
+    },
+    {
+      "id": 5,
+      "size": 41,
+      "line_density": 0.242,
+      "ink_contrast": 0.278,
+      "lightness": 0.604,
+      "aspect": 0.926
+    },
+    {
+      "id": 6,
+      "size": 52,
+      "line_density": 0.127,
+      "ink_contrast": 0.161,
+      "lightness": 0.908,
+      "aspect": 1.0
+    },
+    {
+      "id": 7,
+      "size": 39,
+      "line_density": 0.17,
+      "ink_contrast": 0.254,
+      "lightness": 0.415,
+      "aspect": 0.802
+    },
+    {
+      "id": 8,
+      "size": 65,
+      "line_density": 0.19,
+      "ink_contrast": 0.239,
+      "lightness": 0.838,
+      "aspect": 1.0
+    },
+    {
+      "id": 9,
+      "size": 26,
+      "line_density": 0.082,
+      "ink_contrast": 0.151,
+      "lightness": 0.664,
+      "aspect": 0.908
+    },
+    {
+      "id": 10,
+      "size": 15,
+      "line_density": 0.179,
+      "ink_contrast": 0.206,
+      "lightness": 0.495,
+      "aspect": 1.317
+    },
+    {
+      "id": 11,
+      "size": 37,
+      "line_density": 0.164,
+      "ink_contrast": 0.278,
+      "lightness": 0.535,
+      "aspect": 0.782
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "note": "20 neutral neighbourhood scenes; no character or franchise names; no text.",
+  "scenes": [
+    {
+      "id": "batch-01",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a cat and a dog trading insults over a fish, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-02",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, two neighbours arguing across a garden fence, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-03",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a mouse stealing a crust from a table of judges, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-04",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a teapot boiling over in a kitchen window, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-05",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a cat balancing on a fence at night, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-06",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a dog digging up a flowerbed while a cat watches, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-07",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a fish market with a cat in the crowd, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-08",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, children playing hopscotch in a narrow street, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-09",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a postman stuck behind a bicycle and a cat, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-10",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a line of pigeons on a wire above a street, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-11",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a cat hiding inside a mailbox, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-12",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a sleepy neighbourhood street corner with a wandering dog, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-13",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a shopkeeper chasing a cat out of a bakery, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-14",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a dog wearing a bow tie on a park bench, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-15",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a cat and a mouse sharing a park bench, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-16",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a laundry line tangled with a kite and a cat, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-17",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a grumpy old man and a dog on a porch, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-18",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a bus stop with a dog, a cat and a dropped umbrella, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-19",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a window cleaner watched by a cat, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "batch-20",
+      "prompt": "black and white ink illustration, crosshatching, tiny figures, comic strip panel feel, a rooftop cat looking down at a barking dog, small gestures and motion marks, open paper, neighbourhood street feel, full-bleed illustration, no book, no page, no frame, no text"
+    }
+  ]
+}

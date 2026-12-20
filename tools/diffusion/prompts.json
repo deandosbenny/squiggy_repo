@@ -1,0 +1,29 @@
+{
+  "note": "Neutral neighbourhood scenes for the style benchmark. No character names, no franchise names, no text in the image.",
+  "scenes": [
+    {
+      "id": "sidewalk-argument",
+      "prompt": "black and white ink illustration, a small cat and a dog arguing over a fish on a sunny neighbourhood sidewalk, tiny figures, crosshatching, comic strip panel feel, open paper, no text, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "judges-table",
+      "prompt": "black and white engraving, a long table of solemn judges, a mouse stealing a crust in the corner, tiny details, open paper, no text, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "moonlit-fence",
+      "prompt": "black and white ink drawing, moonlit village street, a cat balancing on a fence, narrow channels of shadow between islands of paper, no text, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "garden-gossip",
+      "prompt": "black and white ink illustration, two neighbours talking over a garden fence, a dog digging, scattered leaves, small gestures, no text, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "kitchen-teapot",
+      "prompt": "black and white newspaper-strip style illustration, a teapot argument seen through a kitchen window, small gestures and motion marks, no text, full-bleed illustration, no book, no page, no frame, no text"
+    },
+    {
+      "id": "fish-market",
+      "prompt": "black and white ink, a fish market scene with a cat in the crowd, small mischievous action, dense small details, no text, full-bleed illustration, no book, no page, no frame, no text"
+    }
+  ]
+}

@@ -134,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/generate":
                 return self._json(200, generate.start(data.get("context", ""), str(data.get("size", "384")),
                                                       int(data.get("steps", 8)), bool(data.get("include_cat", False)),
-                                                      data.get("seed")))
+                                                      data.get("seed"), bool(data.get("pattern", False))))
             if self.path == "/api/ab/pick":
                 return self._json(200, features.ab_pick(data.get("winner", ""), data.get("loser", "")))
             if self.path == "/api/batch":

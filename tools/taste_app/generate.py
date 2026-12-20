@@ -305,7 +305,13 @@ _lock = threading.Lock()
 _state = {"state": "idle", "run": None, "started": None, "message": "No generation running."}
 
 
-def build_prompt(context: str, include_cat: bool = True, style=None) -> str:
+PATTERN_BASE = ("seamless repeating pattern filling the whole square edge to edge, pattern continues beyond every edge, "
+                "flat all-over doodle pattern, soft graphite pencil on warm cream sketch paper, simple wobbly uneven "
+                "outlines, sparse parallel hatching, distinct block shading, exaggerated mismatched proportions, "
+                "lots of empty paper between motifs, no border, no frame, no text, no letters, not a photograph")
+
+
+def build_prompt(context: str, include_cat: bool = True, style=None, pattern: bool = False) -> str:
     """Build the full prompt in the correct order per Gemini handoff.
 
     Order:
@@ -331,6 +337,8 @@ def build_prompt(context: str, include_cat: bool = True, style=None) -> str:
     text = " ".join(text.replace(" ,", ",").split()).strip(" ,")
     text = re.sub(r"^(please\s+)?(generate|create|make|draw)\s+(me\s+)?(an?\s+|the\s+)?(image|picture|illustration)\s+(of\s+)?", "", text, flags=re.I)
     low = text.lower()
+    if pattern:
+        return ", ".join(x for x in (text, PATTERN_BASE) if x)
     parts = []
 
     # 1. User's scene text (already stripped of phrasing and avoid_words)
@@ -467,14 +475,16 @@ def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: 
     _state.update(state="done" if result.get("ok") else "failed", message=message)
 
 
-def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = False, seed=None) -> dict:
+def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = False, seed=None, pattern: bool = False) -> dict:
     if size not in SIZES:
         raise ValueError("size must be 384 or 512")
     if not (4 <= steps <= 20):
         raise ValueError("steps must be between 4 and 20")
     style = load_style()
-    prompt = build_prompt(context, include_cat, style)
+    prompt = build_prompt(context, include_cat, style, pattern=pattern)
     _, negative = compose_style(style)
+    if pattern:
+        negative = style.get("negative", "")
     if not SD.exists() or not MODELS.exists():
         raise ValueError("The image runner or model is not installed.")
     with _lock:
@@ -486,7 +496,7 @@ def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = F
         (run / "prompt.json").write_text(json.dumps(
             {"context": context, "prompt": prompt, "negative": negative, "size": size, "steps": steps,
              "cfg_scale": 1.0, "sampler": "euler", "house_style": style,
-             "seed": seed, "backend": BACKEND, "include_cat": include_cat}, indent=2), encoding="utf-8")
+             "seed": seed, "backend": BACKEND, "include_cat": include_cat, "pattern": pattern}, indent=2), encoding="utf-8")
         _state.update(state="running", run=run.name, started=time.time(),
                       message="Generating on CPU (Vulkan disabled: blank-image bug)…")
     threading.Thread(target=_finish, args=(run, prompt, size, steps, seed, negative), daemon=True).start()

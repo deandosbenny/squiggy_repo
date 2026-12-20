@@ -132,6 +132,7 @@ footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
     <label class="hint">Size <select id="gSize"><option value="384">384 px (fast)</option><option value="512">512 px (sharper)</option></select></label>
     <label class="hint">Steps <input id="gSteps" type="number" min="4" max="20" value="8" style="width:70px"></label>
     <label class="hint">Seed <input id="gSeed" placeholder="new" style="width:110px"></label>
+    <label class="hint"><input type="checkbox" id="gPattern"> Pattern mode (seamless all-over, no focal subject)</label>
     <button class="btn" id="genBtn" onclick="generate()">Generate</button>
   </div>
   <div id="genBox" style="display:none;margin-top:14px">
@@ -272,7 +273,7 @@ function showProgress(s){const box=$('genBox');const busy=s.state==='running';$(
   $('genBar').style.width=(p.percent||0)+'%';
   $('genText').textContent=`Generating ${s.run}: step ${p.step} of ${p.total??'?'} (${p.percent||0}%)`+(p.eta?` · about ${p.eta} left`:'')+(s.elapsed!=null?` · ${s.elapsed}s elapsed`:'')+'. The Generate button unlocks when this finishes.'}
 async function generate(){if(genTimer&&$('genBtn').disabled){return}const context=$('gCtx').value.trim();const seed=$('gSeed').value.trim();
-  const r=await api('/api/generate',{context,size:$('gSize').value,steps:parseInt($('gSteps').value,10),include_cat:false,seed:seed||null});
+  const r=await api('/api/generate',{context,size:$('gSize').value,steps:parseInt($('gSteps').value,10),include_cat:false,seed:seed||null,pattern:$('gPattern').checked});
   if(!r.ok){alert(r.message||'Could not start');return}
   pollGen()}
 let genTimer=null;

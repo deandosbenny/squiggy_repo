@@ -144,7 +144,10 @@ def replace_image(cfg, old_url, filename, payload, mode, new_name="", alt=""):
     site = site_path(cfg)
     if not old_url.startswith("/assets/img/"):
         raise ValueError("old_url must start with /assets/img/")
-    old_path = site / MEDIA_ROOT / old_url[len("/assets/img/"):]
+    media_root = (site / MEDIA_ROOT).resolve()
+    old_path = (media_root / old_url[len("/assets/img/"):]).resolve()
+    if media_root not in old_path.parents:
+        raise ValueError("image path must stay inside src/img/")
     if not old_path.is_file():
         raise FileNotFoundError(f"No such image: {old_url}")
     ext = old_path.suffix.lower()

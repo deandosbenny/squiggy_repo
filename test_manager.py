@@ -156,5 +156,44 @@ class TestMedia(unittest.TestCase):
         self.assertEqual(items[0]["width"], 80)
 
 
+class TestSecurity(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.site = self.tmp / "site"
+        (self.site / "src/img/blog").mkdir(parents=True)
+        (self.site / "src/img/blog/secret.webp").write_bytes(b"x")
+        self.cfg = {"site_path": str(self.site)}
+        self.png = io.BytesIO()
+        Image.new("RGB", (80, 60), (10, 200, 90)).save(self.png, "PNG")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_replace_rejects_path_traversal(self):
+        (self.site / "outside.webp").write_bytes(b"keep")
+        with self.assertRaises(ValueError):
+            media.replace_image(self.cfg, "/assets/img/../../outside.webp", "a.png",
+                                self.png.getvalue(), "rename", "x", "alt")
+        self.assertTrue((self.site / "outside.webp").exists())
+
+    def test_writes_need_token_and_local_origin(self):
+        from deandos_manager import web
+        from io import BytesIO
+        from unittest import mock
+        web.Handler.cfg = {"manager_port": 8798}
+        web.Handler.token = "tok123"
+        h = web.Handler.__new__(web.Handler)
+        h.cfg = web.Handler.cfg
+        h.token = web.Handler.token
+        h.headers = {"X-Deandos-Token": "tok123"}
+        self.assertTrue(h._write_ok())
+        h.headers = {}
+        self.assertFalse(h._write_ok())
+        h.headers = {"X-Deandos-Token": "tok123", "Origin": "https://evil.example"}
+        self.assertFalse(h._write_ok())
+        h.headers = {"X-Deandos-Token": "tok123", "Origin": "http://127.0.0.1:8798"}
+        self.assertTrue(h._write_ok())
+
+
 if __name__ == "__main__":
     unittest.main()

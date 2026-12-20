@@ -16,6 +16,7 @@ Routes (see docs/ARCHITECTURE.md for the request/response shapes):
   POST /api/media/replace     replace an image (query: old, mode, new_name, alt; raw body)
 """
 import json
+import secrets
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,6 +38,7 @@ def _q(qs, key, default=""):
 class Handler(BaseHTTPRequestHandler):
     cfg = None
     services = None
+    token = None
 
     def log_message(self, *args):
         pass  # keep the console quiet; errors are returned to the UI
@@ -53,6 +55,18 @@ class Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         return host.startswith("127.0.0.1") or host.startswith("localhost")
 
+    def _write_ok(self):
+        """POSTs need this manager's per-start token and a localhost Origin (if one is sent).
+
+        A web page on another site cannot read the token and cannot set the custom
+        header without a CORS preflight, which this server never grants.
+        """
+        port = self.cfg["manager_port"]
+        origin = self.headers.get("Origin")
+        if origin and origin not in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+            return False
+        return secrets.compare_digest(self.headers.get("X-Deandos-Token", ""), self.token)
+
     def _body(self):
         length = int(self.headers.get("Content-Length", "0") or 0)
         return self.rfile.read(length) if length else b""
@@ -63,7 +77,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"ok": False, "message": "bad host"})
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
-            page = UI_PATH.read_text(encoding="utf-8").replace("__PREVIEW__", str(self.cfg["preview_port"]))
+            page = (UI_PATH.read_text(encoding="utf-8")
+                    .replace("__PREVIEW__", str(self.cfg["preview_port"]))
+                    .replace("__TOKEN__", self.token))
             body = page.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -93,8 +109,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ POST
     def do_POST(self):
-        if not self._host_ok():
-            return self._json(403, {"ok": False, "message": "bad host"})
+        if not self._host_ok() or not self._write_ok():
+            return self._json(403, {"ok": False, "message": "request not allowed (missing token or foreign origin)"})
         url = urlparse(self.path)
         path, qs = url.path, parse_qs(url.query)
         try:
@@ -133,6 +149,7 @@ def serve(cfg):
     """Start the manager. Blocks until interrupted."""
     Handler.cfg = cfg
     Handler.services = Services(cfg)
+    Handler.token = secrets.token_urlsafe(32)
     port = int(cfg["manager_port"])
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"Deandos Manager at http://127.0.0.1:{port}/", flush=True)

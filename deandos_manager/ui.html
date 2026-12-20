@@ -78,7 +78,8 @@ pre{white-space:pre-wrap;background:#eee;padding:10px;border-radius:8px;font-siz
 // ---- helpers ----
 const $=(id)=>document.getElementById(id);
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-async function j(url,opts){const r=await fetch(url,opts);return r.json()}
+const H={'X-Deandos-Token':'__TOKEN__'};
+async function j(url,opts){opts=Object.assign({},opts||{});opts.headers=Object.assign({},H,opts.headers||{});const r=await fetch(url,opts);return r.json()}
 
 // ---- tabs ----
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
@@ -103,11 +104,11 @@ async function svc(name,action){const r=await j('/api/service',{method:'POST',he
 // ---- media ----
 async function uploadContent(){const f=$('up-file').files[0];if(!f){alert('Choose an image first.');return}
  const q=new URLSearchParams({kind:'content',section:$('up-section').value,slug:$('up-slug').value,role:$('up-role').value,alt:$('up-alt').value,filename:f.name});
- $('up-out').textContent='Uploading…';const r=await fetch('/api/media/upload?'+q,{method:'POST',body:f});const d=await r.json();
+ $('up-out').textContent='Uploading…';const r=await fetch('/api/media/upload?'+q,{method:'POST',body:f,headers:H});const d=await r.json();
  $('up-out').textContent=JSON.stringify(d,null,2);if(d.ok){loadMedia();}}
 async function uploadUi(){const f=$('ui-file').files[0];if(!f){alert('Choose a file first.');return}
  const q=new URLSearchParams({kind:'ui',name:$('ui-name').value,filename:f.name});
- const r=await fetch('/api/media/upload?'+q,{method:'POST',body:f});const d=await r.json();$('ui-out').textContent=JSON.stringify(d,null,2);if(d.ok)loadMedia();}
+ const r=await fetch('/api/media/upload?'+q,{method:'POST',body:f,headers:H});const d=await r.json();$('ui-out').textContent=JSON.stringify(d,null,2);if(d.ok)loadMedia();}
 async function loadMedia(){const d=await j('/api/media');
  if(!d.items.length){$('medialist').textContent='No images found.';return}
  $('medialist').innerHTML='<table><tr><th></th><th>File</th><th>Size</th><th>Used by</th><th></th></tr>'+d.items.map(i=>
@@ -120,12 +121,12 @@ async function replaceImg(url){const f=await pickFile();if(!f)return;
  if(!mode)return; let newName='',alt='';
  if(mode==='rename'){newName=prompt('New file name (without extension). Leave blank to generate one from the old name.','')||''; alt=prompt('Alt text (needed for entry images; leave blank for decorative art)','')||'';}
  const q=new URLSearchParams({old:url,mode,new_name:newName,alt,filename:f.name});
- const r=await fetch('/api/media/replace?'+q,{method:'POST',body:f});const d=await r.json();alert(d.ok?('Replaced. '+(d.updated_files?d.updated_files.length:0)+' file(s) updated.'):('Not replaced: '+(d.message||'error')));loadMedia();}
+ const r=await fetch('/api/media/replace?'+q,{method:'POST',body:f,headers:H});const d=await r.json();alert(d.ok?('Replaced. '+(d.updated_files?d.updated_files.length:0)+' file(s) updated.'):('Not replaced: '+(d.message||'error')));loadMedia();}
 function pickFile(){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=()=>res(i.files[0]);i.click();})}
 
 // ---- import ----
 async function importDoc(){const f=$('imp-file').files[0];if(!f){alert('Choose a .docx file first.');return}
- $('imp-out').textContent='Importing…';const r=await fetch('/api/import?section='+$('imp-section').value+'&filename='+encodeURIComponent(f.name),{method:'POST',body:f});
+ $('imp-out').textContent='Importing…';const r=await fetch('/api/import?section='+$('imp-section').value+'&filename='+encodeURIComponent(f.name),{method:'POST',body:f,headers:H});
  const d=await r.json();$('imp-out').textContent=JSON.stringify(d,null,2);if(d.ok)refresh();}
 
 // ---- publish ----

@@ -1,7 +1,7 @@
 """Starts and stops the two background processes the editor needs.
 
   proxy    `npx decap dev`                      Decap editor backend, port 8081
-  preview  `npx eleventy --serve` (_preview/)   site preview + editor page, port 8083
+  preview  preview.py: eleventy --watch + localhost-only server (_preview/), port 8083
 
 Process IDs are remembered in STATE_DIR/services.json so the manager can stop
 processes it started. Processes started by hand are not tracked.
@@ -10,6 +10,8 @@ import json
 import os
 import signal
 import subprocess
+import sys
+from pathlib import Path
 
 from .config import STATE_DIR, node_env, site_path
 
@@ -50,8 +52,8 @@ class Services:
         if name == "proxy":
             cmd = ["npx", "decap", "dev", "--port", str(self.cfg["proxy_port"])]
         else:
-            cmd = ["npx", "eleventy", "--serve", "--port", str(self.cfg["preview_port"]),
-                   "--output=_preview", "--quiet"]
+            cmd = [sys.executable, str(Path(__file__).with_name("preview.py")),
+                   str(self.site), str(self.cfg["preview_port"])]
         with open(STATE_DIR / f"{name}.log", "a") as log:
             proc = subprocess.Popen(cmd, cwd=self.site, env=node_env(self.cfg),
                                     stdout=log, stderr=log, start_new_session=True)

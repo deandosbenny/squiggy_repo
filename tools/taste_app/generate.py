@@ -57,7 +57,24 @@ def status():
     return dict(_state)
 
 
-def start(context: str, size: str = "384", steps: int = 12, include_cat: bool = True) -> dict:
+def history(limit: int = 40):
+    """Past runs, newest first, with the prompt and seed so any result can be reused."""
+    rows = []
+    if not CANDS.exists():
+        return rows
+    for folder in sorted(CANDS.iterdir(), reverse=True):
+        meta = folder / "prompt.json"
+        if folder.is_dir() and meta.exists():
+            data = json.loads(meta.read_text(encoding="utf-8"))
+            rows.append({"run": folder.name, "context": data.get("context", ""), "size": data.get("size"),
+                         "steps": data.get("steps"), "seed": data.get("seed"),
+                         "images": sorted(p.name for p in folder.glob("*.png"))})
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+def start(context: str, size: str = "384", steps: int = 12, include_cat: bool = True, seed=None) -> dict:
     if size not in SIZES:
         raise ValueError("size must be 384 or 512")
     if not (4 <= steps <= 20):
@@ -70,21 +87,22 @@ def start(context: str, size: str = "384", steps: int = 12, include_cat: bool = 
             raise ValueError("A generation is already running. Wait for it to finish.")
         run = CANDS / datetime.now().strftime("%Y%m%dT%H%M%S")
         run.mkdir(parents=True, exist_ok=True)
+        seed = int(seed) if seed not in (None, "") else int(time.time() * 1000) % 1000000
         (run / "prompt.json").write_text(json.dumps(
             {"context": context, "prompt": prompt, "negative": NEGATIVE, "size": size, "steps": steps,
-             "backend": BACKEND, "include_cat": include_cat}, indent=2), encoding="utf-8")
+             "seed": seed, "backend": BACKEND, "include_cat": include_cat}, indent=2), encoding="utf-8")
         _state.update(state="running", run=run.name, started=time.time(), message="Generating on the Intel GPU…")
-    threading.Thread(target=_run, args=(run, prompt, size, steps), daemon=True).start()
+    threading.Thread(target=_run, args=(run, prompt, size, steps, seed), daemon=True).start()
     return {"ok": True, "run": run.name, "prompt": prompt}
 
 
-def _run(run: Path, prompt: str, size: str, steps: int):
+def _run(run: Path, prompt: str, size: str, steps: int, seed: int):
     w, h = SIZES[size]
     out = run / "candidate-00.png"
     cmd = [str(SD), "--diffusion-model", str(MODELS / "z_image_turbo-Q4_K.gguf"),
            "--vae", str(MODELS / "vae.safetensors"), "--llm", str(LLM),
            "-p", prompt, "-n", NEGATIVE, "--cfg-scale", "1.0", "--steps", str(steps),
-           "-W", str(w), "-H", str(h), "--seed", str(int(time.time()) % 100000),
+           "-W", str(w), "-H", str(h), "--seed", str(seed),
            "--backend", BACKEND, "-o", str(out)]
     with (run / "log.txt").open("w", encoding="utf-8") as log:
         proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=os.environ.copy())

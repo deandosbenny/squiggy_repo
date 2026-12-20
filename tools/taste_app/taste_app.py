@@ -23,6 +23,7 @@ sys.path.insert(0, str(MANAGER))
 
 from deandos_manager import taste  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import features  # noqa: E402
 import generate  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
@@ -72,6 +73,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, taste.snapshot())
         elif url.path == "/api/generate/status":
             self._json(200, generate.status())
+        elif url.path == "/api/ab/next":
+            self._json(200, features.ab_next())
+        elif url.path == "/api/history":
+            self._json(200, {"runs": generate.history()})
+        elif url.path == "/api/ledger":
+            self._json(200, {"rows": features.ledger(), "slots": features.SLOTS})
         elif url.path == "/api/selections":
             self._json(200, {"selections": taste.list_selections()})
         elif url.path == "/api/taste/image":
@@ -105,8 +112,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.save_selection(data.get("name", "")))
             if self.path == "/api/generate":
                 return self._json(200, generate.start(data.get("context", ""), str(data.get("size", "384")),
-                                                      int(data.get("steps", 12)), bool(data.get("include_cat", True))))
-        except (ValueError, KeyError) as exc:
+                                                      int(data.get("steps", 12)), bool(data.get("include_cat", True)),
+                                                      data.get("seed")))
+            if self.path == "/api/ab/pick":
+                return self._json(200, features.ab_pick(data.get("winner", ""), data.get("loser", "")))
+            if self.path == "/api/batch":
+                return self._json(200, features.batch_mark(list(data.get("keys", [])), int(data.get("value", 0))))
+            if self.path == "/api/sheet":
+                return self._json(200, features.contact_sheet(list(data.get("keys", []))))
+            if self.path == "/api/placeholder":
+                return self._json(200, features.placeholder_export(data.get("key", ""), data.get("slot", ""),
+                                                                   data.get("name", "")))
+        except (ValueError, KeyError, FileNotFoundError) as exc:
             return self._json(400, {"ok": False, "message": str(exc)})
         self._json(404, {"ok": False, "message": "not found"})
 

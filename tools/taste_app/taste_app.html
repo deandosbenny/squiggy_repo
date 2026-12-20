@@ -4,102 +4,187 @@
 <style>
 :root{--ink:#111;--paper:#fff;--line:2px solid #111;--ok:#1d6b3a;--bad:#a11d1d;--warn:#8a5a00}
 *{box-sizing:border-box} body{margin:0;font:15px/1.45 system-ui,Segoe UI,sans-serif;color:var(--ink);background:#f6f6f3}
-header{background:var(--paper);border-bottom:3px solid var(--ink);padding:12px 20px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-header h1{font-size:20px;margin:0;margin-right:auto}
+header{background:var(--paper);border-bottom:3px solid var(--ink);padding:12px 20px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header h1{font-size:20px;margin:0;margin-right:auto} nav a{margin-left:10px;color:var(--ink);font-size:14px}
 main{padding:18px;max-width:1300px;margin:0 auto}
 .card{background:var(--paper);border:var(--line);border-radius:12px;padding:14px;margin-bottom:14px;box-shadow:3px 3px 0 var(--ink)}
-h2{margin:0 0 8px;font-size:17px} .hint{color:#555;font-size:13px}
+h2{margin:0 0 8px;font-size:17px} h3{margin:12px 0 6px;font-size:14px} .hint{color:#555;font-size:13px}
 .btn{font:inherit;background:var(--ink);color:var(--paper);border:var(--line);border-radius:999px;padding:5px 13px;cursor:pointer}
-.btn.ghost{background:var(--paper);color:var(--ink)} .btn.on{background:#1d6b3a;color:#fff}
-.btn.excl.on{background:var(--bad)} .btn.free.on{background:#1d4f8a;color:#fff}
+.btn.ghost{background:var(--paper);color:var(--ink)} .btn.on{background:#1d6b3a;color:#fff} .btn.bad{background:var(--bad);color:#fff}
+.btn.free.on{background:#1d4f8a;color:#fff} .btn.excl.on{background:var(--bad);color:#fff}
+.btn:focus{outline:3px solid #f0b400;outline-offset:2px}
+input,select,textarea{font:inherit;border:var(--line);border-radius:8px;padding:5px 9px;background:#fff}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
-.tile{background:var(--paper);border:1px solid #bbb;border-radius:10px;padding:8px}
+.tile{background:var(--paper);border:2px solid #bbb;border-radius:10px;padding:8px}
+.tile.focus{border-color:#f0b400;box-shadow:0 0 0 2px #f0b400}
+.tile.sel{background:#fff6d6}
 .thumb{width:100%;height:160px;object-fit:contain;background:#eee;border-radius:6px}
 .tag{font-size:12px;border-radius:6px;padding:1px 6px;display:inline-block;margin-top:4px}
 .tag.free{background:#dbe8f7} .tag.exclude{background:#f5d6d6} .tag.unset{background:#eee}
 .flag{color:var(--warn);font-weight:600;font-size:13px}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.compare img{width:100%;max-height:70vh;object-fit:contain;background:#eee;border-radius:8px}
+kbd{background:#eee;border:1px solid #999;border-radius:4px;padding:0 5px;font-size:12px}
 </style></head><body>
-<header><h1>Taste Ranker</h1><span id="counts" class="hint"></span></header>
+<header><h1>Taste Ranker</h1><span id="counts" class="hint"></span>
+<nav><a href="#generate">Generate</a><a href="#curate">Curate</a><a href="#ab">A/B</a><a href="#refs">References</a><a href="#export">Export</a></nav></header>
 <main>
-<div class="card">
-  <h2>How this works</h2>
-  <p class="hint"><b>Free</b> = this reference may be used as training data. <b>Exclude</b> = never used; generated images that look too similar are flagged. Unmarked references are not used at all. 👍/👎 mark your taste; the ranker learns from marks on <b>free</b> references and on generated images. The image model itself is never changed.</p>
-  <div class="row"><button class="btn" onclick="fit()">Fit ranker and re-score candidates</button><button class="btn ghost" onclick="load()">Refresh</button><span id="status" class="hint"></span></div>
+
+<div class="card" id="ranker-card">
+  <h2>Ranker</h2>
+  <p class="hint">Learns from free references (👍/👎) and from candidate marks, including A/B picks. The image model is never changed. Needs at least 2 likes and 2 dislikes.</p>
+  <div class="row"><button class="btn" onclick="fit()">Fit ranker and re-score</button><button class="btn ghost" onclick="load()">Refresh</button><span id="status" class="hint"></span></div>
   <p id="ranker" class="hint" style="margin-top:8px"></p>
 </div>
-<div class="card">
+
+<div class="card" id="generate">
   <h2>Generate a candidate</h2>
-  <p class="hint">Describe the scene you want. Your text is combined with the house style (black-and-white ink, open paper, no panels) and a cat unless you untick it. Names of characters or franchises are refused. Runs on the Intel GPU, one at a time; a 384 px image takes a few minutes.</p>
-  <textarea id="gCtx" rows="2" style="width:100%;font:inherit;padding:6px" placeholder="e.g. two neighbours arguing over a garden fence, a dog digging"></textarea>
+  <p class="hint">Your text is combined with the house style (black-and-white ink, open paper, no panels) and a cat unless you untick it. Names of characters or franchises are refused. Runs on the Intel GPU, one at a time.</p>
+  <textarea id="gCtx" rows="2" style="width:100%" placeholder="e.g. two neighbours arguing over a garden fence, a dog digging"></textarea>
   <div class="row" style="margin-top:8px">
     <label class="hint">Size <select id="gSize"><option value="384">384 px (fast)</option><option value="512">512 px (slower)</option></select></label>
     <label class="hint">Steps <input id="gSteps" type="number" min="4" max="20" value="12" style="width:70px"></label>
+    <label class="hint">Seed <input id="gSeed" placeholder="new" style="width:110px"></label>
     <label class="hint"><input id="gCat" type="checkbox" checked> include a cat</label>
-    <button class="btn" onclick="generate()">Generate</button>
-    <span id="gStatus" class="hint"></span>
+    <button class="btn" onclick="generate()">Generate</button><span id="gStatus" class="hint"></span>
   </div>
+  <h3>Prompt history (reuse any result)</h3>
+  <div id="history" class="hint">Loading…</div>
 </div>
-<div class="card">
-  <h2>My selections</h2>
-  <p class="hint">Save your current free, exclude, and like/dislike choices as a dated snapshot, so you can return to them.</p>
-  <div class="row"><input id="selName" placeholder="name, e.g. garden-scenes" style="font:inherit;padding:5px"><button class="btn" onclick="saveSel()">Save my selection</button></div>
-  <div id="selList" class="hint" style="margin-top:8px"></div>
+
+<div class="card" id="curate">
+  <h2>Curate candidates</h2>
+  <p class="hint">Click a tile to select it, or use the keys: <kbd>←</kbd><kbd>→</kbd> move, <kbd>1</kbd> like, <kbd>2</kbd> dislike, <kbd>0</kbd> clear, <kbd>Space</kbd> select, <kbd>C</kbd> compare two selected.</p>
+  <div class="row" style="margin-bottom:8px">
+    <button class="btn" onclick="batch(1)">Keep selected</button>
+    <button class="btn bad" onclick="batch(-1)">Reject selected</button>
+    <button class="btn ghost" onclick="batch(0)">Clear marks on selected</button>
+    <button class="btn ghost" onclick="sheet()">Contact sheet of selected</button>
+    <button class="btn ghost" onclick="compareSel()">Compare two selected</button>
+    <button class="btn ghost" onclick="clearSel()">Clear selection</button>
+    <span id="selCount" class="hint"></span>
+  </div>
+  <div id="compare" style="display:none;margin-bottom:12px"></div>
+  <div id="runs"></div>
 </div>
-<div class="card">
-  <h2>References</h2>
+
+<div class="card" id="ab">
+  <h2>A/B: which one is closer to what you want?</h2>
+  <p class="hint">Pick the better image. <kbd>←</kbd> left is better, <kbd>→</kbd> right is better, <kbd>S</kbd> skip. The loser is marked 👎.</p>
+  <div class="row"><button class="btn" onclick="abNext()">Next pair</button><span id="abStatus" class="hint"></span></div>
+  <div id="abPair" class="compare" style="margin-top:10px"></div>
+  <div class="row" id="abButtons" style="margin-top:8px;display:none"><button class="btn" onclick="abPick('left')">← Left is better</button><button class="btn" onclick="abPick('right')">Right is better →</button><button class="btn ghost" onclick="abNext()">Skip</button></div>
+</div>
+
+<div class="card" id="refs">
+  <h2>References (private)</h2>
+  <p class="hint"><b>Free</b> = may train the ranker. <b>Exclude</b> = never used; generated look-alikes are flagged.</p>
   <div class="row" style="margin-bottom:10px">
     <label class="hint">Cluster <select id="fCluster" onchange="render()"><option value="">all</option></select></label>
     <label class="hint">Policy <select id="fPolicy" onchange="render()"><option value="">all</option><option value="unset">unset</option><option value="free">free</option><option value="exclude">exclude</option></select></label>
     <span class="hint" id="refCount"></span>
   </div>
-  <div id="refs" class="grid"></div>
+  <div id="refsGrid" class="grid"></div>
 </div>
-<div class="card">
-  <h2>Generated candidates</h2>
-  <p class="hint">Scores are the ranker's view; higher is closer to what you liked. A warning means the image is very close to an excluded reference.</p>
-  <div id="runs"></div>
+
+<div class="card" id="export">
+  <h2>Placeholder export</h2>
+  <p class="hint">Crops a candidate to a site slot size and saves it to the placeholders folder, with a licence ledger line. Nothing is installed on the site until you do that in the Media tab.</p>
+  <div class="row"><label class="hint">Candidate <input id="xKey" placeholder="run/candidate-00.png" style="width:300px"></label>
+  <label class="hint">Slot <select id="xSlot"></select></label>
+  <label class="hint">Name <input id="xName" placeholder="garden-fence" style="width:180px"></label>
+  <button class="btn" onclick="exportPh()">Export placeholder</button></div>
+  <p class="hint">Tip: select one candidate and it fills the box automatically.</p>
+  <h3>Ledger (latest first)</h3>
+  <div id="ledger" class="hint">Loading…</div>
 </div>
 </main>
+
 <script>
-const TOKEN="__TOKEN__"; let S=null;
+const TOKEN="__TOKEN__"; let S=null, HIST=[], SEL=new Set(), FOCUS=0, CANDS=[], AB={a:null,b:null}, LEDGER=null;
 const $=id=>document.getElementById(id);
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path,body){const opts=body?{method:'POST',headers:{'Content-Type':'application/json','X-Taste-Token':TOKEN},body:JSON.stringify(body)}:{};
   const r=await fetch(path,opts);return r.json()}
-async function load(){S=await api('/api/taste');
+const get=p=>fetch(p).then(r=>r.json());
+
+async function load(){S=await get('/api/taste');
   const cl=$('fCluster'); if(!cl.dataset.ready){cl.innerHTML='<option value="">all</option>'+S.clusters.map(c=>`<option value="${c.id}">Cluster ${c.id} (${c.size})</option>`).join('');cl.dataset.ready=1}
+  if(!$('xSlot').dataset.ready){LEDGER=await get('/api/ledger');$('xSlot').innerHTML=Object.keys(LEDGER.slots).map(s=>`<option>${s}</option>`).join('');$('xSlot').dataset.ready=1}
   $('counts').textContent=`${S.counts.free} free · ${S.counts.exclude} excluded · ${S.references.length} references`;
   const r=S.ranker; $('ranker').innerHTML=`<span class="${r.ok?'':'hint'}">${esc(r.message||'')}${r.cv_accuracy!=null?' (cross-check '+Math.round(r.cv_accuracy*100)+'%)':''}</span>`;
-  render()}
-function tile(kind,key,img,extra,policy,rating){
-  const pol=policy||'unset';
-  const mk=(v,label,cls)=>`<button class="btn ghost ${cls}${(rating===v&&v!==0)?' on':''}" onclick="rate('${kind}','${esc(key)}',${v===rating?0:v})">${label}</button>`;
-  const pb=kind==='ref'?`<div class="row" style="margin-top:6px"><button class="btn ghost free ${pol==='free'?'on':''}" onclick="policy('${esc(key)}','${pol==='free'?'unset':'free'}')">Free</button><button class="btn ghost excl ${pol==='exclude'?'on':''}" onclick="policy('${esc(key)}','${pol==='exclude'?'unset':'exclude'}')">Exclude</button></div>`:'';
-  return `<div class="tile"><img class="thumb" loading="lazy" src="/api/taste/image?kind=${kind}&key=${encodeURIComponent(key)}" alt="">
-    ${kind==='ref'?`<span class="tag ${pol}">${pol}</span>`:''}${extra||''}
-    <div class="row" style="margin-top:6px">${mk(1,'👍','')}${mk(-1,'👎','')}</div>${pb}</div>`}
-function render(){
-  const cl=$('fCluster').value, pol=$('fPolicy').value;
-  let refs=S.references.filter(x=>(cl===''||String(x.cluster)===cl)&&(pol===''||x.policy===pol));
+  CANDS=S.runs.flatMap(run=>run.files.map(f=>({...f,run:run.run})));
+  renderRuns(); render(); loadHistory(); loadLedger(); }
+
+function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
+  const up=f.rating>0?'on':'', dn=f.rating<0?'bad':'';
+  return `<div class="tile ${sel?'sel':''} ${foc?'focus':''}" data-i="${i}" onclick="pickTile(${i},event)">
+    <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" alt="">
+    <div class="hint">${esc(f.key.split('/')[1])}${f.score!=null?' · score '+f.score:' · not scored'}</div>
+    ${f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''}
+    <div class="row" style="margin-top:4px"><button class="btn ghost ${up}" onclick="event.stopPropagation();rate('${esc(f.key)}',${f.rating>0?0:1})">👍</button><button class="btn ghost ${dn}" onclick="event.stopPropagation();rate('${esc(f.key)}',${f.rating<0?0:-1})">👎</button></div></div>`}
+function renderRuns(){ $('runs').innerHTML=S.runs.length?S.runs.map(run=>{const start=CANDS.findIndex(c=>c.run===run.run);
+  return `<h3>${esc(run.run)}</h3><div class="grid">${run.files.map((f,j)=>tileCand(f,start+j)).join('')}</div>`}).join(''):'<span class="hint">No generated candidates yet. Generate one above.</span>';
+  $('selCount').textContent=`${SEL.size} selected`; }
+function pickTile(i,ev){FOCUS=i; const k=CANDS[i].key; if(SEL.has(k))SEL.delete(k); else SEL.add(k); if(ev&&ev.shiftKey){} renderRuns(); autofillExport()}
+function clearSel(){SEL.clear();renderRuns()}
+function autofillExport(){if(SEL.size===1)$('xKey').value=[...SEL][0]}
+
+function render(){const cl=$('fCluster').value, pol=$('fPolicy').value;
+  const refs=S.references.filter(x=>(cl===''||String(x.cluster)===cl)&&(pol===''||x.policy===pol));
   $('refCount').textContent=`${refs.length} shown`;
-  $('refs').innerHTML=refs.slice(0,150).map(x=>tile('ref',x.key,null,'',x.policy,x.rating)).join('')||'<span class="hint">Nothing matches these filters.</span>';
-  $('runs').innerHTML=S.runs.length?S.runs.map(run=>`<h3 style="margin:14px 0 6px">${esc(run.run)}</h3><div class="grid">${run.files.map(f=>tile('cand',f.key,null,
-    (f.score!=null?`<div class="hint">score ${f.score}</div>`:'<div class="hint">not scored yet</div>')+(f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''),'',f.rating)).join('')}</div>`).join(''):'<span class="hint">No generated batches yet.</span>'}
-async function rate(kind,key,value){const r=await api('/api/taste/rate',{kind,key,value});if(!r.ok){alert(r.message);return}await load()}
+  $('refsGrid').innerHTML=refs.slice(0,150).map(x=>`<div class="tile"><img class="thumb" loading="lazy" src="/api/taste/image?kind=ref&key=${encodeURIComponent(x.key)}" alt="">
+    <span class="tag ${x.policy}">${x.policy}</span>
+    <div class="row" style="margin-top:6px"><button class="btn ghost ${x.rating>0?'on':''}" onclick="rate('${esc(x.key)}',${x.rating>0?0:1},'ref')">👍</button><button class="btn ghost ${x.rating<0?'bad':''}" onclick="rate('${esc(x.key)}',${x.rating<0?0:-1},'ref')">👎</button></div>
+    <div class="row" style="margin-top:4px"><button class="btn ghost free ${x.policy==='free'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='free'?'unset':'free'}')">Free</button><button class="btn ghost excl ${x.policy==='exclude'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='exclude'?'unset':'exclude'}')">Exclude</button></div></div>`).join('')||'<span class="hint">Nothing matches these filters.</span>'}
+
+async function rate(key,value,kind='cand'){const r=await api('/api/taste/rate',{kind,key,value});if(!r.ok){alert(r.message);return}await load()}
 async function policy(key,p){const r=await api('/api/taste/policy',{key,policy:p});if(!r.ok){alert(r.message);return}await load()}
-async function generate(){const context=$('gCtx').value.trim();
-  const r=await api('/api/generate',{context,size:$('gSize').value,steps:parseInt($('gSteps').value,10),include_cat:$('gCat').checked});
+async function batch(v){const keys=[...SEL];if(!keys.length){alert('Select some candidates first (click them).');return}
+  await api('/api/batch',{keys,value:v});SEL.clear();await load()}
+async function sheet(){const keys=[...SEL];if(!keys.length){alert('Select some candidates first.');return}
+  const r=await api('/api/sheet',{keys});if(r.ok)alert('Contact sheet saved to:\n'+r.path);else alert(r.message)}
+function compareSel(){const keys=[...SEL];if(keys.length!==2){alert('Select exactly two candidates to compare.');return}
+  const c=$('compare');c.style.display='block';c.innerHTML=`<div class="compare">${keys.map(k=>`<div><img src="/api/taste/image?kind=cand&key=${encodeURIComponent(k)}"><div class="row" style="margin-top:6px"><button class="btn" onclick="pairPick('${esc(keys[0])}','${esc(keys[1])}','${esc(k)}')">Pick this one</button></div></div>`).join('')}</div>`}
+async function pairPick(a,b,w){const l=w===a?b:a;const r=await api('/api/ab/pick',{winner:w,loser:l});$('status').textContent=r.message||'';SEL.clear();$('compare').style.display='none';await load()}
+
+// A/B
+async function abNext(){const r=await get('/api/ab/next');if(!r.ok){$('abStatus').textContent=r.message;$('abPair').innerHTML='';$('abButtons').style.display='none';return}
+  AB={a:r.a,b:r.b};$('abStatus').textContent='';$('abPair').innerHTML=[r.a,r.b].map(k=>`<div><img src="/api/taste/image?kind=cand&key=${encodeURIComponent(k)}"><div class="hint">${esc(k)}</div></div>`).join('');$('abButtons').style.display='flex'}
+async function abPick(side){if(!AB.a)return;const w=side==='left'?AB.a:AB.b,l=side==='left'?AB.b:AB.a;const r=await api('/api/ab/pick',{winner:w,loser:l});$('abStatus').textContent=r.message||'';await load();abNext()}
+
+// generation + history
+async function generate(){const context=$('gCtx').value.trim();const seed=$('gSeed').value.trim();
+  const r=await api('/api/generate',{context,size:$('gSize').value,steps:parseInt($('gSteps').value,10),include_cat:$('gCat').checked,seed:seed||null});
   if(!r.ok){alert(r.message||'Could not start');return}
-  $('gStatus').textContent='Started '+r.run+'…'; pollGen()}
+  $('gStatus').textContent='Started '+r.run+'…';pollGen()}
 let genTimer=null;
-async function pollGen(){clearInterval(genTimer);genTimer=setInterval(async()=>{const s=await fetch('/api/generate/status').then(x=>x.json());
+function pollGen(){clearInterval(genTimer);genTimer=setInterval(async()=>{const s=await get('/api/generate/status');
   $('gStatus').textContent=s.message||'';if(s.state!=='running'){clearInterval(genTimer);await load()}},4000)}
-async function saveSel(){const name=$('selName').value.trim()||'selection';const r=await api('/api/selections/save',{name});
-  if(!r.ok){alert(r.message||'Not saved');return}
-  $('selList').textContent=`Saved ${r.file}: ${r.free} free, ${r.exclude} excluded, ${r.likes} likes, ${r.dislikes} dislikes.`;loadSel()}
-async function loadSel(){const r=await fetch('/api/selections').then(x=>x.json());
-  if(r.selections.length)$('selList').innerHTML='Saved selections: '+r.selections.slice(0,8).map(s=>esc(s.file)).join(' · ')}
+async function loadHistory(){const h=await get('/api/history');HIST=h.runs;
+  $('history').innerHTML=HIST.length?HIST.map((r,i)=>`<div class="row" style="margin:4px 0"><span class="hint">${esc(r.run)} · seed ${esc(r.seed??'?')} · ${esc(r.size)} px · ${r.images.length} image(s)</span><span style="flex:1;font-size:13px">${esc(r.context)}</span><button class="btn ghost" onclick="reuse(${i})">Reuse</button></div>`).join(''):'<span class="hint">No history yet.</span>'}
+function reuse(i){const r=HIST[i];$('gCtx').value=r.context||'';$('gSize').value=String(r.size||384);$('gSteps').value=r.steps||12;$('gSeed').value=r.seed??'';window.scrollTo({top:0,behavior:'smooth'})}
+
+// export + ledger
+async function exportPh(){const key=$('xKey').value.trim(),slot=$('xSlot').value,name=$('xName').value.trim();
+  const r=await api('/api/placeholder',{key,slot,name});if(!r.ok){alert(r.message);return}alert('Saved placeholder:\n'+r.file+'\nSize '+r.size.join('×'));loadLedger()}
+async function loadLedger(){const l=await get('/api/ledger');$('ledger').innerHTML=l.rows.length?l.rows.map(r=>`<div class="hint">${esc(r.exported)} · ${esc(r.slot)} ${r.size.join('×')} · ${esc(r.file)} · from ${esc(r.source)} · seed ${esc(r.seed)}</div>`).join(''):'No placeholders exported yet.'}
+
 async function fit(){$('status').textContent='Fitting…';const r=await api('/api/taste/fit',{});$('status').textContent=r.message||'';await load()}
-load();loadSel();
+
+// keyboard
+document.addEventListener('keydown',e=>{
+  if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;
+  const tiles=CANDS.length;
+  if(e.key==='ArrowRight'){if(AB.a&&$('abButtons').style.display!=='none'){e.preventDefault();abPick('right');return}
+    if(tiles){FOCUS=Math.min(tiles-1,FOCUS+1);renderRuns();e.preventDefault()}}
+  else if(e.key==='ArrowLeft'){if(AB.a&&$('abButtons').style.display!=='none'){e.preventDefault();abPick('left');return}
+    if(tiles){FOCUS=Math.max(0,FOCUS-1);renderRuns();e.preventDefault()}}
+  else if(e.key==='s'||e.key==='S'){if(AB.a&&$('abButtons').style.display!=='none'){abNext()}}
+  else if(e.key==='1'||e.key==='2'||e.key==='0'){if(tiles){const v=e.key==='1'?1:e.key==='2'?-1:0;rate(CANDS[FOCUS].key,v)}}
+  else if(e.key===' '){if(tiles){e.preventDefault();pickTile(FOCUS,{})}}
+  else if(e.key==='c'||e.key==='C'){compareSel()}
+});
+load();
 </script></body></html>

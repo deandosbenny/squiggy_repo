@@ -195,5 +195,87 @@ class TestSecurity(unittest.TestCase):
         self.assertTrue(h._write_ok())
 
 
+class TestStep2(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.site = self.tmp / "site"
+        (self.site / "src/content/blog").mkdir(parents=True)
+        (self.site / "src/_data").mkdir(parents=True)
+        (self.site / "src/img/uploads").mkdir(parents=True)
+        (self.site / "src/img/blog").mkdir(parents=True)
+        self.zone = "America/New_York"
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_local_time_becomes_utc(self):
+        from deandos_manager import timestamps as ts
+        text = "---\ntitle: x\ndate: 2026-12-19T23:45:00\n---\nbody"
+        new, changed = ts.normalize_text(text, {"entry_timezone": self.zone})
+        self.assertIn("date: 2026-12-20T04:45:00Z", new)
+        self.assertEqual(changed, ["date"])
+
+    def test_utc_values_are_left_alone(self):
+        from deandos_manager import timestamps as ts
+        text = "---\ntitle: x\ndate: 2026-01-01T00:00:00Z\n---\nbody"
+        self.assertEqual(ts.normalize_text(text, {"entry_timezone": self.zone}), (text, []))
+
+    def test_stamp_ignores_date_and_internal_links(self):
+        from deandos_manager import timestamps as ts
+        a = "---\ntitle: x\ndate: 2026-01-01T00:00:00Z\n---\nSee [the walk](/blog/walk/) today."
+        b = "---\ntitle: x\ndate: 2026-02-01T00:00:00Z\n---\nSee the walk today."
+        self.assertEqual(ts._comparable(a), ts._comparable(b))
+        c = "---\ntitle: x\ndate: 2026-01-01T00:00:00Z\n---\nSee the park today."
+        self.assertNotEqual(ts._comparable(a), ts._comparable(c))
+
+    def test_stamp_sets_updated_once(self):
+        from deandos_manager import timestamps as ts
+        text = "---\ntitle: x\ndate: 2026-01-01T00:00:00Z\n---\nbody"
+        once = ts.stamp_text(text, "2026-12-20T05:00:00Z")
+        self.assertIn("updated: 2026-12-20T05:00:00Z", once)
+        twice = ts.stamp_text(once, "2026-12-21T06:00:00Z")
+        self.assertEqual(twice.count("updated:"), 1)
+        self.assertIn("updated: 2026-12-21T06:00:00Z", twice)
+
+    def test_links_validation(self):
+        from deandos_manager import links as lk
+        good = {"intro": "", "groups": [{"title": "A", "items": [{"label": "X", "url": "https://example.com/", "rel": ""}]}]}
+        self.assertEqual(lk.validate(good), [])
+        bad_scheme = {"groups": [{"title": "A", "items": [{"label": "X", "url": "javascript:alert(1)"}]}]}
+        self.assertTrue(any("https" in e for e in lk.validate(bad_scheme)))
+        dupe = {"groups": [{"title": "A", "items": [
+            {"label": "X", "url": "https://www.example.com/"}, {"label": "Y", "url": "https://example.com"}]}]}
+        self.assertTrue(any("repeats" in e for e in lk.validate(dupe)))
+        bad_rel = {"groups": [{"title": "A", "items": [{"label": "X", "url": "https://a.test/", "rel": "follow-me"}]}]}
+        self.assertTrue(any("attribute" in e for e in lk.validate(bad_rel)))
+
+    def _entry(self, slug, body, title=None, extra=""):
+        (self.site / f"src/content/blog/{slug}.md").write_text(
+            f"---\ntitle: {title or slug}\ndate: 2026-01-01T00:00:00Z\n{extra}---\n{body}\n", encoding="utf-8")
+
+    def test_insert_link_refuses_second_link_and_respects_boundaries(self):
+        from deandos_manager import interlinks as il
+        self._entry("alpha", "Table rituals are small.", title="Alpha")
+        self._entry("beta", "Beta page about tea.", title="Beta")
+        r = il.insert_link(self.site, "src/content/blog/alpha.md", "/blog/beta/", "table ritual")
+        self.assertFalse(r["ok"])  # "table ritual" must not match inside "rituals"
+        r = il.insert_link(self.site, "src/content/blog/alpha.md", "/blog/beta/", "Table rituals")
+        self.assertTrue(r["ok"])
+        self.assertIn("[Table rituals](/blog/beta/)", (self.site / "src/content/blog/alpha.md").read_text())
+        again = il.insert_link(self.site, "src/content/blog/alpha.md", "/blog/beta/", "small")
+        self.assertFalse(again["ok"])
+
+    def test_ingest_uploads_moves_and_renames(self):
+        from deandos_manager import timestamps as ts
+        img = io.BytesIO(); Image.new("RGB", (40, 30), (5, 5, 5)).save(img, "PNG")
+        (self.site / "src/img/uploads/raw.png").write_bytes(img.getvalue())
+        self._entry("gamma", "Body.", title="Gamma",
+                    extra="image: /assets/img/uploads/raw.png\nimageAlt: A test tile\n")
+        done = ts.ingest_uploads(self.site)
+        self.assertEqual(done[0]["to"], "/assets/img/blog/blog-gamma-hero.webp")
+        self.assertFalse((self.site / "src/img/uploads/raw.png").exists())
+        self.assertIn("/assets/img/blog/blog-gamma-hero.webp", (self.site / "src/content/blog/gamma.md").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

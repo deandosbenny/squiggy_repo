@@ -153,21 +153,44 @@ def replace_image(cfg, old_url, filename, payload, mode, new_name="", alt=""):
     ext = old_path.suffix.lower()
     if ext == ".svg":
         raise ValueError("SVG placeholders are replaced by uploading WebP, PNG or JPEG art, which then renames the reference.")
+    new_bytes = to_image_bytes(payload, _format_for_ext(ext))
+    warnings = []
+    old_size = _size(old_path)
+    new_size = _size_of_bytes(new_bytes)
+    if old_size and new_size and old_size != new_size:
+        warnings.append(f"The new image is {new_size[0]}×{new_size[1]}; the one it replaces was "
+                        f"{old_size[0]}×{old_size[1]}. Check the layout in the preview, or re-export at the original size.")
     if mode == "in-place":
-        old_path.write_bytes(to_image_bytes(payload, _format_for_ext(ext)))
-        result = {"ok": True, "mode": "in-place", "url": old_url, "updated_files": []}
+        old_path.write_bytes(new_bytes)
+        result = {"ok": True, "mode": "in-place", "url": old_url, "updated_files": [], "warnings": warnings}
     elif mode == "rename":
         new_stem = seo_name(new_name or old_path.stem)
         target = unique_path(old_path.parent, new_stem, ext)
-        target.write_bytes(to_image_bytes(payload, _format_for_ext(ext)))
+        target.write_bytes(new_bytes)
         new_url = old_url.rsplit("/", 1)[0] + "/" + target.name
         updated = rewrite_references(site, old_url, new_url, alt)
         old_path.unlink()
         result = {"ok": True, "mode": "rename", "url": new_url, "old_url": old_url,
-                  "updated_files": updated}
+                  "updated_files": updated, "warnings": warnings}
     else:
         raise ValueError("mode must be 'in-place' or 'rename'")
     return result
+
+
+def _size(path: Path):
+    try:
+        with Image.open(path) as im:
+            return im.size
+    except Exception:
+        return None
+
+
+def _size_of_bytes(data: bytes):
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            return im.size
+    except Exception:
+        return None
 
 
 def rewrite_references(site: Path, old_url: str, new_url: str, alt: str = ""):

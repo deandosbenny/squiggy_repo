@@ -23,7 +23,7 @@ pre{white-space:pre-wrap;background:#eee;padding:10px;border-radius:8px;font-siz
 <header><h1>Deandos Manager</h1>
 <nav>
 <button data-tab="dash" class="on">Dashboard</button><button data-tab="edit">Editor</button>
-<button data-tab="media">Media</button><button data-tab="import">Import .docx</button><button data-tab="publish">Publish</button>
+<button data-tab="media">Media</button><button data-tab="links">Links</button><button data-tab="interlinks">Interlinks</button><button data-tab="import">Import .docx</button><button data-tab="publish">Publish</button>
 </nav></header>
 <main>
 <section id="dash" class="on">
@@ -38,6 +38,7 @@ pre{white-space:pre-wrap;background:#eee;padding:10px;border-radius:8px;font-siz
 </section>
 <section id="edit">
   <div class="card"><p class="hint">Edit posts, recipes, photos, projects, reading, music, links, the Now page, the About page, and site settings here. Changes save straight to the site files. Use the Publish tab when you're ready to push.</p>
+  <p class="hint">If the editor offers to recover a <b>local backup</b>, check the title and date against the Dashboard before accepting. Choose <b>Cancel</b> to keep the file as it is on disk.</p>
   <iframe id="cms" src="about:blank"></iframe></div>
 </section>
 <section id="media">
@@ -58,6 +59,24 @@ pre{white-space:pre-wrap;background:#eee;padding:10px;border-radius:8px;font-siz
     <pre id="ui-out"></pre>
   </div>
   <div class="card"><h2>Image library</h2><div class="row"><button class="btn ghost" onclick="loadMedia()">Refresh</button></div><div id="medialist" style="margin-top:10px">Loading…</div></div>
+</section>
+<section id="links">
+  <div class="card"><h2>Links hub</h2>
+    <p class="hint">The public Links page. Every address must start with <code>https://</code>. Each address can appear once. Use <b>nofollow</b> for links you don't vouch for, and <b>sponsored nofollow</b> for anything paid or traded.</p>
+    <div class="row"><label>Intro line <input id="lk-intro" class="wide"></label></div>
+    <div id="lk-groups" style="margin-top:12px"></div>
+    <div class="row" style="margin-top:12px"><button class="btn ghost" onclick="lkAddGroup()">Add group</button><button class="btn" onclick="lkSave()">Save links</button><button class="btn ghost" onclick="lkHealth()">Check every link now</button></div>
+    <div id="lk-out" style="margin-top:10px"></div>
+    <div id="lk-health" style="margin-top:10px"></div>
+  </div>
+</section>
+<section id="interlinks">
+  <div class="card"><h2>Suggested internal links</h2>
+    <p class="hint">Pages that share ideas with each other, both ways. Nothing is added until you press <b>Insert link</b>. The link goes on the first matching words in the text, outside headings and existing links.</p>
+    <div class="row"><button class="btn ghost" onclick="ilLoad()">Refresh</button><span id="il-summary" class="hint"></span></div>
+    <div id="il-list" style="margin-top:10px">Loading…</div>
+  </div>
+  <div class="card"><h2>Link health</h2><div id="il-health">Loading…</div></div>
 </section>
 <section id="import">
   <div class="card"><h2>Import a Google Doc (.docx)</h2>
@@ -89,6 +108,8 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   $(b.dataset.tab).classList.add('on');
   if(b.dataset.tab==='edit') $('cms').src='http://127.0.0.1:__PREVIEW__/admin/';
   if(b.dataset.tab==='media') loadMedia();
+  if(b.dataset.tab==='links') lkLoad();
+  if(b.dataset.tab==='interlinks') ilLoad();
   if(b.dataset.tab==='publish') gitView();
 });
 $('previewlink').href='http://127.0.0.1:__PREVIEW__/';
@@ -112,7 +133,7 @@ async function uploadUi(){const f=$('ui-file').files[0];if(!f){alert('Choose a f
 async function loadMedia(){const d=await j('/api/media');
  if(!d.items.length){$('medialist').textContent='No images found.';return}
  $('medialist').innerHTML='<table><tr><th></th><th>File</th><th>Size</th><th>Used by</th><th></th></tr>'+d.items.map(i=>
-  `<tr><td style="width:130px"><img class="thumb" src="${esc(i.url)}" loading="lazy" alt=""></td>
+  `<tr><td style="width:130px"><img class="thumb" src="http://127.0.0.1:__PREVIEW__${esc(i.url)}" loading="lazy" alt=""></td>
    <td><b>${esc(i.name)}</b><div class="hint">${esc(i.url)}</div><div class="hint">${i.width?i.width+'×'+i.height+' · ':''}${Math.round(i.bytes/1024)} KB</div></td>
    <td>${esc(i.section||'ui')}</td><td>${i.used_by} file(s)</td>
    <td><button class="btn ghost" onclick="replaceImg('${esc(i.url)}')">Replace</button></td></tr>`).join('')+'</table>';}
@@ -121,13 +142,56 @@ async function replaceImg(url){const f=await pickFile();if(!f)return;
  if(!mode)return; let newName='',alt='';
  if(mode==='rename'){newName=prompt('New file name (without extension). Leave blank to generate one from the old name.','')||''; alt=prompt('Alt text (needed for entry images; leave blank for decorative art)','')||'';}
  const q=new URLSearchParams({old:url,mode,new_name:newName,alt,filename:f.name});
- const r=await fetch('/api/media/replace?'+q,{method:'POST',body:f,headers:H});const d=await r.json();alert(d.ok?('Replaced. '+(d.updated_files?d.updated_files.length:0)+' file(s) updated.'):('Not replaced: '+(d.message||'error')));loadMedia();}
+ const r=await fetch('/api/media/replace?'+q,{method:'POST',body:f,headers:H});const d=await r.json();alert(d.ok?('Replaced. '+(d.updated_files?d.updated_files.length:0)+' file(s) updated.'+(d.warnings&&d.warnings.length?'\n\n'+d.warnings.join('\n'):'')):('Not replaced: '+(d.message||'error')));loadMedia();}
 function pickFile(){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=()=>res(i.files[0]);i.click();})}
 
 // ---- import ----
 async function importDoc(){const f=$('imp-file').files[0];if(!f){alert('Choose a .docx file first.');return}
  $('imp-out').textContent='Importing…';const r=await fetch('/api/import?section='+$('imp-section').value+'&filename='+encodeURIComponent(f.name),{method:'POST',body:f,headers:H});
  const d=await r.json();$('imp-out').textContent=JSON.stringify(d,null,2);if(d.ok)refresh();}
+
+// ---- links hub ----
+let LK=null;
+async function lkLoad(){const r=await j('/api/links');LK=r.data;$('lk-intro').value=LK.intro||'';lkRender();lkShowHealth(r.health)}
+function lkRender(){$('lk-groups').innerHTML=LK.groups.map((g,gi)=>`
+  <div class="card" style="margin-bottom:12px"><div class="row"><input class="wide" value="${esc(g.title)}" oninput="LK.groups[${gi}].title=this.value" placeholder="Group title"><button class="btn ghost" onclick="lkDelGroup(${gi})">Delete group</button></div>
+  <table><tr><th>Label</th><th>Address (https://)</th><th>Note</th><th>Attribute</th><th></th></tr>
+  ${g.items.map((it,ii)=>`<tr>
+    <td><input value="${esc(it.label)}" oninput="LK.groups[${gi}].items[${ii}].label=this.value"></td>
+    <td><input class="wide" value="${esc(it.url)}" oninput="LK.groups[${gi}].items[${ii}].url=this.value"></td>
+    <td><input value="${esc(it.note||'')}" oninput="LK.groups[${gi}].items[${ii}].note=this.value"></td>
+    <td><select onchange="LK.groups[${gi}].items[${ii}].rel=this.value">${['','nofollow','sponsored nofollow'].map(v=>`<option value="${v}" ${(it.rel||'')===v?'selected':''}>${v||'none (followed)'}</option>`).join('')}</select></td>
+    <td><button class="btn ghost" onclick="lkDelItem(${gi},${ii})">Remove</button></td></tr>`).join('')}
+  </table><div class="row" style="margin-top:8px"><button class="btn ghost" onclick="lkAddItem(${gi})">Add link to this group</button></div></div>`).join('')}
+function lkAddGroup(){LK.groups.push({title:'New group',items:[]});lkRender()}
+function lkDelGroup(gi){if(confirm('Delete this group and its links from the hub?')){LK.groups.splice(gi,1);lkRender()}}
+function lkAddItem(gi){LK.groups[gi].items.push({label:'',url:'https://',note:'',rel:''});lkRender()}
+function lkDelItem(gi,ii){LK.groups[gi].items.splice(ii,1);lkRender()}
+async function lkSave(){LK.intro=$('lk-intro').value;const r=await j('/api/links',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(LK)});
+  $('lk-out').innerHTML=r.ok?`<span class="ok">${esc(r.message)}</span>`:`<div class="bad"><b>Not saved.</b><ul>${(r.errors||[r.message]).map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`}
+function lkShowHealth(h){if(!h){$('lk-health').innerHTML='<span class="hint">No health check run yet.</span>';return}
+  $('lk-health').innerHTML=`<p class="hint">Last checked ${esc(h.checked)} UTC</p><table><tr><th>Address</th><th>Result</th></tr>${h.results.map(r=>`<tr><td>${esc(r.url)}</td><td class="${r.ok?'ok':'bad'}">${r.ok?'OK '+r.status:(r.status?'HTTP '+r.status:'No response')}${r.moved?' → moved to '+esc(r.final_url):''}</td></tr>`).join('')}</table>`}
+async function lkHealth(){$('lk-health').textContent='Checking every address…';const h=await j('/api/links/health',{method:'POST'});lkShowHealth(h)}
+
+// ---- interlinks ----
+async function ilLoad(){const r=await j('/api/interlinks');const s=r.suggestions,h=r.health;
+  $('il-summary').textContent=`${s.pages} published pages · ${s.suggestions.length} suggestions · ${s.linked_count} already linked`;
+  $('il-list').innerHTML=s.suggestions.length?s.suggestions.map((x,i)=>`<div class="card" style="margin-bottom:12px">
+    <p><b>${esc(x.source.title)}</b> → <b>${esc(x.target.title)}</b> <span class="hint">score ${x.score} · shared: ${esc(x.shared.join(', '))}</span></p>
+    <p class="hint">${esc(x.context)}</p>
+    <div class="row"><label>Link text <input id="il-a-${i}" value="${esc(x.anchor||'')}" placeholder="phrase that appears in the text"></label>
+    <button class="btn" onclick="ilInsert(${i})">Insert link</button></div>
+    <input type="hidden" id="il-s-${i}" value="${esc(x.source.path)}"><input type="hidden" id="il-t-${i}" value="${esc(x.target.url)}"></div>`).join(''):'<span class="ok">No suggestions right now.</span>';
+  $('il-health').innerHTML=ilHealthHtml(h)}
+function ilHealthHtml(h){const list=(title,items,fmt)=>`<h3>${title} (${items.length})</h3>${items.length?'<ul>'+items.map(x=>`<li>${fmt(x)}</li>`).join('')+'</ul>':'<span class="ok">None.</span>'}`;
+  return list('Orphan pages (no other page links here)',h.orphans,x=>`${esc(x.title)} <span class="hint">${esc(x.url)}</span>`)
+  +list('Thin pages (only one link in)',h.thin,x=>`${esc(x.title)} <span class="hint">${esc(x.url)} · ${x.inbound} in</span>`)
+  +list('Broken internal links',h.broken,x=>`${esc(x.in)} → ${esc(x.url)}`)
+  +list('Generic link text ("click here" and similar)',h.generic,x=>`${esc(x.in)}: "${esc(x.label)}" → ${esc(x.url)}`)}
+async function ilInsert(i){const anchor=$('il-a-'+i).value.trim();if(!anchor){alert('Type the words to turn into the link.');return}
+  if(!confirm(`Add a link on "${anchor}" in this page? You can review the change in the editor and in Changed files before publishing.`))return;
+  const r=await j('/api/interlinks/insert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source_path:$('il-s-'+i).value,target_url:$('il-t-'+i).value,anchor})});
+  alert(r.message);if(r.ok)ilLoad()}
 
 // ---- publish ----
 async function checks(){const r=await j('/api/checks',{method:'POST'});$('checks').innerHTML=r.items.map(i=>`<div class="${i.ok?'ok':'bad'}">${i.ok?'✓':'✗'} <b>${esc(i.name)}</b> — ${esc(i.detail)}</div>`).join('')+`<div style="margin-top:8px"><b class="${r.ok?'ok':'bad'}">${r.ok?'Ready to publish.':'Fix the items above before publishing.'}</b></div>`}

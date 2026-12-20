@@ -82,3 +82,37 @@ Logs: `~/.local/state/deandos-manager/` (`proxy.log`, `preview.log`, `manager.lo
 - No deployment to cPanel yet (Phase 9f).
 - Project status values are fixed in the editor config, not editable in settings.
 - SVG placeholders cannot be replaced in place (upload WebP/PNG/JPEG art; rename mode updates references).
+
+## Step 2 additions (2026-12-20)
+
+### Timestamps (`timestamps.py`)
+- `date` = published moment, `updated` = last material change. Both are stored in UTC with a `Z` suffix.
+- Decap writes local clock times with no zone. `normalize_site()` converts them using the entry timezone
+  (`entry_timezone` in `manager.config.json`; default: this machine's zone). It runs before every publish,
+  and the preview runs it within about 2 seconds of a save. It is idempotent.
+- `stamp_staged()` runs from the git pre-commit hook (`python3 manager.py install-hook` installs it into the
+  site repo's `.git/hooks/`, which is never committed). It sets `updated` when a staged content file changed
+  in a way that is more than: a date change, or an internal-link insertion. New files get no `updated` line
+  until their first change after publishing.
+- Templates render times in UTC and label them "UTC". JSON-LD `dateModified` and sitemap `lastmod` use `updated`.
+
+### Uploads (`ingest_uploads()`)
+- Decap uploads land in `src/img/uploads/`. On publish, any upload an entry references is converted to WebP,
+  named `<section>-<slug>-hero.webp`, moved to the section folder, and the reference is rewritten. Unused uploads
+  are listed by the "Upload folder" check.
+
+### Links hub (`links.py`)
+- `src/_data/links.json`: groups of items with label, url (http or https only), note, and rel (`""`,
+  `nofollow`, `sponsored nofollow`). Each address may appear once across the hub.
+- Health checks run `curl` against each address (HEAD first, then a small GET when HEAD errors).
+  Results go to the manager state folder, not the repo, so checks never create commits.
+
+### Interlinks (`interlinks.py`)
+- Suggestions: TF-IDF cosine over title (3x), tags and excerpt (2x), and body (1x), for published pages in the
+  blog, recipes, photos, and projects sections (the sections that have public entry pages).
+- `insert_link()` changes one phrase in one file, only on request, and refuses a second link to the same target.
+- Health: orphans, thin pages (one inbound link), broken internal links, generic anchor text.
+
+### Known limits
+- Reading and Music have no public entry pages, so they cannot be link targets or sources yet.
+- Interlinks uses the target's title as the anchor. Other phrasings are typed in by hand.

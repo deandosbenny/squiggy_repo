@@ -14,6 +14,11 @@ Routes (see docs/ARCHITECTURE.md for the request/response shapes):
   GET  /api/media             image library
   POST /api/media/upload      new image (query: kind=content|ui, ...; raw body)
   POST /api/media/replace     replace an image (query: old, mode, new_name, alt; raw body)
+  GET  /api/links             links hub data and last health check
+  POST /api/links             save the links hub (JSON body)
+  POST /api/links/health      check every link now (outbound requests)
+  GET  /api/interlinks        internal-link suggestions and health
+  POST /api/interlinks/insert insert one internal link (JSON: source_path, target_url, anchor)
 """
 import json
 import secrets
@@ -22,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
-from . import media, publish
+from . import interlinks, links, media, publish
 from .config import SECTIONS, SECTION_LABELS, site_path
 from .content import scan_entries
 from .docx_import import import_docx
@@ -92,6 +97,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, publish.git_status(site_path(self.cfg)))
         elif path == "/api/media":
             return self._json(200, {"items": media.list_media(self.cfg)})
+        elif path == "/api/links":
+            return self._json(200, {"data": links.load(site_path(self.cfg)), "health": links.last_health()})
+        elif path == "/api/interlinks":
+            site = site_path(self.cfg)
+            return self._json(200, {"suggestions": interlinks.suggestions(site), "health": interlinks.health(site)})
         else:
             self._json(404, {"ok": False, "message": "not found"})
 
@@ -121,6 +131,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"ok": False, "message": "bad service request"})
                 result = self.services.start(name) if action == "start" else self.services.stop(name)
                 return self._json(200, result)
+            if path == "/api/links":
+                return self._json(200, links.save(site_path(self.cfg), json.loads(self._body() or b"{}")))
+            if path == "/api/links/health":
+                return self._json(200, links.check_health(site_path(self.cfg)))
+            if path == "/api/interlinks/insert":
+                data = json.loads(self._body() or b"{}")
+                return self._json(200, interlinks.insert_link(site_path(self.cfg), data.get("source_path", ""),
+                                                              data.get("target_url", ""), data.get("anchor", "")))
             if path == "/api/checks":
                 return self._json(200, publish.publish_checks(self.cfg))
             if path == "/api/publish":

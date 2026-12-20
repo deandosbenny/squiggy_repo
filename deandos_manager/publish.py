@@ -10,6 +10,7 @@ The result dict says which stage failed, so the UI can show the right message.
 import subprocess
 from datetime import datetime
 
+from . import timestamps
 from .config import node_env, site_path
 from .content import scan_entries
 
@@ -42,6 +43,14 @@ def publish_checks(cfg):
     live = [e for e in entries if not e["draft"]]
     items.append({"name": "Published entries", "ok": True,
                   "detail": f"{len(live)} entries will publish; {len(entries) - len(live)} drafts stay hidden."})
+    bad_times = timestamps.naive_times(site)
+    items.append({"name": "Timestamps in UTC", "ok": True,
+                  "detail": "Every date is stored in UTC." if not bad_times else
+                  "Local times will be converted to UTC on publish: " + ", ".join(bad_times)})
+    raw = timestamps.unreferenced_uploads(site)
+    items.append({"name": "Upload folder", "ok": not raw,
+                  "detail": "Every upload is used by an entry (they move to their section folder on publish)." if not raw else
+                  "Unused uploads in src/img/uploads (use them on an entry, or delete them): " + ", ".join(raw)})
     env = node_env(cfg)
     env["DEANDOS_BUILD"] = "production"
     code, out = run(["npx", "eleventy", "--output=public"], site, env=env, timeout=300)
@@ -52,6 +61,7 @@ def publish_checks(cfg):
 
 def publish(cfg, message: str):
     site = site_path(cfg)
+    prepared = timestamps.prepare(site, cfg)
     checks = publish_checks(cfg)
     if not checks["ok"]:
         return {"ok": False, "stage": "checks", "checks": checks}
@@ -65,7 +75,8 @@ def publish(cfg, message: str):
         return {"ok": False, "stage": "commit", "message": out}
     _, sha = run(["git", "rev-parse", "--short", "HEAD"], site)
     code, out = run(["git", "push", "origin", "HEAD"], site, timeout=120)
-    result = {"ok": code == 0, "stage": "push", "commit": sha, "message": msg, "push_output": out[-800:]}
+    result = {"ok": code == 0, "stage": "push", "commit": sha, "message": msg, "push_output": out[-800:],
+              "prepared": prepared}
     result["confirmation"] = (f"Pushed commit {sha} to origin." if code == 0 else
                               "The commit was saved locally but the push failed. See the message below.")
     return result

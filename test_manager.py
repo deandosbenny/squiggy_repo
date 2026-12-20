@@ -1,7 +1,7 @@
 import io, json, shutil, tempfile, unittest, zipfile
 from pathlib import Path
 from PIL import Image
-import manager
+from deandos_manager import docx_import, content, media, config
 
 NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
       'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
@@ -42,7 +42,7 @@ class TestDocx(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def test_parse_title_metadata_and_body(self):
-        title, meta, md, media = manager.parse_docx(self.docx)
+        title, meta, md, media = docx_import.parse_docx(self.docx)
         self.assertEqual(title, "My Test Story")
         self.assertEqual(meta["category"], "Life")
         self.assertEqual(meta["tags"], ["alpha", "beta"])
@@ -57,8 +57,8 @@ class TestDocx(unittest.TestCase):
         site = self.tmp / "site"
         (site / "src/content/blog").mkdir(parents=True)
         cfg = {"site_path": str(site)}
-        manager.STATE_DIR = self.tmp / "state"
-        result = manager.import_docx(cfg, "blog", "story.docx", self.docx.read_bytes())
+        docx_import.STATE_DIR = self.tmp / "state"
+        result = docx_import.import_docx(cfg, "blog", "story.docx", self.docx.read_bytes())
         self.assertTrue(result["ok"])
         target = site / result["path"]
         text = target.read_text()
@@ -73,13 +73,13 @@ class TestDocx(unittest.TestCase):
         site = self.tmp / "site2"
         (site / "src/content/blog").mkdir(parents=True)
         cfg = {"site_path": str(site)}
-        manager.STATE_DIR = self.tmp / "state"
-        a = manager.import_docx(cfg, "blog", "story.docx", self.docx.read_bytes())
-        b = manager.import_docx(cfg, "blog", "story.docx", self.docx.read_bytes())
+        docx_import.STATE_DIR = self.tmp / "state"
+        a = docx_import.import_docx(cfg, "blog", "story.docx", self.docx.read_bytes())
+        b = docx_import.import_docx(cfg, "blog", "story.docx", self.docx.read_bytes())
         self.assertNotEqual(a["path"], b["path"])
 
     def test_blocks_are_separated(self):
-        title, meta, md, media = manager.parse_docx(self.docx)
+        title, meta, md, media = docx_import.parse_docx(self.docx)
         self.assertIn("**Bold lead.** Then plain text.\n\n## Question section?", md)
         self.assertIn("## Question section?\n\n- first item", md)
 
@@ -92,7 +92,7 @@ class TestDocx(unittest.TestCase):
                 if name == "word/document.xml":
                     data = data.decode().replace("</w:body>", '<w:p><w:r><w:t>=== END OF POST ===</w:t></w:r></w:p><w:p><w:r><w:t>Notes: ignore me</w:t></w:r></w:p></w:body>').encode()
                 out.writestr(name, data)
-        title, meta, md, media = manager.parse_docx(path)
+        title, meta, md, media = docx_import.parse_docx(path)
         self.assertNotIn("ignore me", md)
         self.assertEqual(meta["category"], "Life")
 
@@ -100,8 +100,60 @@ class TestDocx(unittest.TestCase):
         site = self.tmp / "scan"
         (site / "src/content/recipes").mkdir(parents=True)
         (site / "src/content/recipes/x.md").write_text("---\ntitle: X\ndate: 2026-01-01\nimage: /a.webp\n---\nbody\n")
-        rows = manager.scan_entries(site)
+        rows = content.scan_entries(site)
         self.assertTrue(rows[0]["missing_alt"])
+
+
+class TestMedia(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.site = self.tmp / "site"
+        (self.site / "src/content/blog").mkdir(parents=True)
+        (self.site / "src/img/blog").mkdir(parents=True)
+        self.cfg = {"site_path": str(self.site)}
+        self.png = io.BytesIO()
+        Image.new("RGB", (80, 60), (10, 200, 90)).save(self.png, "PNG")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_upload_requires_alt_text(self):
+        with self.assertRaises(ValueError):
+            media.upload_content_image(self.cfg, "blog", "my-post", "hero", "a.png", self.png.getvalue(), "")
+
+    def test_upload_gets_seo_filename_and_webp(self):
+        out = media.upload_content_image(self.cfg, "blog", "My Post!", "hero", "a.png", self.png.getvalue(), "A green square")
+        self.assertEqual(out["url"], "/assets/img/blog/blog-my-post-hero.webp")
+        self.assertTrue((self.site / "src/img/blog/blog-my-post-hero.webp").exists())
+
+    def test_second_upload_does_not_overwrite(self):
+        a = media.upload_content_image(self.cfg, "blog", "p", "hero", "a.png", self.png.getvalue(), "x")
+        b = media.upload_content_image(self.cfg, "blog", "p", "hero", "a.png", self.png.getvalue(), "x")
+        self.assertNotEqual(a["url"], b["url"])
+
+    def test_rename_rewrites_references_and_alt(self):
+        entry = self.site / "src/content/blog/post.md"
+        entry.write_text("---\ntitle: P\nimage: /assets/img/blog/old-name.webp\nimageAlt: old alt\n---\nbody\n")
+        (self.site / "src/img/blog/old-name.webp").write_bytes(self.png.getvalue())
+        out = media.replace_image(self.cfg, "/assets/img/blog/old-name.webp", "b.png", self.png.getvalue(),
+                                  "rename", "blog-p-hero", "A green square")
+        self.assertEqual(out["url"], "/assets/img/blog/blog-p-hero.webp")
+        self.assertIn("/assets/img/blog/blog-p-hero.webp", entry.read_text())
+        self.assertIn("imageAlt: A green square", entry.read_text())
+        self.assertFalse((self.site / "src/img/blog/old-name.webp").exists())
+
+    def test_in_place_keeps_name(self):
+        (self.site / "src/img/blog/keep.png").write_bytes(self.png.getvalue())
+        out = media.replace_image(self.cfg, "/assets/img/blog/keep.png", "b.png", self.png.getvalue(), "in-place")
+        self.assertEqual(out["url"], "/assets/img/blog/keep.png")
+        self.assertTrue((self.site / "src/img/blog/keep.png").exists())
+
+    def test_list_counts_references(self):
+        (self.site / "src/content/blog/post.md").write_text("---\nimage: /assets/img/blog/x.png\n---\n")
+        (self.site / "src/img/blog/x.png").write_bytes(self.png.getvalue())
+        items = media.list_media(self.cfg)
+        self.assertEqual(items[0]["used_by"], 1)
+        self.assertEqual(items[0]["width"], 80)
 
 
 if __name__ == "__main__":

@@ -22,6 +22,8 @@ MANAGER = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(MANAGER))
 
 from deandos_manager import taste  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generate  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -68,6 +70,10 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         elif url.path == "/api/taste":
             self._json(200, taste.snapshot())
+        elif url.path == "/api/generate/status":
+            self._json(200, generate.status())
+        elif url.path == "/api/selections":
+            self._json(200, {"selections": taste.list_selections()})
         elif url.path == "/api/taste/image":
             qs = parse_qs(url.query)
             try:
@@ -95,6 +101,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.rate(data.get("kind", ""), data.get("key", ""), int(data.get("value", 0))))
             if self.path == "/api/taste/fit":
                 return self._json(200, taste.fit())
+            if self.path == "/api/selections/save":
+                return self._json(200, taste.save_selection(data.get("name", "")))
+            if self.path == "/api/generate":
+                return self._json(200, generate.start(data.get("context", ""), str(data.get("size", "384")),
+                                                      int(data.get("steps", 12)), bool(data.get("include_cat", True))))
         except (ValueError, KeyError) as exc:
             return self._json(400, {"ok": False, "message": str(exc)})
         self._json(404, {"ok": False, "message": "not found"})

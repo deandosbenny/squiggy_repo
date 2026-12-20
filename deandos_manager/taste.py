@@ -9,6 +9,7 @@ Internal flags are booleans only; no character or franchise names are returned.
 import json
 import re
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 REF = Path.home() / "Documents/Deandos/4-Bluesky-reference"
@@ -142,6 +143,37 @@ def rate(kind, key, value):
     TASTE.mkdir(parents=True, exist_ok=True)
     RATINGS.write_text(json.dumps(data, indent=1), encoding="utf-8")
     return {"ok": True, "rating": value}
+
+
+SELECTIONS = TASTE / "selections"
+
+
+def save_selection(name: str) -> dict:
+    """Save a dated snapshot of your free/exclude policy and your like/dislike marks."""
+    clean = re.sub(r"[^A-Za-z0-9 _-]", "", name).strip()[:60] or "selection"
+    data = ratings()
+    refs = references()
+    snap = {
+        "saved": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "name": clean,
+        "free": sorted(k for k, v in data.get("policy", {}).items() if v == "free"),
+        "exclude": sorted(k for k, v in data.get("policy", {}).items() if v == "exclude"),
+        "likes": sorted(x["key"] for x in refs if x["rating"] > 0),
+        "dislikes": sorted(x["key"] for x in refs if x["rating"] < 0),
+        "candidate_marks": data.get("cands", {}),
+    }
+    SELECTIONS.mkdir(parents=True, exist_ok=True)
+    path = SELECTIONS / f"{datetime.now():%Y%m%d-%H%M%S}-{clean.replace(' ', '-')}.json"
+    path.write_text(json.dumps(snap, indent=1), encoding="utf-8")
+    return {"ok": True, "file": path.name, "free": len(snap["free"]), "exclude": len(snap["exclude"]),
+            "likes": len(snap["likes"]), "dislikes": len(snap["dislikes"])}
+
+
+def list_selections():
+    if not SELECTIONS.exists():
+        return []
+    return [{"file": p.name, "saved": json.loads(p.read_text(encoding="utf-8")).get("saved")}
+            for p in sorted(SELECTIONS.glob("*.json"), reverse=True)]
 
 
 def image_path(kind, key):

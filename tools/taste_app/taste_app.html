@@ -29,6 +29,24 @@ h2{margin:0 0 8px;font-size:17px} .hint{color:#555;font-size:13px}
   <p id="ranker" class="hint" style="margin-top:8px"></p>
 </div>
 <div class="card">
+  <h2>Generate a candidate</h2>
+  <p class="hint">Describe the scene you want. Your text is combined with the house style (black-and-white ink, open paper, no panels) and a cat unless you untick it. Names of characters or franchises are refused. Runs on the Intel GPU, one at a time; a 384 px image takes a few minutes.</p>
+  <textarea id="gCtx" rows="2" style="width:100%;font:inherit;padding:6px" placeholder="e.g. two neighbours arguing over a garden fence, a dog digging"></textarea>
+  <div class="row" style="margin-top:8px">
+    <label class="hint">Size <select id="gSize"><option value="384">384 px (fast)</option><option value="512">512 px (slower)</option></select></label>
+    <label class="hint">Steps <input id="gSteps" type="number" min="4" max="20" value="12" style="width:70px"></label>
+    <label class="hint"><input id="gCat" type="checkbox" checked> include a cat</label>
+    <button class="btn" onclick="generate()">Generate</button>
+    <span id="gStatus" class="hint"></span>
+  </div>
+</div>
+<div class="card">
+  <h2>My selections</h2>
+  <p class="hint">Save your current free, exclude, and like/dislike choices as a dated snapshot, so you can return to them.</p>
+  <div class="row"><input id="selName" placeholder="name, e.g. garden-scenes" style="font:inherit;padding:5px"><button class="btn" onclick="saveSel()">Save my selection</button></div>
+  <div id="selList" class="hint" style="margin-top:8px"></div>
+</div>
+<div class="card">
   <h2>References</h2>
   <div class="row" style="margin-bottom:10px">
     <label class="hint">Cluster <select id="fCluster" onchange="render()"><option value="">all</option></select></label>
@@ -70,6 +88,18 @@ function render(){
     (f.score!=null?`<div class="hint">score ${f.score}</div>`:'<div class="hint">not scored yet</div>')+(f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''),'',f.rating)).join('')}</div>`).join(''):'<span class="hint">No generated batches yet.</span>'}
 async function rate(kind,key,value){const r=await api('/api/taste/rate',{kind,key,value});if(!r.ok){alert(r.message);return}await load()}
 async function policy(key,p){const r=await api('/api/taste/policy',{key,policy:p});if(!r.ok){alert(r.message);return}await load()}
+async function generate(){const context=$('gCtx').value.trim();
+  const r=await api('/api/generate',{context,size:$('gSize').value,steps:parseInt($('gSteps').value,10),include_cat:$('gCat').checked});
+  if(!r.ok){alert(r.message||'Could not start');return}
+  $('gStatus').textContent='Started '+r.run+'…'; pollGen()}
+let genTimer=null;
+async function pollGen(){clearInterval(genTimer);genTimer=setInterval(async()=>{const s=await fetch('/api/generate/status').then(x=>x.json());
+  $('gStatus').textContent=s.message||'';if(s.state!=='running'){clearInterval(genTimer);await load()}},4000)}
+async function saveSel(){const name=$('selName').value.trim()||'selection';const r=await api('/api/selections/save',{name});
+  if(!r.ok){alert(r.message||'Not saved');return}
+  $('selList').textContent=`Saved ${r.file}: ${r.free} free, ${r.exclude} excluded, ${r.likes} likes, ${r.dislikes} dislikes.`;loadSel()}
+async function loadSel(){const r=await fetch('/api/selections').then(x=>x.json());
+  if(r.selections.length)$('selList').innerHTML='Saved selections: '+r.selections.slice(0,8).map(s=>esc(s.file)).join(' · ')}
 async function fit(){$('status').textContent='Fitting…';const r=await api('/api/taste/fit',{});$('status').textContent=r.message||'';await load()}
-load();
+load();loadSel();
 </script></body></html>

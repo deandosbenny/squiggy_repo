@@ -48,8 +48,8 @@ DEFAULT_STYLE = {
                                 "negative": "perfectly smooth, digital clean lines"},
         "Focal silhouette": {"on": True, "prompt": "one dominant silhouette, clear figure-ground separation, single focal element",
                              "negative": "multiple figures, complex composition, busy scene"},
-        "Physical medium": {"on": True, "prompt": ("brush-pen ink on off-white paper, line weight varying with pressure, "
-                           "dry-brush strokes, slight ink bleed, visible construction lines, soft gray wash midtones"),
+        "Physical medium": {"on": True, "prompt": ("soft graphite pencil on warm cream sketch paper, simple wobbly outline, "
+                           "sparse parallel hatching, goofy asymmetrical eyes, tiny limbs, one simple subject on empty paper"),
                             "negative": ""},
         "Atmospheric fog": {"on": False, "prompt": "soft low-contrast fog fade, atmospheric depth", "negative": ""},
         "Minimal detail": {"on": False, "prompt": "background left loose and unfinished, focal subject finished, uneven detail, stray sketch lines",
@@ -131,8 +131,12 @@ def _hand_finish(arr_l, seed: int = 7, wobble: float = 1.4, grain: float = 11.0,
     warped = arr_l[mapy, mapx].astype(float)
     weight = np.clip(warped / 255.0, 0, 1) ** 1.5
     out = warped + rng.normal(0, grain, (h, w)) * weight
-    out = black_lift + (np.clip(out, 0, 255) / 255.0) ** gamma * (255 - black_lift)
-    return np.clip(out, 0, 255).astype(np.uint8)
+    out = black_lift + (np.clip(out, 0, 255) / 255.0) ** gamma * (242 - black_lift)
+    lum = np.clip(out, 0, 255)
+    # Warm cream paper tint measured from the owner's scans (paper ~207,187,169;
+    # lines warm gray) — gentler than the raw photo cast for screen use.
+    rgb = np.stack([lum, lum * 0.97, lum * 0.92], axis=2)
+    return np.clip(rgb, 0, 255).astype(np.uint8)
 
 
 def _enforce_bw_postprocess(image_path: Path) -> dict:
@@ -163,7 +167,7 @@ def _enforce_bw_postprocess(image_path: Path) -> dict:
         try:
             if load_style().get("hand_finish", True):
                 seed = (image_path.stat().st_size * 2654435761) % 100000
-                out_img = Image.fromarray(_hand_finish(np.array(out_img), seed=seed))
+                out_img = Image.fromarray(_hand_finish(np.array(out_img), seed=seed), mode="RGB")
         except Exception:
             pass
         out_img.save(image_path, compresslevel=6)

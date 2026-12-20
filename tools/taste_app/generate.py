@@ -36,34 +36,33 @@ STYLE_FILE = HOME / "Documents/Deandos/4-Bluesky-reference/taste/house_style.jso
 
 # Curated defaults (Gemini handoff): lean base, streamlined negative, 3 looks ON.
 DEFAULT_STYLE = {
-    "base": ("hand-drawn monochrome illustration, directional pen hatching, graphite texture, "
-             "textured paper grain, clear foreground focal subject, distinct dark silhouettes, "
-             "analog sketch aesthetic"),
+    "base": ("black-and-white ink drawing, soft graphite pencil on warm cream sketch paper, neighbourhood feel, "
+             "one small interaction, crude wobbly uneven outlines with visible ink strokes and slight wobble, "
+             "distinct solid shading blocks with sparse hatching, exaggerated mismatched proportions, goofy asymmetrical "
+             "faces, simple shapes, one small simple subject on lots of empty paper, loose unfinished background with "
+             "stray sketch lines, human mistakes, no panels, no frames, no text"),
     "negative": ("color, sepia, saturated, neon, 3d render, CGI, photorealistic, plastic, "
                  "airbrushed, watermark, signature, text, border, frame"),
     "looks": {
-        "Hand-drawn pen": {"on": True, "prompt": "uneven pen pressure, slight ink wobble, directional hatching",
+        "Hand-drawn pen": {"on": True, "prompt": "uneven pencil pressure, retraced wobbly strokes, crude sketchy lines",
                            "negative": "perfectly smooth vector line, digital clean lines"},
         "Paper grain texture": {"on": True, "prompt": "visible paper grain, analog tooth, faint toner speckle",
                                 "negative": "perfectly smooth, digital clean lines"},
-        "Focal silhouette": {"on": True, "prompt": "one dominant silhouette, clear figure-ground separation, single focal element",
+        "Focal silhouette": {"on": False, "prompt": "one dominant silhouette, clear figure-ground separation, single focal element",
                              "negative": "multiple figures, complex composition, busy scene"},
-        "Physical medium": {"on": True, "prompt": ("soft graphite pencil on warm cream sketch paper, simple wobbly outline, "
-                           "sparse parallel hatching, goofy asymmetrical eyes, tiny limbs, one simple subject on empty paper"),
-                            "negative": ""},
         "Atmospheric fog": {"on": False, "prompt": "soft low-contrast fog fade, atmospheric depth", "negative": ""},
-        "Minimal detail": {"on": False, "prompt": "background left loose and unfinished, focal subject finished, uneven detail, stray sketch lines",
+        "Minimal detail": {"on": True, "prompt": "background left loose and unfinished, focal subject finished, uneven detail, stray sketch lines",
                            "negative": "dense rendering, hyperdetailed, over-worked"},
         "Cool gray tone": {"on": False, "prompt": "muted cool gray tones, charcoal gradient",
                            "negative": "warm tones, sepia, vibrant colors"},
-        "Asymmetric composition": {"on": False, "prompt": "off-centre subject, asymmetric layout, uneven spacing",
+        "Asymmetric composition": {"on": True, "prompt": "random uneven spacing, varied sizes and rotations, off-centre placement",
                                    "negative": "perfectly symmetrical, centred, mirror image"},
         "Tile-friendly edges": {"on": False, "prompt": "subjects kept away from the edges, even tone at the borders",
                                 "negative": "objects cut off by the edges, buildings at the edges"},
         "Individual faces": {"on": False, "prompt": "each figure with a different face and expression",
                              "negative": "identical faces, copy-pasted characters, kawaii faces"},
     },
-    "avoid_words": ["cute", "kawaii", "adorable", "chibi", "sparkles", "hearts"],
+    "avoid_words": ["cute", "kawaii", "adorable", "chibi", "sparkles", "hearts", "polished", "realistic", "photorealistic"],
     "cat_default": False,
     "hand_finish": True,
 }

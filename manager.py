@@ -183,6 +183,21 @@ WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
 RELS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 
 
+def join_blocks(lines):
+    """Separate paragraphs and headings with blank lines; keep list items together."""
+    out = []
+    for line in lines:
+        if not line.strip():
+            continue
+        if out and out[-1].startswith("- ") and line.startswith("- "):
+            out.append(line)
+        else:
+            if out:
+                out.append("")
+            out.append(line)
+    return "\n".join(out).strip()
+
+
 def _para_text(p, rels, images):
     """Return markdown for one Word paragraph (bold/italic runs and inline images)."""
     parts = []
@@ -257,8 +272,7 @@ def parse_docx(data_path: Path):
                     lines.append(text)
         media = [(f"word/{target}" if not target.startswith("word/") else target, descr)
                  for target, descr in images]
-    markdown = "\n".join(lines)
-    markdown = re.sub(r"\n{3,}", "\n\n", markdown).strip()
+    markdown = join_blocks(lines)
     return title or "Untitled", meta, markdown, media
 
 

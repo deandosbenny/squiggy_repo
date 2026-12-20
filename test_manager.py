@@ -78,6 +78,11 @@ class TestDocx(unittest.TestCase):
         b = manager.import_docx(cfg, "blog", "story.docx", self.docx.read_bytes())
         self.assertNotEqual(a["path"], b["path"])
 
+    def test_blocks_are_separated(self):
+        title, meta, md, media = manager.parse_docx(self.docx)
+        self.assertIn("**Bold lead.** Then plain text.\n\n## Question section?", md)
+        self.assertIn("## Question section?\n\n- first item", md)
+
     def test_scan_flags_missing_alt(self):
         site = self.tmp / "scan"
         (site / "src/content/recipes").mkdir(parents=True)

@@ -38,8 +38,11 @@ SECTIONS = {
     "recipes": "src/content/recipes",
     "photos": "src/content/photos",
     "projects": "src/content/projects",
+    "reading": "src/content/reading",
+    "music": "src/content/music",
 }
-SECTION_LABELS = {"blog": "Blog", "recipes": "Recipes", "photos": "Photos", "projects": "Projects"}
+SECTION_LABELS = {"blog": "Blog", "recipes": "Recipes", "photos": "Photos", "projects": "Projects",
+                  "reading": "Reading", "music": "Music"}
 DOCX_METADATA_KEYS = {
     "category": "category", "tags": "tags", "excerpt": "excerpt", "image alt": "imageAlt",
     "meal": "meal", "album": "album", "caption": "caption", "location": "location",

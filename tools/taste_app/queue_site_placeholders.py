@@ -1,10 +1,21 @@
 #!/usr/bin/env python3
 """Queue site-placeholder replacement candidates, one at a time, via the Taste Ranker API.
 
-Scenes are derived from the Deandos content titles/excerpts (no character or
-franchise names). Each finished run is appended to the batch manifest so the
-install step can map run -> site target. Nothing is written to the website here;
-owner rates candidates in the Taste Ranker first.
+PROMPT FORMAT v2 (from owner feedback 2026-12-20):
+Literal scene prompts ("open journal, mug, window light") made the model render
+photographs of objects. Every scene below instead follows one template:
+
+  [one fun/silly generic character or object-mascot] + [one simple action]
+  + [2-3 sketched props] + [one repeating background pattern] + [open paper]
+
+Rules: no character/franchise names; no people unless the page needs one;
+flat hand-drawn spot illustration, never a photographic scene; the single
+focal character sits mid-frame so the 3:2 / square site frame crop keeps it.
+The house style (base + looks) is appended by the app.
+
+Slots already generated in v1 and rated by the owner keep their slots; v2
+regenerations use a "-v2" slot id with the same site target. Nothing is
+written to the website here; owner rates candidates first.
 """
 import json
 import re
@@ -18,6 +29,7 @@ MANIFEST = Path.home() / "Documents/Deandos/placeholders/site-batch-manifest.jso
 
 # slot_id, site target (relative to src/img), aspect frame, alt text, scene prompt
 SCENES = [
+    # ---- v1 prompts already done (skipped via manifest on resume) ----
     ("blog/autumn-table", "blog/autumn-table.webp", "3:2", "An autumn table set for a cold morning, with a teapot and fallen leaves",
      "a kitchen table set for an autumn morning, a teapot, a folded newspaper and fallen leaves on the table, a window behind"),
     ("blog/neighborhood-walk", "blog/neighborhood-walk.webp", "3:2", "A quiet neighbourhood street corner with a footpath curving past front gardens",
@@ -26,22 +38,30 @@ SCENES = [
      "an open paper journal on a desk with a pencil resting across the page, a mug beside it, window light"),
     ("blog/slow-weekend", "blog/slow-weekend.webp", "3:2", "A calm living room corner with an armchair, a folded blanket and books",
      "a calm living room corner with an armchair, a folded blanket and a stack of books, soft daylight"),
-    ("recipes/banana-bread", "recipes/banana-bread.webp", "3:2", "A sliced loaf of banana bread on a wooden board",
-     "a sliced loaf of banana bread on a wooden board, a butter dish beside it, kitchen counter"),
-    ("recipes/roast-chicken", "recipes/roast-chicken.webp", "3:2", "A roast chicken with lemon halves and potatoes in a roasting pan",
-     "a whole roast chicken with lemon halves and potatoes in a roasting pan, herbs scattered around"),
-    ("recipes/oatmeal-cookies", "recipes/oatmeal-cookies.webp", "3:2", "A plate of thick oatmeal cookies beside a glass of milk",
-     "a plate of thick oatmeal cookies beside a glass of milk on a kitchen table"),
-    ("recipes/tomato-soup", "recipes/tomato-soup.webp", "3:2", "A bowl of tomato soup with a grilled cheese sandwich beside it",
-     "a bowl of tomato soup with a grilled cheese sandwich cut in half beside it"),
-    ("photos/garden-june", "photos/garden-june.webp", "square", "A summer garden corner with pea vines and a tall sunflower",
-     "a summer garden corner with pea vines and a tall sunflower at the back, a watering can on the path"),
-    ("photos/autumn-kitchen-light", "photos/autumn-kitchen-light.webp", "square", "Late afternoon sunlight falling across a kitchen wall and counter",
-     "late afternoon sunlight falling across a kitchen wall and counter from a window, a kettle on the stove"),
-    ("photos/market-haul", "photos/market-haul.webp", "square", "A market haul of bread, eggs, greens and apples spread across a counter",
-     "a farmers market haul spread across a kitchen counter, crusty bread, eggs in a bowl, leafy greens and apples"),
-    ("photos/rain-on-window", "photos/rain-on-window.webp", "square", "Rain droplets on a window pane at dusk with blurred street lights beyond",
-     "rain droplets on a window pane at dusk, blurred street lights beyond, a teapot on the sill inside"),
+    # ---- v2 prompts: mascot character + simple action + repeating pattern ----
+    ("recipes/banana-bread", "recipes/banana-bread.webp", "3:2", "A plump sliced banana bread loaf character holding a butter pat",
+     "a plump sliced banana bread loaf character with tiny arms holding up a butter pat, a banana peel cape behind it, dotted pattern sketched in the background, flat hand-drawn spot illustration on open paper, not a photograph"),
+    ("recipes/roast-chicken", "recipes/roast-chicken.webp", "3:2", "A cheerful roast chicken character presenting a pan of lemons and potatoes",
+     "a cheerful round roast chicken character with tiny drumstick arms presenting a pan of lemon halves and potatoes, a checked tablecloth pattern behind, a sprig of herbs tucked on its head, flat hand-drawn spot illustration on open paper, not a photograph"),
+    ("recipes/oatmeal-cookies", "recipes/oatmeal-cookies.webp", "3:2", "A stack of oatmeal cookies with a small cookie character waving from the top",
+     "a stack of round oatmeal cookies with a small cookie character waving from the top of the stack, a spotted milk bottle beside them, polka dot pattern sketched in the background, flat hand-drawn spot illustration on open paper, not a photograph"),
+    ("recipes/tomato-soup", "recipes/tomato-soup.webp", "3:2", "A steaming bowl of tomato soup stirred by a wiggly spoon character",
+     "a steaming bowl of tomato soup with a wiggly spoon character stirring it, a grilled cheese sandwich cut in half leaning against the bowl, swirly steam pattern above, flat hand-drawn spot illustration on open paper, not a photograph"),
+    ("photos/garden-june", "photos/garden-june.webp", "square", "A tall sunflower character among curling pea vines in a summer garden",
+     "a tall sunflower character with a leafy cape standing among pea vines shaped like curling tendrils, a watering can character watering at its base, repeating leaf pattern sketched behind, flat hand-drawn spot illustration on open paper, not a photograph"),
+    ("photos/autumn-kitchen-light", "photos/autumn-kitchen-light.webp", "square", "A smiling kettle character basking in window sunlight on a stove",
+     "a smiling kettle character on a stove basking in a shaft of window sunlight, floating dust motes drawn as tiny stars, brick wall pattern sketched behind, flat hand-drawn spot illustration on open paper, not a photograph"),
+    ("photos/market-haul", "photos/market-haul.webp", "square", "A wicker basket character overflowing with apples, greens and a crusty loaf",
+     "a wicker basket character overflowing with apples, leafy greens and a crusty loaf, apples tumbling out in a dotted trail pattern across the counter, flat hand-drawn spot illustration on open paper, not a photograph"),
+    ("photos/rain-on-window", "photos/rain-on-window.webp", "square", "A round windowpane character with raindrops, street lights twinkling beyond",
+     "a small round windowpane character covered in raindrop spots, street lights twinkling as star shapes beyond the glass, a teapot character silhouette on the sill inside watching, flat hand-drawn spot illustration on open paper, not a photograph"),
+    # ---- v2 regenerations of v1 slots the owner flagged ----
+    ("blog/autumn-table-v2", "blog/autumn-table.webp", "3:2", "A tiny character in an oversized scarf carrying a teapot across a leaf-strewn table",
+     "a tiny character in an oversized scarf carrying a teapot across a table strewn with fallen autumn leaves, a window behind sketched simply, repeating leaf pattern in the background hatching, flat hand-drawn spot illustration on open paper, no people, not a photograph"),
+    ("blog/paper-journal-v2", "blog/paper-journal.webp", "3:2", "A tiny ink character drawing in an oversized open journal",
+     "a tiny ink character sitting cross-legged drawing in an oversized open journal, a pencil as tall as a tree beside them, a scribbled star pattern filling the page, flat hand-drawn spot illustration on open paper, not a photograph"),
+    ("blog/slow-weekend-v2", "blog/slow-weekend.webp", "3:2", "A sleepy armchair character with a blanket and a stack of books",
+     "a sleepy armchair character with a folded blanket over its arm and a round cushion character with a sleepy face curled on the seat, a small stack of books beside it, gentle wave pattern in the wallpaper hatching, flat hand-drawn spot illustration on open paper, no people, not a photograph"),
 ]
 
 

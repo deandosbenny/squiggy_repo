@@ -46,9 +46,16 @@ def main():
     entries = [json.loads(l) for l in MANIFEST.read_text(encoding="utf-8").splitlines() if l.strip()]
     approved = []
     for e in entries:
+        if e.get("do_not_install"):
+            continue
         key = f"{e['run']}/candidate-00.png"
         if ratings.get(key) == 1 and (BENCH / e["run"] / "candidate-00.png").exists():
             approved.append(e)
+    # Latest approved entry per target wins (v2 regenerations supersede v1).
+    latest = {}
+    for e in approved:
+        latest[e["target"]] = e
+    approved = list(latest.values())
     print(f"{len(approved)} approved candidate(s) of {len(entries)} in manifest")
     for e in approved:
         src = BENCH / e["run"] / "candidate-00.png"

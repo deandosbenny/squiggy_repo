@@ -9,6 +9,7 @@
 """
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -53,8 +54,50 @@ def build_prompt(context: str, include_cat: bool = True) -> str:
     return ", ".join(parts)
 
 
+PROGRESS = re.compile(r"(\d+)/(\d+)\s+-\s+([\d.]+)s/it\s+-\s+ETA\s+([\d:]+)")
+
+
+def _progress(run):
+    """Read the runner's log for its last step: step, total, percent, and time left."""
+    if not run:
+        return None
+    log = CANDS / run / "log.txt"
+    if not log.exists():
+        return None
+    tail = log.read_text(encoding="utf-8", errors="ignore")[-4000:]
+    hits = PROGRESS.findall(tail)
+    if not hits:
+        return {"step": 0, "total": None, "percent": 0, "eta": None}
+    step, total, _, eta = hits[-1]
+    return {"step": int(step), "total": int(total), "percent": round(100 * int(step) / int(total)), "eta": eta}
+
+
 def status():
-    return dict(_state)
+    s = dict(_state)
+    if s["state"] == "running":
+        s["progress"] = _progress(s["run"])
+        s["elapsed"] = round(time.time() - s["started"]) if s.get("started") else None
+    return s
+
+
+ARCHIVE = HOME / "Documents/Deandos/benchmark-archive"
+
+
+def archive_runs():
+    """Move every existing candidate run out of the working folder (kept, not deleted)."""
+    with _lock:
+        if _state["state"] == "running":
+            raise ValueError("A generation is running. Wait for it to finish before discarding.")
+        if not CANDS.exists():
+            return {"ok": True, "moved": 0}
+        dest = ARCHIVE / datetime.now().strftime("%Y%m%dT%H%M%S")
+        moved = []
+        for folder in sorted(CANDS.iterdir()):
+            if folder.is_dir() and re.fullmatch(r"\d{8}T\d{6}", folder.name):
+                dest.mkdir(parents=True, exist_ok=True)
+                folder.rename(dest / folder.name)
+                moved.append(folder.name)
+        return {"ok": True, "moved": len(moved), "archive": str(dest)}
 
 
 def history(limit: int = 40):

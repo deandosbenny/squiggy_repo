@@ -47,8 +47,13 @@ kbd{background:#eee;border:1px solid #999;border-radius:4px;padding:0 5px;font-s
     <label class="hint">Steps <input id="gSteps" type="number" min="4" max="20" value="12" style="width:70px"></label>
     <label class="hint">Seed <input id="gSeed" placeholder="new" style="width:110px"></label>
     <label class="hint"><input id="gCat" type="checkbox" checked> include a cat</label>
-    <button class="btn" onclick="generate()">Generate</button><span id="gStatus" class="hint"></span>
+    <button class="btn" id="genBtn" onclick="generate()">Generate</button>
   </div>
+  <div id="genBox" style="display:none;margin-top:10px">
+    <div style="background:#e5e5e0;border:2px solid #111;border-radius:999px;height:22px;overflow:hidden"><div id="genBar" style="background:#1d6b3a;height:100%;width:0%;transition:width .5s"></div></div>
+    <div id="genText" class="hint" style="margin-top:4px"></div>
+  </div>
+  <div id="gStatus" class="hint" style="margin-top:6px"></div>
   <h3>Prompt history (reuse any result)</h3>
   <div id="history" class="hint">Loading…</div>
 </div>
@@ -63,6 +68,7 @@ kbd{background:#eee;border:1px solid #999;border-radius:4px;padding:0 5px;font-s
     <button class="btn ghost" onclick="sheet()">Contact sheet of selected</button>
     <button class="btn ghost" onclick="compareSel()">Compare two selected</button>
     <button class="btn ghost" onclick="clearSel()">Clear selection</button>
+    <button class="btn bad" onclick="discardAll()">Discard all current candidates</button>
     <span id="selCount" class="hint"></span>
   </div>
   <div id="compare" style="display:none;margin-bottom:12px"></div>
@@ -122,6 +128,7 @@ function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
   return `<div class="tile ${sel?'sel':''} ${foc?'focus':''}" data-i="${i}" onclick="pickTile(${i},event)">
     <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" alt="">
     <div class="hint">${esc(f.key.split('/')[1])}${f.score!=null?' · score '+f.score:' · not scored'}</div>
+    <textarea rows="2" style="width:100%;font-size:13px;margin-top:4px" placeholder="Issues to fix (saved when you leave this box)" onclick="event.stopPropagation()" onchange="saveNote('${esc(f.key)}',this.value)">${esc(f.note||'')}</textarea>
     ${f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''}
     <div class="row" style="margin-top:4px"><button class="btn ghost ${up}" onclick="event.stopPropagation();rate('${esc(f.key)}',${f.rating>0?0:1})">👍</button><button class="btn ghost ${dn}" onclick="event.stopPropagation();rate('${esc(f.key)}',${f.rating<0?0:-1})">👎</button></div></div>`}
 function renderRuns(){ $('runs').innerHTML=S.runs.length?S.runs.map(run=>{const start=CANDS.findIndex(c=>c.run===run.run);
@@ -155,13 +162,22 @@ async function abNext(){const r=await get('/api/ab/next');if(!r.ok){$('abStatus'
 async function abPick(side){if(!AB.a)return;const w=side==='left'?AB.a:AB.b,l=side==='left'?AB.b:AB.a;const r=await api('/api/ab/pick',{winner:w,loser:l});$('abStatus').textContent=r.message||'';await load();abNext()}
 
 // generation + history
-async function generate(){const context=$('gCtx').value.trim();const seed=$('gSeed').value.trim();
+async function saveNote(key,note){const r=await api('/api/taste/note',{key,note});if(!r.ok)alert(r.message||'Note not saved')}
+async function discardAll(){if(!confirm('Move all current candidates to the archive? They will leave the review list, and their marks, notes and ranker will be reset. Files are kept, not deleted.'))return;
+  const r=await api('/api/discard',{confirm:'discard'});if(!r.ok){alert(r.message||'Not discarded');return}
+  SEL.clear();FOCUS=0;alert(`Archived ${r.moved} run(s) to:\n${r.archive||'(nothing to archive)'}`);await load()}
+function showProgress(s){const box=$('genBox');const busy=s.state==='running';$('genBtn').disabled=busy;
+  if(!busy){box.style.display='none';$('gStatus').textContent=s.message||'';return}
+  box.style.display='block';const p=s.progress||{percent:0,step:0,total:null,eta:null};
+  $('genBar').style.width=(p.percent||0)+'%';
+  $('genText').textContent=`Generating ${s.run}: step ${p.step} of ${p.total??'?'} (${p.percent||0}%)`+(p.eta?` · about ${p.eta} left`:'')+(s.elapsed!=null?` · ${s.elapsed}s elapsed`:'')+'. Please wait; the Generate button unlocks when this finishes.'}
+async function generate(){if(genTimer&&$('genBtn').disabled){return}const context=$('gCtx').value.trim();const seed=$('gSeed').value.trim();
   const r=await api('/api/generate',{context,size:$('gSize').value,steps:parseInt($('gSteps').value,10),include_cat:$('gCat').checked,seed:seed||null});
   if(!r.ok){alert(r.message||'Could not start');return}
-  $('gStatus').textContent='Started '+r.run+'…';pollGen()}
+  pollGen()}
 let genTimer=null;
-function pollGen(){clearInterval(genTimer);genTimer=setInterval(async()=>{const s=await get('/api/generate/status');
-  $('gStatus').textContent=s.message||'';if(s.state!=='running'){clearInterval(genTimer);await load()}},4000)}
+function pollGen(){clearInterval(genTimer);const tick=async()=>{const s=await get('/api/generate/status');showProgress(s);
+  if(s.state!=='running'){clearInterval(genTimer);genTimer=null;await load()}};tick();genTimer=setInterval(tick,2000)}
 async function loadHistory(){const h=await get('/api/history');HIST=h.runs;
   $('history').innerHTML=HIST.length?HIST.map((r,i)=>`<div class="row" style="margin:4px 0"><span class="hint">${esc(r.run)} · seed ${esc(r.seed??'?')} · ${esc(r.size)} px · ${r.images.length} image(s)</span><span style="flex:1;font-size:13px">${esc(r.context)}</span><button class="btn ghost" onclick="reuse(${i})">Reuse</button></div>`).join(''):'<span class="hint">No history yet.</span>'}
 function reuse(i){const r=HIST[i];$('gCtx').value=r.context||'';$('gSize').value=String(r.size||384);$('gSteps').value=r.steps||12;$('gSeed').value=r.seed??'';window.scrollTo({top:0,behavior:'smooth'})}
@@ -187,4 +203,5 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='c'||e.key==='C'){compareSel()}
 });
 load();
+get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showProgress(s)});
 </script></body></html>

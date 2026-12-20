@@ -108,6 +108,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.rate(data.get("kind", ""), data.get("key", ""), int(data.get("value", 0))))
             if self.path == "/api/taste/fit":
                 return self._json(200, taste.fit())
+            if self.path == "/api/taste/note":
+                return self._json(200, taste.set_note(data.get("key", ""), data.get("note", "")))
+            if self.path == "/api/discard":
+                if data.get("confirm") != "discard":
+                    raise ValueError("confirm must be 'discard'")
+                result = generate.archive_runs()
+                taste.clear_candidate_state()
+                return self._json(200, result)
             if self.path == "/api/selections/save":
                 return self._json(200, taste.save_selection(data.get("name", "")))
             if self.path == "/api/generate":

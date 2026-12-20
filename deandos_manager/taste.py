@@ -67,6 +67,45 @@ def clusters():
              "sheet": c["sheet"], "median": c["median"]} for c in data["clusters"]]
 
 
+NOTES = TASTE / "notes.json"
+
+
+def notes():
+    return _read(NOTES, {})
+
+
+def set_note(key: str, text: str) -> dict:
+    """Free-text note on a generated image: what is wrong with it, for future fine-tuning."""
+    run, _, name = key.partition("/")
+    if not (RUN_NAME.match(run) and PNG_NAME.match(name)):
+        raise ValueError("unknown candidate")
+    data = notes()
+    text = text.strip()[:1000]
+    if text:
+        data[key] = text
+    else:
+        data.pop(key, None)
+    TASTE.mkdir(parents=True, exist_ok=True)
+    NOTES.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True}
+
+
+def clear_candidate_state():
+    """After discarding runs: forget candidate marks, notes, and the ranker fitted on them."""
+    data = ratings()
+    data["cands"] = {}
+    RATINGS.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    if NOTES.exists():
+        NOTES.write_text(json.dumps({}, indent=1), encoding="utf-8")
+    for name in ("ranker.json", "candidate_embeddings.json"):
+        f = TASTE / name
+        if f.exists():
+            f.unlink()
+    ab = TASTE / "ab_pairs.jsonl"
+    if ab.exists():
+        ab.rename(ab.with_name(f"ab_pairs-archived-{datetime.now():%Y%m%dT%H%M%S}.jsonl"))
+
+
 def runs():
     out = []
     if not CANDS.exists():
@@ -82,6 +121,7 @@ def runs():
             key = f"{folder.name}/{png.name}"
             g = guard.get(png.name, {})
             files.append({"key": key, "rating": cand_ratings.get(key, 0), "score": scores.get(png.name),
+                          "note": notes().get(key, ""),
                           "too_close_to_excluded": bool(g.get("flag")), "closest_excluded": g.get("closest_excluded")})
         if files:
             out.append({"run": folder.name, "files": files})

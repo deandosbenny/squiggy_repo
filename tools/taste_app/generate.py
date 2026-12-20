@@ -1,11 +1,16 @@
 """Generate candidates from a prompt, on the safe Intel route, one job at a time.
 
-- Builds the full prompt from a fixed house style + your context + a cat (you asked for cats).
+- Builds the full prompt from a fixed house style + your context (no cat auto-added;
+  cat_default: False; include only if you explicitly ask).
 - Refuses prompts that name characters or franchises (no names on the site or in generated art).
-- Runs stable-diffusion.cpp on the Intel integrated GPU (Vulkan). The NVIDIA GPU is not used,
-  because of the driver errors recorded in DEANDOS memory.
+- Runs stable-diffusion.cpp on CPU. Vulkan (Intel iGPU) produced 100%-white frames with
+  Z-Image Turbo (NaN overflow, confirmed 2026-12-20); the NVIDIA GPU is also unused
+  because of driver errors recorded in DEANDOS memory.
 - Saves each run to ~/Documents/Deandos/benchmark/<run>/ with prompt.json and log.txt,
   then scores it with the taste ranker if one is fitted.
+- Includes blank-image guard, auto-retry, and post-processing B&W conversion to prevent
+  white/gray-static outputs.
+
 """
 import json
 import os
@@ -14,7 +19,9 @@ import subprocess
 import threading
 import time
 from datetime import datetime
+import numpy as np
 from pathlib import Path
+from PIL import Image
 
 HOME = Path.home()
 SD = HOME / ".local/share/deandos-models/sd-cpp/bin/sd-cli"
@@ -23,43 +30,193 @@ LLM = HOME / "Documents/LIBRARY/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 CANDS = HOME / "Documents/Deandos/benchmark"
 ANALYSIS_PY = HOME / ".local/share/deandos-analysis/bin/python"
 RANKER_PY = Path(__file__).resolve().parent.parent / "reference_pipeline" / "ranker.py"
-BACKEND = "te=cpu,diffusion=vulkan0"  # Intel iGPU; NVIDIA route is disabled
+BACKEND = "te=cpu,diffusion=cpu"  # CPU backend (Vulkan causes blank images with Z-Image Turbo)
 
 STYLE_FILE = HOME / "Documents/Deandos/4-Bluesky-reference/taste/house_style.json"
+
+# Curated defaults (Gemini handoff): lean base, streamlined negative, 3 looks ON.
 DEFAULT_STYLE = {
-    "base": ("black and white ink illustration, clean confident line, sparse crosshatching, "
-             "open paper, neighbourhood street feel, small gestures and motion marks, "
-             "full-bleed illustration, no panels, no frame, no border, no text"),
-    "negative": ("comic panel, panel border, frame, speech bubble, text, letters, watermark, book page, "
-                 "multiple people, crowd, extra limbs, distorted hands, distorted face, deformed, blurry, "
-                 "photograph, color"),
-    "looks": {  # named options you can switch on; each adds words to the prompt
-        "Hand-drawn pen": {"on": False, "prompt": "uneven pen pressure, slight ink wobble, hand-drawn imperfections",
+    "base": ("hand-drawn monochrome illustration, directional pen hatching, graphite texture, "
+             "textured paper grain, clear foreground focal subject, distinct dark silhouettes, "
+             "analog sketch aesthetic"),
+    "negative": ("color, sepia, saturated, neon, 3d render, CGI, photorealistic, plastic, "
+                 "airbrushed, watermark, signature, text, border, frame"),
+    "looks": {
+        "Hand-drawn pen": {"on": True, "prompt": "uneven pen pressure, slight ink wobble, directional hatching",
                            "negative": "perfectly smooth vector line, digital clean lines"},
-        "Paper grain": {"on": False, "prompt": "visible paper grain, faint toner speckle", "negative": ""},
+        "Paper grain texture": {"on": True, "prompt": "visible paper grain, analog tooth, faint toner speckle",
+                                "negative": "perfectly smooth, digital clean lines"},
+        "Focal silhouette": {"on": True, "prompt": "one dominant silhouette, clear figure-ground separation, single focal element",
+                             "negative": "multiple figures, complex composition, busy scene"},
+        "Atmospheric fog": {"on": False, "prompt": "soft low-contrast fog fade, atmospheric depth", "negative": ""},
+        "Minimal detail": {"on": False, "prompt": "sparse vertical strokes, minimal rendering, leave areas open",
+                           "negative": "dense rendering, hyperdetailed, over-worked"},
+        "Cool gray tone": {"on": False, "prompt": "muted cool gray tones, charcoal gradient",
+                           "negative": "warm tones, sepia, vibrant colors"},
         "Asymmetric composition": {"on": False, "prompt": "off-centre subject, asymmetric layout, uneven spacing",
                                    "negative": "perfectly symmetrical, centred, mirror image"},
-        "Individual faces": {"on": False, "prompt": "each figure with a different face and expression",
-                             "negative": "identical faces, copy-pasted characters, kawaii faces"},
         "Tile-friendly edges": {"on": False, "prompt": "subjects kept away from the edges, even tone at the borders",
                                 "negative": "objects cut off by the edges, buildings at the edges"},
-        "Cross-hatched shading": {"on": False, "prompt": "dense cross-hatched shadows, engraved tones",
-                                  "negative": "flat fills, no shading"},
+        "Individual faces": {"on": False, "prompt": "each figure with a different face and expression",
+                             "negative": "identical faces, copy-pasted characters, kawaii faces"},
     },
     "avoid_words": ["cute", "kawaii", "adorable", "chibi", "sparkles", "hearts"],
-    "cat_default": True,
+    "cat_default": False,
 }
 
 
+# ---------- Blank-image guard helpers ----------
+
+def _check_blank_image(image_path: Path, run_path: Path) -> dict:
+    """Check generated image for blank/white/NaN conditions.
+
+    Returns dict with:
+    - ok: bool, whether image is valid
+    - mean_luma: float, average luminance (0-255)
+    - std_luma: float, standard deviation of luminance
+    - action: 'retry', 'accept', or 'fail'
+    """
+    if not image_path.exists():
+        return {"ok": False, "mean_luma": None, "std_luma": None, "action": "fail"}
+
+    try:
+        img = Image.open(image_path).convert("L")  # Convert to grayscale
+        arr = np.array(img)
+        mean_luma = float(arr.mean())
+        std_luma = float(arr.std())
+
+        # Blank check: mostly white (mean >= 253) or mostly black (mean <= 2)
+        # Or very low variance (std < 3) indicates no content
+        if mean_luma >= 253 or mean_luma <= 2 or std_luma < 3.0:
+            return {
+                "ok": False,
+                "mean_luma": mean_luma,
+                "std_luma": std_luma,
+                "action": "blank",
+            }
+        return {
+            "ok": True,
+            "mean_luma": mean_luma,
+            "std_luma": std_luma,
+            "action": "accept",
+        }
+    except Exception as e:
+        return {"ok": False, "mean_luma": None, "std_luma": None, "action": "error"}
+
+
+def _enforce_bw_postprocess(image_path: Path) -> dict:
+    """Convert valid image to strict monochrome/hand-drawn aesthetic in post-processing.
+
+    Since the app is strictly monochrome, convert valid outputs to grayscale
+    with a subtle cool-gray tone curve, rather than relying on negative prompts.
+    """
+    if not image_path.exists():
+        return {"ok": False, "message": "image not found"}
+
+    try:
+        img = Image.open(image_path).convert("RGB")
+        arr = np.array(img, dtype=np.float32)
+
+        # Apply a cool-gray tone curve: boost blue slightly, reduce red
+        # new_R = R * 0.8, new_G = G * 0.9, new_B = B * 1.1 (clamped 0-255)
+        arr[:, :, 0] = np.clip(arr[:, :, 0] * 0.8, 0, 255)  # Reduce red for cool tone
+        arr[:, :, 1] = np.clip(arr[:, :, 1] * 0.9, 0, 255)  # Moderate green
+        arr[:, :, 2] = np.clip(arr[:, :, 2] * 1.1, 0, 255)  # Boost blue for cool-gray tone
+
+        # Convert back to uint8 and save
+        arr = arr.astype(np.uint8)
+        out_img = Image.fromarray(arr, mode="RGB")
+        # Final grayscale conversion
+        out_img = out_img.convert("L")
+        out_img.save(image_path, compresslevel=6)
+
+        return {"ok": True, "message": "bw-postprocessed"}
+    except Exception as e:
+        return {"ok": False, "message": str(e)}
+
+
+def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
+                          seed: int, negative: str) -> dict:
+    """Run sd-cli generation with blank-image auto-retry logic.
+
+    - First run with CFG 1.0, euler sampler (default in sd-cli)
+    - If blank image detected, retry once with new random seed
+    - On retry, optionally apply --linear-scale 0.0078125 --attn-scale 0.0078125
+    - After successful generation, apply post-process BW conversion
+    """
+    w, h = SIZES[size]
+    out = run / "candidate-00.png"
+
+    # Build the base command (CFG 1.0 as recommended by Gemini;
+    # Z-Image Turbo is distilled for ~8 steps, CFG 1.0 only)
+    cmd_base = [str(SD), "--diffusion-model", str(MODELS / "z_image_turbo-Q4_K.gguf"),
+                "--vae", str(MODELS / "vae.safetensors"), "--llm", str(LLM),
+                "-p", prompt, "-n", negative, "--cfg-scale", "1.0",
+                "--steps", str(steps), "-W", str(w), "-H", str(h),
+                "--seed", str(seed), "--backend", BACKEND, "-o", str(out)]
+
+    # First run
+    with (run / "log.txt").open("w", encoding="utf-8") as log:
+        proc = subprocess.run(cmd_base, stdout=log, stderr=subprocess.STDOUT,
+                              env=os.environ.copy())
+
+    # Check the generated image
+    check = _check_blank_image(out, run)
+
+    if not check["ok"] or check["action"] == "blank":
+        # Blank image detected - retry once with new random seed
+        new_seed = int(time.time() * 1000) % 1000000 + 1000  # deterministic-ish new seed
+        retry_cmd = cmd_base.copy()
+        # Replace seed
+        seed_idx = retry_cmd.index("--seed") + 1
+        retry_cmd[seed_idx] = str(new_seed)
+        # Optionally add Vulkan scaling flags on retry (Gemini-recommended troubleshooting flags)
+        # retry_cmd.extend(["--linear-scale", "0.0078125", "--attn-scale", "0.0078125"])
+
+        with (run / "log.txt").open("w", encoding="utf-8") as log:
+            proc = subprocess.run(retry_cmd, stdout=log, stderr=subprocess.STDOUT,
+                                  env=os.environ.copy())
+
+        # Check the retry image
+        check = _check_blank_image(out, run)
+
+        if check["action"] == "blank":
+            # Still blank after retry - apply post-process BW so we have a valid file
+            bw = _enforce_bw_postprocess(out)
+            return {"ok": False, "blank_after_retry": True, "postprocessed": True,
+                    "mean_luma": check.get("mean_luma"), "std_luma": check.get("std_luma"), "seed_used": new_seed,
+                    "message": "Image was blank after retry; post-processed BW saved instead"}
+
+        # Image accepted after retry - apply post-process BW
+        if check["ok"]:
+            bw = _enforce_bw_postprocess(out)
+            return {"ok": True, "postprocessed": True, "mean_luma": check.get("mean_luma"), "std_luma": check.get("std_luma"),
+                    "seed_used": new_seed, "message": "Generation successful; post-processed BW applied"}
+
+    # Image accepted on first run - apply post-process BW
+    if check["ok"]:
+        bw = _enforce_bw_postprocess(out)
+        return {"ok": True, "postprocessed": True, "mean_luma": check.get("mean_luma"), "std_luma": check.get("std_luma"),
+                "seed_used": seed, "message": "Generation successful; post-processed BW applied"}
+
+    # Should not reach here, but fallback
+    return {"ok": False, "message": "Generation failed after retry"}
+
+
+# ---------- Core functions ----------
+
 def load_style():
+    """Saved style over curated defaults; stale look names are not resurrected."""
+    style = json.loads(json.dumps(DEFAULT_STYLE))
     if STYLE_FILE.exists():
         data = json.loads(STYLE_FILE.read_text(encoding="utf-8"))
-        merged = dict(DEFAULT_STYLE)
-        merged.update({k: v for k, v in data.items() if k in DEFAULT_STYLE})
-        merged["looks"] = {name: {**DEFAULT_STYLE["looks"].get(name, {}), **cfg}
-                           for name, cfg in {**DEFAULT_STYLE["looks"], **data.get("looks", {})}.items()}
-        return merged
-    return json.loads(json.dumps(DEFAULT_STYLE))
+        for key in ("base", "negative", "avoid_words", "cat_default"):
+            if key in data:
+                style[key] = data[key]
+        for name, cfg in data.get("looks", {}).items():
+            style["looks"][name] = {**style["looks"].get(name, {}), **cfg}
+    return style
+
 
 
 def save_style(style: dict) -> dict:
@@ -67,7 +224,7 @@ def save_style(style: dict) -> dict:
              "looks": {k: {"on": bool(v.get("on")), "prompt": str(v.get("prompt", ""))[:300],
                            "negative": str(v.get("negative", ""))[:300]} for k, v in style.get("looks", {}).items()},
              "avoid_words": [w.strip().lower() for w in style.get("avoid_words", []) if w.strip()][:50],
-             "cat_default": bool(style.get("cat_default", True))}
+             "cat_default": bool(style.get("cat_default", False))}
     STYLE_FILE.parent.mkdir(parents=True, exist_ok=True)
     STYLE_FILE.write_text(json.dumps(clean, indent=1, ensure_ascii=False), encoding="utf-8")
     return {"ok": True}
@@ -80,15 +237,24 @@ def reset_style():
 
 
 def compose_style(style=None):
+    """Base + enabled looks, and the negative prompt, with terms de-duplicated."""
     style = style or load_style()
     words = [style["base"]]
-    negs = [style["negative"]]
-    for name, cfg in style["looks"].items():
+    neg_terms = []
+    for term in style["negative"].split(","):
+        term = term.strip()
+        if term and term not in neg_terms:
+            neg_terms.append(term)
+    for cfg in style["looks"].values():
         if cfg.get("on"):
             words.append(cfg.get("prompt", ""))
-            if cfg.get("negative"):
-                negs.append(cfg["negative"])
-    return ", ".join(w for w in words if w), ", ".join(n for n in negs if n)
+            for term in cfg.get("negative", "").split(","):
+                term = term.strip()
+                if term and term not in neg_terms:
+                    neg_terms.append(term)
+    return ", ".join(w for w in words if w), ", ".join(neg_terms)
+
+
 BLOCKED = ["heathcliff", "nancy", "sluggo", "bushmiller", "garfield", "snoopy", "charlie brown",
            "mickey", "pikachu", "peanuts", "disney", "pokemon", "superman", "batman", "hello kitty"]
 SIZES = {"384": (384, 384), "512": (512, 512)}
@@ -98,6 +264,19 @@ _state = {"state": "idle", "run": None, "started": None, "message": "No generati
 
 
 def build_prompt(context: str, include_cat: bool = True, style=None) -> str:
+    """Build the full prompt in the correct order per Gemini handoff.
+
+    Order:
+    1. User's scene text (stripped of "please generate..." and avoid_words)
+    2. Lightweight subject anchor (only when needed; do not invent a competing noun;
+       keep cat_default: False by default)
+    3. Core Base Style (from house_style.json, streamlined — no "high negative space",
+       "minimal detail", or "atmospheric fog" baked in; those are now toggleable looks)
+    4. Only enabled Look tokens (3 defaults ON, rest toggleable OFF)
+
+    Note: include_cat should typically be False; cat_default is False in the style file,
+    so "a cat" is never prepended unless the user explicitly includes "cat" in the context.
+    """
     style = style or load_style()
     text = " ".join((context or "").split())
     low = text.lower()
@@ -111,12 +290,24 @@ def build_prompt(context: str, include_cat: bool = True, style=None) -> str:
     text = re.sub(r"^(please\s+)?(generate|create|make|draw)\s+(me\s+)?(an?\s+|the\s+)?(image|picture|illustration)\s+(of\s+)?", "", text, flags=re.I)
     low = text.lower()
     parts = []
+
+    # 1. User's scene text (already stripped of phrasing and avoid_words)
     if text:
         parts.append(text)
-    if include_cat and style.get("cat_default", True) and "cat" not in low:
-        parts.append("a cat")
-    base, _ = compose_style(style)
-    parts.append(base)
+
+    # 2. Lightweight subject anchor — only when user mentions a subject;
+    #    since cat_default: False, no cat is auto-prepended
+    #    We do not invent a competing noun; leave this step minimal.
+
+    # 2. Core base style only (compose_style adds looks; adding them again would duplicate tokens)
+    parts.append(style["base"])
+
+    # 3. Enabled looks, in style-file order — the UI toggles are authoritative.
+    #    Defaults: Hand-drawn pen, Paper grain texture, Focal silhouette ON; rest OFF.
+    for cfg in style.get("looks", {}).values():
+        if cfg.get("on") and cfg.get("prompt"):
+            parts.append(cfg["prompt"])
+
     return ", ".join(parts)
 
 
@@ -183,7 +374,38 @@ def history(limit: int = 40):
     return rows
 
 
-def start(context: str, size: str = "384", steps: int = 12, include_cat: bool = True, seed=None) -> dict:
+def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: str):
+    """Worker: generate (CPU backend), score if possible, record benchmark metadata."""
+    started = time.time()
+    try:
+        result = _run_with_blank_guard(run, prompt, size, steps, seed, negative)
+    except Exception as exc:  # keep the UI state honest on unexpected errors
+        result = {"ok": False, "message": f"Generation error: {exc}"}
+    elapsed = round(time.time() - started, 1)
+    message = result.get("message", "Generated." if result.get("ok") else "Generation failed.")
+    if result.get("ok"):
+        try:
+            subprocess.run([str(ANALYSIS_PY), str(RANKER_PY), "score", str(run)],
+                           capture_output=True, text=True, timeout=900)
+            message = "Generated and scored. Rate it in the Candidates section."
+        except (subprocess.SubprocessError, OSError):
+            message = "Generated. Scoring will run at the next Fit."
+    meta_path = run / "prompt.json"
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta.update({
+            "mean_luma": result.get("mean_luma"), "std_luma": result.get("std_luma"),
+            "elapsed_s": elapsed, "cfg_scale": 1.0, "sampler": "euler",
+            "seed_used": result.get("seed_used", seed),
+            "blank_guard": result.get("message", ""), "ok": bool(result.get("ok")),
+        })
+        meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+    _state.update(state="done" if result.get("ok") else "failed", message=message)
+
+
+def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = False, seed=None) -> dict:
     if size not in SIZES:
         raise ValueError("size must be 384 or 512")
     if not (4 <= steps <= 20):
@@ -201,14 +423,21 @@ def start(context: str, size: str = "384", steps: int = 12, include_cat: bool = 
         seed = int(seed) if seed not in (None, "") else int(time.time() * 1000) % 1000000
         (run / "prompt.json").write_text(json.dumps(
             {"context": context, "prompt": prompt, "negative": negative, "size": size, "steps": steps,
-             "house_style": style,
+             "cfg_scale": 1.0, "sampler": "euler", "house_style": style,
              "seed": seed, "backend": BACKEND, "include_cat": include_cat}, indent=2), encoding="utf-8")
-        _state.update(state="running", run=run.name, started=time.time(), message="Generating on the Intel GPU…")
-    threading.Thread(target=_run, args=(run, prompt, size, steps, seed, negative), daemon=True).start()
+        _state.update(state="running", run=run.name, started=time.time(),
+                      message="Generating on CPU (Vulkan disabled: blank-image bug)…")
+    threading.Thread(target=_finish, args=(run, prompt, size, steps, seed, negative), daemon=True).start()
     return {"ok": True, "run": run.name, "prompt": prompt}
 
 
+
 def _run(run: Path, prompt: str, size: str, steps: int, seed: int, negative: str):
+    """Legacy _run function — kept for backward compatibility.
+
+    New code should use start() which calls _run_with_blank_guard().
+    This function is not called directly by the app anymore.
+    """
     w, h = SIZES[size]
     out = run / "candidate-00.png"
     cmd = [str(SD), "--diffusion-model", str(MODELS / "z_image_turbo-Q4_K.gguf"),
@@ -229,3 +458,7 @@ def _run(run: Path, prompt: str, size: str, steps: int, seed: int, negative: str
         _state.update(state="done", message=msg)
     else:
         _state.update(state="failed", message="Generation failed. See log.txt in the run folder.")
+
+
+# Keep a reference to the new runner for the app thread target
+_generator_runner = _run_with_blank_guard

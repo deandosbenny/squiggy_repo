@@ -357,6 +357,26 @@ def archive_runs():
         return {"ok": True, "moved": len(moved), "archive": str(dest)}
 
 
+def archive_blank_runs():
+    """Move only blank/failed runs to the archive (kept, not deleted)."""
+    with _lock:
+        if _state["state"] == "running":
+            raise ValueError("A generation is running. Wait for it to finish first.")
+        if not CANDS.exists():
+            return {"ok": True, "moved": 0}
+        dest = ARCHIVE / (datetime.now().strftime("%Y%m%dT%H%M%S") + "-blank")
+        moved = []
+        for folder in sorted(CANDS.iterdir()):
+            if not (folder.is_dir() and re.fullmatch(r"\d{8}T\d{6}", folder.name)):
+                continue
+            pngs = sorted(folder.glob("*.png"))
+            if pngs and all(_check_blank_image(p, folder)["action"] == "blank" for p in pngs):
+                dest.mkdir(parents=True, exist_ok=True)
+                folder.rename(dest / folder.name)
+                moved.append(folder.name)
+        return {"ok": True, "moved": len(moved), "archive": str(dest)}
+
+
 def history(limit: int = 40):
     """Past runs, newest first, with the prompt and seed so any result can be reused."""
     rows = []

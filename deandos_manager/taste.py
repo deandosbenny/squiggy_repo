@@ -106,6 +106,22 @@ def clear_candidate_state():
         ab.rename(ab.with_name(f"ab_pairs-archived-{datetime.now():%Y%m%dT%H%M%S}.jsonl"))
 
 
+def _is_blank(png: Path, meta: dict) -> bool:
+    """Blank/failed generation: from recorded guard metadata, else measured from pixels."""
+    if meta.get("ok") is False:
+        return True
+    mean, std = meta.get("mean_luma"), meta.get("std_luma")
+    if mean is not None and std is not None:
+        return mean >= 253 or mean <= 2 or std < 3.0
+    try:
+        from PIL import Image
+        import numpy as np
+        arr = np.array(Image.open(png).convert("L"))
+        return float(arr.mean()) >= 253 or float(arr.std()) < 3.0
+    except Exception:
+        return False
+
+
 def runs():
     out = []
     if not CANDS.exists():
@@ -115,16 +131,18 @@ def runs():
         if not (folder.is_dir() and RUN_NAME.match(folder.name)):
             continue
         data = _read(folder / "scores.json", {})
+        meta = _read(folder / "prompt.json", {})
         scores, guard = data.get("scores", {}), data.get("guard", {})
         files = []
         for png in sorted(folder.glob("*.png")):
             key = f"{folder.name}/{png.name}"
             g = guard.get(png.name, {})
             files.append({"key": key, "rating": cand_ratings.get(key, 0), "score": scores.get(png.name),
-                          "note": notes().get(key, ""),
+                          "note": notes().get(key, ""), "blank": _is_blank(png, meta),
                           "too_close_to_excluded": bool(g.get("flag")), "closest_excluded": g.get("closest_excluded")})
         if files:
-            out.append({"run": folder.name, "files": files})
+            out.append({"run": folder.name, "context": meta.get("context", ""),
+                        "elapsed_s": meta.get("elapsed_s"), "files": files})
     return out
 
 

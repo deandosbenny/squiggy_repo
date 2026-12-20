@@ -1,0 +1,7 @@
+{
+  "site_path": "~/deandos-openpeeps",
+  "node_bin_dir": "~/.local/node/bin",
+  "manager_port": 8798,
+  "preview_port": 8083,
+  "proxy_port": 8081
+}

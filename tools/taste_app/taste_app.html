@@ -49,7 +49,7 @@ kbd{background:#eee;border:1px solid #999;border-radius:4px;padding:0 5px;font-s
   <div id="sLooks" class="row"></div>
   <h3>Words removed from your scene text</h3>
   <input id="sAvoid" style="width:100%" placeholder="comma separated, e.g. cute, kawaii, hearts">
-  <div class="row" style="margin-top:8px"><label class="hint"><input type="checkbox" id="sCat"> add a cat to scenes that don't name one</label></div>
+  
   <div class="row" style="margin-top:10px"><button class="btn" onclick="saveStyle()">Save house style</button><button class="btn ghost" onclick="resetStyle()">Reset to default</button><button class="btn ghost" onclick="previewStyle()">Preview prompt</button></div>
   <pre id="sPreview" class="hint" style="white-space:pre-wrap;margin-top:8px"></pre>
 </div>
@@ -221,13 +221,13 @@ document.addEventListener('keydown',e=>{
 // house style
 let STYLE=null;
 async function loadStyle(){const r=await get('/api/style');STYLE=r.style;
-  $('sBase').value=STYLE.base;$('sNeg').value=STYLE.negative;$('sAvoid').value=(STYLE.avoid_words||[]).join(', ');$('sCat').checked=!!STYLE.cat_default;
+  $('sBase').value=STYLE.base;$('sNeg').value=STYLE.negative;$('sAvoid').value=(STYLE.avoid_words||[]).join(', ');
   $('sLooks').innerHTML=Object.entries(STYLE.looks).map(([name,c])=>`<label class="btn ghost ${c.on?'on':''}" style="cursor:pointer"><input type="checkbox" data-look="${esc(name)}" ${c.on?'checked':''} style="display:none" onchange="toggleLook(this)"> ${esc(name)}</label>`).join('')}
 function toggleLook(cb){STYLE.looks[cb.dataset.look].on=cb.checked;loadLookVisual()}
 function loadLookVisual(){$('sLooks').querySelectorAll('label').forEach(l=>{const cb=l.querySelector('input');l.classList.toggle('on',cb.checked)})}
 function collectStyle(){return {base:$('sBase').value,negative:$('sNeg').value,
   looks:Object.fromEntries(Object.entries(STYLE.looks).map(([k,c])=>[k,{on:c.on,prompt:c.prompt,negative:c.negative}])),
-  avoid_words:$('sAvoid').value.split(',').map(s=>s.trim()).filter(Boolean),cat_default:$('sCat').checked}}
+  avoid_words:$('sAvoid').value.split(',').map(s=>s.trim()).filter(Boolean)}}
 async function saveStyle(){const r=await api('/api/style',collectStyle());if(r.ok){alert('House style saved. New generations use it; earlier runs keep their own style.');loadStyle()}else alert(r.message||'Not saved')}
 async function resetStyle(){if(!confirm('Reset the house style to the default?'))return;await api('/api/style/reset',{});loadStyle()}
 async function previewStyle(){const r=await get('/api/style/preview?context='+encodeURIComponent($('gCtx').value||'a cat on a windowsill'));$('sPreview').textContent='PROMPT:\n'+r.prompt+'\n\nNEGATIVE:\n'+r.negative}

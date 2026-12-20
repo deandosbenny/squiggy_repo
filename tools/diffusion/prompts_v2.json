@@ -1,0 +1,35 @@
+{
+  "note": "v2 test set: cats in every scene, no panels or frames, one or two subjects, negative prompt for frames and distortion",
+  "scenes": [
+    {
+      "id": "v2-cat-fishmonger",
+      "prompt": "black and white ink drawing, a single cat on a sunny wooden shelf, a small fish in its paws, clean confident line, crosshatched shading, open white paper, no panels, no frame, no border, no text, full-bleed illustration",
+      "negative": "comic panel, panel border, frame, speech bubble, text, letters, watermark, book page, multiple people, crowd, extra limbs, distorted hands, distorted face, deformed, blurry, photograph, color"
+    },
+    {
+      "id": "v2-cat-rooftop",
+      "prompt": "black and white ink drawing, a cat sitting on a rooftop at dusk, a single crescent moon, simple houses in the distance, engraved line, open paper, no panels, no frame, no border, no text, full-bleed illustration",
+      "negative": "comic panel, panel border, frame, speech bubble, text, letters, watermark, book page, multiple people, crowd, extra limbs, distorted hands, distorted face, deformed, blurry, photograph, color"
+    },
+    {
+      "id": "v2-cat-dog",
+      "prompt": "black and white ink drawing, one cat and one dog facing each other on a garden path, small gesture, tidy line, light hatching, open paper, no panels, no frame, no border, no text, full-bleed illustration",
+      "negative": "comic panel, panel border, frame, speech bubble, text, letters, watermark, book page, multiple people, crowd, extra limbs, distorted hands, distorted face, deformed, blurry, photograph, color"
+    },
+    {
+      "id": "v2-cat-window",
+      "prompt": "black and white ink drawing, a cat watching from an open window while a kettle steams, clean line, sparse crosshatching, open paper, no panels, no frame, no border, no text, full-bleed illustration",
+      "negative": "comic panel, panel border, frame, speech bubble, text, letters, watermark, book page, multiple people, crowd, extra limbs, distorted hands, distorted face, deformed, blurry, photograph, color"
+    },
+    {
+      "id": "v2-cat-chair",
+      "prompt": "black and white ink drawing, a cat asleep on an armchair in a quiet room, a mouse peeking from under the chair, clean line, open paper, no panels, no frame, no border, no text, full-bleed illustration",
+      "negative": "comic panel, panel border, frame, speech bubble, text, letters, watermark, book page, multiple people, crowd, extra limbs, distorted hands, distorted face, deformed, blurry, photograph, color"
+    },
+    {
+      "id": "v2-cat-street",
+      "prompt": "black and white ink drawing, a cat walking along an empty neighbourhood street lined with small houses, tiny shadows, clean line, open paper, no panels, no frame, no border, no text, full-bleed illustration",
+      "negative": "comic panel, panel border, frame, speech bubble, text, letters, watermark, book page, multiple people, crowd, extra limbs, distorted hands, distorted face, deformed, blurry, photograph, color"
+    }
+  ]
+}

@@ -23,7 +23,7 @@ pre{white-space:pre-wrap;background:#eee;padding:10px;border-radius:8px;font-siz
 <header><h1>Deandos Manager</h1>
 <nav>
 <button data-tab="dash" class="on">Dashboard</button><button data-tab="edit">Editor</button>
-<button data-tab="media">Media</button><button data-tab="links">Links</button><button data-tab="interlinks">Interlinks</button><button data-tab="import">Import .docx</button><button data-tab="publish">Publish</button>
+<button data-tab="media">Media</button><button data-tab="links">Links</button><button data-tab="interlinks">Interlinks</button><button data-tab="taste">Taste</button><button data-tab="import">Import .docx</button><button data-tab="publish">Publish</button>
 </nav></header>
 <main>
 <section id="dash" class="on">
@@ -78,6 +78,22 @@ pre{white-space:pre-wrap;background:#eee;padding:10px;border-radius:8px;font-siz
   </div>
   <div class="card"><h2>Link health</h2><div id="il-health">Loading…</div></div>
 </section>
+<section id="taste">
+  <div class="card"><h2>Taste review</h2>
+    <p class="hint">Mark what you like (👍) and what you don't (👎). The ranker learns from these marks and scores new generated images. The image model itself is never changed. Reference images are private and shown only here; generated images are the only ones that may be used.</p>
+    <div class="row"><button class="btn" onclick="tsFit()">Fit ranker and re-score</button><button class="btn ghost" onclick="tsLoad()">Refresh</button></div>
+    <div id="ts-summary" style="margin-top:10px">Loading…</div>
+  </div>
+  <div class="card"><h2>Reference clusters (for review)</h2>
+    <p class="hint">Illustrations from the private archive, grouped by look. Rate any you want the ranker to learn from.</p>
+    <div id="ts-clusters" class="row"></div>
+    <div id="ts-refs" class="grid" style="margin-top:12px"></div>
+  </div>
+  <div class="card"><h2>Generated candidates</h2>
+    <p class="hint">Each batch from the generator. Scores appear after you press Fit ranker. Higher means closer to what you liked.</p>
+    <div id="ts-runs">Loading…</div>
+  </div>
+</section>
 <section id="import">
   <div class="card"><h2>Import a Google Doc (.docx)</h2>
   <p>In Google Docs: <b>File → Download → Microsoft Word (.docx)</b>, then choose it below. The entry is saved as a <b>draft</b> you can review in the Editor.</p>
@@ -110,6 +126,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   if(b.dataset.tab==='media') loadMedia();
   if(b.dataset.tab==='links') lkLoad();
   if(b.dataset.tab==='interlinks') ilLoad();
+  if(b.dataset.tab==='taste') tsLoad();
   if(b.dataset.tab==='publish') gitView();
 });
 $('previewlink').href='http://127.0.0.1:__PREVIEW__/';
@@ -192,6 +209,25 @@ async function ilInsert(i){const anchor=$('il-a-'+i).value.trim();if(!anchor){al
   if(!confirm(`Add a link on "${anchor}" in this page? You can review the change in the editor and in Changed files before publishing.`))return;
   const r=await j('/api/interlinks/insert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source_path:$('il-s-'+i).value,target_url:$('il-t-'+i).value,anchor})});
   alert(r.message);if(r.ok)ilLoad()}
+
+// ---- taste review ----
+let TS=null, tsCluster=null;
+async function tsLoad(){TS=await j('/api/taste');tsRender()}
+function tsMarks(kind,key,rating){const up=rating>0?'background:#1d6b3a;color:#fff':'',dn=rating<0?'background:#a11d1d;color:#fff':'';
+  return `<div class="row" style="margin-top:4px"><button class="btn ghost" style="${up}" onclick="tsRate('${kind}','${esc(key)}',${rating>0?0:1})">👍</button><button class="btn ghost" style="${dn}" onclick="tsRate('${kind}','${esc(key)}',${rating<0?0:-1})">👎</button></div>`}
+function tsRender(){
+  const r=TS.ranker;const likes=[...TS.references,...TS.runs.flatMap(x=>x.files)].filter(x=>(x.rating||0)>0).length;
+  const dis=[...TS.references,...TS.runs.flatMap(x=>x.files)].filter(x=>(x.rating||0)<0).length;
+  $('ts-summary').innerHTML=`<p><b>${likes}</b> likes · <b>${dis}</b> dislikes so far</p><p class="${r.ok?'ok':'hint'}">${esc(r.message||'')}${r.cv_accuracy!=null?' (cross-check '+Math.round(r.cv_accuracy*100)+'%)':''}</p>`;
+  $('ts-clusters').innerHTML=TS.clusters.map(c=>`<button class="btn ghost" style="${tsCluster===c.id?'background:#111;color:#fff':''}" onclick="tsPick(${c.id})">Cluster ${c.id} · ${c.size}</button>`).join('');
+  const refs=TS.references.filter(x=>tsCluster===null?true:x.cluster===tsCluster).slice(0,120);
+  $('ts-refs').innerHTML=refs.map(x=>`<div class="card" style="margin:0"><img class="thumb" src="/api/taste/image?kind=ref&key=${encodeURIComponent(x.key)}" loading="lazy" alt="">${tsMarks('ref',x.key,x.rating)}</div>`).join('')||'<span class="hint">No references in this cluster.</span>';
+  $('ts-runs').innerHTML=TS.runs.length?TS.runs.map(run=>`<h3>${esc(run.run)}</h3><div class="grid">${run.files.map(f=>`<div class="card" style="margin:0"><img class="thumb" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" loading="lazy" alt="">${f.score!=null?'<div class="hint">score '+f.score+'</div>':''}${tsMarks('cand',f.key,f.rating)}</div>`).join('')}</div>`).join(''):'<span class="hint">No generated candidates yet.</span>'}
+function tsPick(id){tsCluster=(tsCluster===id?null:id);tsRender()}
+async function tsRate(kind,key,value){const r=await j('/api/taste/rate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,key,value})});
+  if(!r.ok){alert(r.message||'Not saved');return}
+  const list=kind==='ref'?TS.references:TS.runs.flatMap(x=>x.files);const hit=list.find(x=>x.key===key);if(hit)hit.rating=value;tsRender()}
+async function tsFit(){$('ts-summary').textContent='Fitting…';const r=await j('/api/taste/fit',{method:'POST'});alert(r.message||'Done');tsLoad()}
 
 // ---- publish ----
 async function checks(){const r=await j('/api/checks',{method:'POST'});$('checks').innerHTML=r.items.map(i=>`<div class="${i.ok?'ok':'bad'}">${i.ok?'✓':'✗'} <b>${esc(i.name)}</b> — ${esc(i.detail)}</div>`).join('')+`<div style="margin-top:8px"><b class="${r.ok?'ok':'bad'}">${r.ok?'Ready to publish.':'Fix the items above before publishing.'}</b></div>`}

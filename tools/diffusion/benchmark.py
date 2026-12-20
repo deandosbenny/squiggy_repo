@@ -42,12 +42,14 @@ def vram_used_mb():
     return int(out) if out.isdigit() else -1
 
 
-def run_one(prompt, out_file, width, height, steps, seed):
+def run_one(prompt, out_file, width, height, steps, seed, negative=None):
     cmd = [str(SD), "--diffusion-model", str(MODELS / "z_image_turbo-Q4_K.gguf"),
            "--vae", str(MODELS / "vae.safetensors"), "--llm", str(LLM),
-           "-p", prompt, "-n", NEG, "--cfg-scale", "1.0", "--steps", str(steps),
+           "-p", prompt, "-n", negative or NEG, "--cfg-scale", "1.0", "--steps", str(steps),
            "-W", str(width), "-H", str(height), "--seed", str(seed),
-           "--offload-to-cpu", "-o", str(out_file)]
+           "-o", str(out_file)] + (["--offload-to-cpu"] if os.environ.get("DEANDOS_OFFLOAD", "1") == "1" else []) \
+          + (["--backend", os.environ["DEANDOS_BACKEND"]] if os.environ.get("DEANDOS_BACKEND") else []) \
+          + (["--max-vram", os.environ["DEANDOS_MAX_VRAM"]] if os.environ.get("DEANDOS_MAX_VRAM") else [])
     peak = {"vram": 0}
     t0 = time.time()
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -63,7 +65,7 @@ def run_one(prompt, out_file, width, height, steps, seed):
             "peak_vram_mb": peak["vram"], "log_tail": tail}
 
 
-def main(limit=None, width=512, height=512, steps=8):
+def main(limit=None, width=512, height=512, steps=int(os.environ.get("DEANDOS_STEPS", "8"))):
     prompts = json.loads(PROMPTS.read_text(encoding="utf-8"))["scenes"][:limit]
     run = HOME / "Documents/Deandos/benchmark" / datetime.now().strftime("%Y%m%dT%H%M%S")
     run.mkdir(parents=True, exist_ok=True)
@@ -71,7 +73,7 @@ def main(limit=None, width=512, height=512, steps=8):
     results = []
     for i, scene in enumerate(prompts):
         out = run / f"scene-{i:02d}.png"
-        res = run_one(scene["prompt"], out, width, height, steps, 4200 + i)
+        res = run_one(scene["prompt"], out, width, height, steps, 4200 + i, scene.get("negative"))
         res.update({"id": scene["id"], "file": out.name, "width": width, "height": height, "steps": steps})
         results.append(res)
         log(f"scene {scene['id']}: ok={res['ok']} seconds={res.get('seconds')} peakVRAM={res.get('peak_vram_mb')}MB"

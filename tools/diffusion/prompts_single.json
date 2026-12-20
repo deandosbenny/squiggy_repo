@@ -1,0 +1,10 @@
+{
+  "note": "v2 test set: cats in every scene, no panels or frames, one or two subjects, negative prompt for frames and distortion",
+  "scenes": [
+    {
+      "id": "v2-cat-fishmonger",
+      "prompt": "black and white ink drawing, a single cat on a sunny wooden shelf, a small fish in its paws, clean confident line, crosshatched shading, open white paper, no panels, no frame, no border, no text, full-bleed illustration",
+      "negative": "comic panel, panel border, frame, speech bubble, text, letters, watermark, book page, multiple people, crowd, extra limbs, distorted hands, distorted face, deformed, blurry, photograph, color"
+    }
+  ]
+}

@@ -1,106 +1,106 @@
 {
   "about": "Generator settings derived from the owner's black-and-white reference sample. No images, names, captions, or keywords from the archive.",
-  "references": 497,
-  "line_density": 0.22,
+  "references": 619,
+  "line_density": 0.237,
   "ink_contrast": 0.251,
-  "mid_tone_lightness": 0.679,
-  "typical_aspect": 0.9,
+  "mid_tone_lightness": 0.698,
+  "typical_aspect": 0.899,
   "clusters": [
     {
       "id": 0,
-      "size": 11,
-      "line_density": 0.17,
-      "ink_contrast": 0.243,
-      "lightness": 0.409,
-      "aspect": 1.252
+      "size": 139,
+      "line_density": 0.354,
+      "ink_contrast": 0.299,
+      "lightness": 0.786,
+      "aspect": 0.846
     },
     {
       "id": 1,
-      "size": 106,
-      "line_density": 0.352,
-      "ink_contrast": 0.3,
-      "lightness": 0.788,
-      "aspect": 0.845
+      "size": 64,
+      "line_density": 0.211,
+      "ink_contrast": 0.238,
+      "lightness": 0.484,
+      "aspect": 0.805
     },
     {
       "id": 2,
-      "size": 32,
-      "line_density": 0.176,
-      "ink_contrast": 0.213,
-      "lightness": 0.51,
-      "aspect": 0.8
+      "size": 57,
+      "line_density": 0.183,
+      "ink_contrast": 0.235,
+      "lightness": 0.859,
+      "aspect": 1.001
     },
     {
       "id": 3,
-      "size": 42,
-      "line_density": 0.245,
-      "ink_contrast": 0.273,
-      "lightness": 0.571,
-      "aspect": 0.728
+      "size": 39,
+      "line_density": 0.128,
+      "ink_contrast": 0.18,
+      "lightness": 0.92,
+      "aspect": 1.0
     },
     {
       "id": 4,
-      "size": 31,
-      "line_density": 0.249,
-      "ink_contrast": 0.312,
-      "lightness": 0.713,
-      "aspect": 0.947
+      "size": 38,
+      "line_density": 0.171,
+      "ink_contrast": 0.228,
+      "lightness": 0.494,
+      "aspect": 0.984
     },
     {
       "id": 5,
-      "size": 41,
-      "line_density": 0.242,
-      "ink_contrast": 0.278,
-      "lightness": 0.604,
-      "aspect": 0.926
+      "size": 29,
+      "line_density": 0.251,
+      "ink_contrast": 0.244,
+      "lightness": 0.817,
+      "aspect": 1.13
     },
     {
       "id": 6,
-      "size": 52,
-      "line_density": 0.127,
-      "ink_contrast": 0.161,
-      "lightness": 0.908,
-      "aspect": 1.0
+      "size": 45,
+      "line_density": 0.265,
+      "ink_contrast": 0.278,
+      "lightness": 0.637,
+      "aspect": 0.805
     },
     {
       "id": 7,
-      "size": 39,
-      "line_density": 0.17,
-      "ink_contrast": 0.254,
-      "lightness": 0.415,
-      "aspect": 0.802
+      "size": 55,
+      "line_density": 0.209,
+      "ink_contrast": 0.286,
+      "lightness": 0.622,
+      "aspect": 0.728
     },
     {
       "id": 8,
-      "size": 65,
-      "line_density": 0.19,
-      "ink_contrast": 0.239,
-      "lightness": 0.838,
-      "aspect": 1.0
+      "size": 39,
+      "line_density": 0.154,
+      "ink_contrast": 0.254,
+      "lightness": 0.413,
+      "aspect": 0.802
     },
     {
       "id": 9,
-      "size": 26,
-      "line_density": 0.082,
-      "ink_contrast": 0.151,
-      "lightness": 0.664,
-      "aspect": 0.908
+      "size": 18,
+      "line_density": 0.19,
+      "ink_contrast": 0.231,
+      "lightness": 0.492,
+      "aspect": 0.986
     },
     {
       "id": 10,
-      "size": 15,
-      "line_density": 0.179,
-      "ink_contrast": 0.206,
-      "lightness": 0.495,
-      "aspect": 1.317
+      "size": 17,
+      "line_density": 0.07,
+      "ink_contrast": 0.097,
+      "lightness": 0.679,
+      "aspect": 1.0
     },
     {
       "id": 11,
-      "size": 37,
-      "line_density": 0.164,
-      "ink_contrast": 0.278,
-      "lightness": 0.535,
-      "aspect": 0.782
+      "size": 79,
+      "line_density": 0.26,
+      "ink_contrast": 0.234,
+      "lightness": 0.825,
+      "aspect": 1.0
     }
   ]
 }

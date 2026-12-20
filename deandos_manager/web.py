@@ -14,6 +14,10 @@ Routes (see docs/ARCHITECTURE.md for the request/response shapes):
   GET  /api/media             image library
   POST /api/media/upload      new image (query: kind=content|ui, ...; raw body)
   POST /api/media/replace     replace an image (query: old, mode, new_name, alt; raw body)
+  GET  /api/taste             taste references, clusters, candidate runs, ranker status
+  GET  /api/taste/image       one private image (kind=ref|cand, key=...); local only
+  POST /api/taste/rate        like (1), dislike (-1) or clear (0) (JSON: kind, key, value)
+  POST /api/taste/fit         refit the ranker and re-score candidates
   GET  /api/links             links hub data and last health check
   POST /api/links             save the links hub (JSON body)
   POST /api/links/health      check every link now (outbound requests)
@@ -27,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
-from . import interlinks, links, media, publish
+from . import interlinks, links, media, publish, taste
 from .config import SECTIONS, SECTION_LABELS, site_path
 from .content import scan_entries
 from .docx_import import import_docx
@@ -97,6 +101,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, publish.git_status(site_path(self.cfg)))
         elif path == "/api/media":
             return self._json(200, {"items": media.list_media(self.cfg)})
+        elif path == "/api/taste":
+            return self._json(200, taste.snapshot())
+        elif path == "/api/taste/image":
+            qs = parse_qs(urlparse(self.path).query)
+            try:
+                file_path = taste.image_path(_q(qs, "kind"), _q(qs, "key"))
+            except (ValueError, FileNotFoundError) as exc:
+                return self._json(404, {"ok": False, "message": str(exc)})
+            body = file_path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png" if file_path.suffix == ".png" else "image/webp")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         elif path == "/api/links":
             return self._json(200, {"data": links.load(site_path(self.cfg)), "health": links.last_health()})
         elif path == "/api/interlinks":
@@ -131,6 +151,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"ok": False, "message": "bad service request"})
                 result = self.services.start(name) if action == "start" else self.services.stop(name)
                 return self._json(200, result)
+            if path == "/api/taste/rate":
+                data = json.loads(self._body() or b"{}")
+                return self._json(200, taste.rate(data.get("kind", ""), data.get("key", ""), int(data.get("value", 0))))
+            if path == "/api/taste/fit":
+                return self._json(200, taste.fit())
             if path == "/api/links":
                 return self._json(200, links.save(site_path(self.cfg), json.loads(self._body() or b"{}")))
             if path == "/api/links/health":

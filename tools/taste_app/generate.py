@@ -48,8 +48,11 @@ DEFAULT_STYLE = {
                                 "negative": "perfectly smooth, digital clean lines"},
         "Focal silhouette": {"on": True, "prompt": "one dominant silhouette, clear figure-ground separation, single focal element",
                              "negative": "multiple figures, complex composition, busy scene"},
+        "Physical medium": {"on": True, "prompt": ("brush-pen ink on off-white paper, line weight varying with pressure, "
+                           "dry-brush strokes, slight ink bleed, visible construction lines, soft gray wash midtones"),
+                            "negative": ""},
         "Atmospheric fog": {"on": False, "prompt": "soft low-contrast fog fade, atmospheric depth", "negative": ""},
-        "Minimal detail": {"on": False, "prompt": "sparse vertical strokes, minimal rendering, leave areas open",
+        "Minimal detail": {"on": False, "prompt": "background left loose and unfinished, focal subject finished, uneven detail, stray sketch lines",
                            "negative": "dense rendering, hyperdetailed, over-worked"},
         "Cool gray tone": {"on": False, "prompt": "muted cool gray tones, charcoal gradient",
                            "negative": "warm tones, sepia, vibrant colors"},
@@ -62,6 +65,7 @@ DEFAULT_STYLE = {
     },
     "avoid_words": ["cute", "kawaii", "adorable", "chibi", "sparkles", "hearts"],
     "cat_default": False,
+    "hand_finish": True,
 }
 
 
@@ -104,6 +108,33 @@ def _check_blank_image(image_path: Path, run_path: Path) -> dict:
         return {"ok": False, "mean_luma": None, "std_luma": None, "action": "error"}
 
 
+def _hand_finish(arr_l, seed: int = 7, wobble: float = 1.4, grain: float = 11.0,
+                 black_lift: float = 14.0, gamma: float = 1.05):
+    """Procedural hand-drawn finish on a grayscale array.
+
+    Gentle smooth displacement (line wobble), paper-weighted grain
+    (strongest in the whites, where paper shows through), lifted blacks
+    and a soft gamma — references are mid-tone heavy, our raw output is
+    stark black/white. Parameters to be calibrated against the owner's
+    own hand-drawn scans when provided.
+    """
+    rng = np.random.default_rng(seed)
+    h, w = arr_l.shape
+    small = (max(2, h // 24), max(2, w // 24))
+    fx = np.array(Image.fromarray((rng.random(small) * 255).astype("uint8"))
+                  .resize((w, h), Image.BICUBIC)).astype(float) / 255 - 0.5
+    fy = np.array(Image.fromarray((rng.random(small) * 255).astype("uint8"))
+                  .resize((w, h), Image.BICUBIC)).astype(float) / 255 - 0.5
+    xs, ys = np.meshgrid(np.arange(w), np.arange(h))
+    mapx = np.clip(np.round(xs + fx * wobble * 2).astype(int), 0, w - 1)
+    mapy = np.clip(np.round(ys + fy * wobble * 2).astype(int), 0, h - 1)
+    warped = arr_l[mapy, mapx].astype(float)
+    weight = np.clip(warped / 255.0, 0, 1) ** 1.5
+    out = warped + rng.normal(0, grain, (h, w)) * weight
+    out = black_lift + (np.clip(out, 0, 255) / 255.0) ** gamma * (255 - black_lift)
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
 def _enforce_bw_postprocess(image_path: Path) -> dict:
     """Convert valid image to strict monochrome/hand-drawn aesthetic in post-processing.
 
@@ -128,6 +159,13 @@ def _enforce_bw_postprocess(image_path: Path) -> dict:
         out_img = Image.fromarray(arr, mode="RGB")
         # Final grayscale conversion
         out_img = out_img.convert("L")
+        # Hand-finish (wobble/grain/black-lift) when the house style enables it
+        try:
+            if load_style().get("hand_finish", True):
+                seed = (image_path.stat().st_size * 2654435761) % 100000
+                out_img = Image.fromarray(_hand_finish(np.array(out_img), seed=seed))
+        except Exception:
+            pass
         out_img.save(image_path, compresslevel=6)
 
         return {"ok": True, "message": "bw-postprocessed"}
@@ -210,7 +248,7 @@ def load_style():
     style = json.loads(json.dumps(DEFAULT_STYLE))
     if STYLE_FILE.exists():
         data = json.loads(STYLE_FILE.read_text(encoding="utf-8"))
-        for key in ("base", "negative", "avoid_words", "cat_default"):
+        for key in ("base", "negative", "avoid_words", "cat_default", "hand_finish"):
             if key in data:
                 style[key] = data[key]
         for name, cfg in data.get("looks", {}).items():
@@ -224,7 +262,7 @@ def save_style(style: dict) -> dict:
              "looks": {k: {"on": bool(v.get("on")), "prompt": str(v.get("prompt", ""))[:300],
                            "negative": str(v.get("negative", ""))[:300]} for k, v in style.get("looks", {}).items()},
              "avoid_words": [w.strip().lower() for w in style.get("avoid_words", []) if w.strip()][:50],
-             "cat_default": bool(style.get("cat_default", False))}
+             "cat_default": bool(style.get("cat_default", False)), "hand_finish": bool(style.get("hand_finish", True))}
     STYLE_FILE.parent.mkdir(parents=True, exist_ok=True)
     STYLE_FILE.write_text(json.dumps(clean, indent=1, ensure_ascii=False), encoding="utf-8")
     return {"ok": True}

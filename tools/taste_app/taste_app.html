@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Taste Ranker</title>
+<style>
+:root{--ink:#111;--paper:#fff;--line:2px solid #111;--ok:#1d6b3a;--bad:#a11d1d;--warn:#8a5a00}
+*{box-sizing:border-box} body{margin:0;font:15px/1.45 system-ui,Segoe UI,sans-serif;color:var(--ink);background:#f6f6f3}
+header{background:var(--paper);border-bottom:3px solid var(--ink);padding:12px 20px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header h1{font-size:20px;margin:0;margin-right:auto}
+main{padding:18px;max-width:1300px;margin:0 auto}
+.card{background:var(--paper);border:var(--line);border-radius:12px;padding:14px;margin-bottom:14px;box-shadow:3px 3px 0 var(--ink)}
+h2{margin:0 0 8px;font-size:17px} .hint{color:#555;font-size:13px}
+.btn{font:inherit;background:var(--ink);color:var(--paper);border:var(--line);border-radius:999px;padding:5px 13px;cursor:pointer}
+.btn.ghost{background:var(--paper);color:var(--ink)} .btn.on{background:#1d6b3a;color:#fff}
+.btn.excl.on{background:var(--bad)} .btn.free.on{background:#1d4f8a;color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.tile{background:var(--paper);border:1px solid #bbb;border-radius:10px;padding:8px}
+.thumb{width:100%;height:160px;object-fit:contain;background:#eee;border-radius:6px}
+.tag{font-size:12px;border-radius:6px;padding:1px 6px;display:inline-block;margin-top:4px}
+.tag.free{background:#dbe8f7} .tag.exclude{background:#f5d6d6} .tag.unset{background:#eee}
+.flag{color:var(--warn);font-weight:600;font-size:13px}
+</style></head><body>
+<header><h1>Taste Ranker</h1><span id="counts" class="hint"></span></header>
+<main>
+<div class="card">
+  <h2>How this works</h2>
+  <p class="hint"><b>Free</b> = this reference may be used as training data. <b>Exclude</b> = never used; generated images that look too similar are flagged. Unmarked references are not used at all. 👍/👎 mark your taste; the ranker learns from marks on <b>free</b> references and on generated images. The image model itself is never changed.</p>
+  <div class="row"><button class="btn" onclick="fit()">Fit ranker and re-score candidates</button><button class="btn ghost" onclick="load()">Refresh</button><span id="status" class="hint"></span></div>
+  <p id="ranker" class="hint" style="margin-top:8px"></p>
+</div>
+<div class="card">
+  <h2>References</h2>
+  <div class="row" style="margin-bottom:10px">
+    <label class="hint">Cluster <select id="fCluster" onchange="render()"><option value="">all</option></select></label>
+    <label class="hint">Policy <select id="fPolicy" onchange="render()"><option value="">all</option><option value="unset">unset</option><option value="free">free</option><option value="exclude">exclude</option></select></label>
+    <span class="hint" id="refCount"></span>
+  </div>
+  <div id="refs" class="grid"></div>
+</div>
+<div class="card">
+  <h2>Generated candidates</h2>
+  <p class="hint">Scores are the ranker's view; higher is closer to what you liked. A warning means the image is very close to an excluded reference.</p>
+  <div id="runs"></div>
+</div>
+</main>
+<script>
+const TOKEN="__TOKEN__"; let S=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path,body){const opts=body?{method:'POST',headers:{'Content-Type':'application/json','X-Taste-Token':TOKEN},body:JSON.stringify(body)}:{};
+  const r=await fetch(path,opts);return r.json()}
+async function load(){S=await api('/api/taste');
+  const cl=$('fCluster'); if(!cl.dataset.ready){cl.innerHTML='<option value="">all</option>'+S.clusters.map(c=>`<option value="${c.id}">Cluster ${c.id} (${c.size})</option>`).join('');cl.dataset.ready=1}
+  $('counts').textContent=`${S.counts.free} free · ${S.counts.exclude} excluded · ${S.references.length} references`;
+  const r=S.ranker; $('ranker').innerHTML=`<span class="${r.ok?'':'hint'}">${esc(r.message||'')}${r.cv_accuracy!=null?' (cross-check '+Math.round(r.cv_accuracy*100)+'%)':''}</span>`;
+  render()}
+function tile(kind,key,img,extra,policy,rating){
+  const pol=policy||'unset';
+  const mk=(v,label,cls)=>`<button class="btn ghost ${cls}${(rating===v&&v!==0)?' on':''}" onclick="rate('${kind}','${esc(key)}',${v===rating?0:v})">${label}</button>`;
+  const pb=kind==='ref'?`<div class="row" style="margin-top:6px"><button class="btn ghost free ${pol==='free'?'on':''}" onclick="policy('${esc(key)}','${pol==='free'?'unset':'free'}')">Free</button><button class="btn ghost excl ${pol==='exclude'?'on':''}" onclick="policy('${esc(key)}','${pol==='exclude'?'unset':'exclude'}')">Exclude</button></div>`:'';
+  return `<div class="tile"><img class="thumb" loading="lazy" src="/api/taste/image?kind=${kind}&key=${encodeURIComponent(key)}" alt="">
+    ${kind==='ref'?`<span class="tag ${pol}">${pol}</span>`:''}${extra||''}
+    <div class="row" style="margin-top:6px">${mk(1,'👍','')}${mk(-1,'👎','')}</div>${pb}</div>`}
+function render(){
+  const cl=$('fCluster').value, pol=$('fPolicy').value;
+  let refs=S.references.filter(x=>(cl===''||String(x.cluster)===cl)&&(pol===''||x.policy===pol));
+  $('refCount').textContent=`${refs.length} shown`;
+  $('refs').innerHTML=refs.slice(0,150).map(x=>tile('ref',x.key,null,'',x.policy,x.rating)).join('')||'<span class="hint">Nothing matches these filters.</span>';
+  $('runs').innerHTML=S.runs.length?S.runs.map(run=>`<h3 style="margin:14px 0 6px">${esc(run.run)}</h3><div class="grid">${run.files.map(f=>tile('cand',f.key,null,
+    (f.score!=null?`<div class="hint">score ${f.score}</div>`:'<div class="hint">not scored yet</div>')+(f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''),'',f.rating)).join('')}</div>`).join(''):'<span class="hint">No generated batches yet.</span>'}
+async function rate(kind,key,value){const r=await api('/api/taste/rate',{kind,key,value});if(!r.ok){alert(r.message);return}await load()}
+async function policy(key,p){const r=await api('/api/taste/policy',{key,policy:p});if(!r.ok){alert(r.message);return}await load()}
+async function fit(){$('status').textContent='Fitting…';const r=await api('/api/taste/fit',{});$('status').textContent=r.message||'';await load()}
+load();
+</script></body></html>

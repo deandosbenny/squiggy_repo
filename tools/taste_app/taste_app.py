@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Taste Ranker: a standalone app for fine-tuning the taste of the image generator.
+
+Runs on 127.0.0.1 only (default port 8799, env TASTE_APP_PORT). Launched from Lenny Hub.
+You choose, per reference image:
+  free     may be used as training data for the ranker
+  exclude  never used; generated images that look too similar to it are flagged
+and you rate images 👍 (like) or 👎 (dislike). The ranker then scores generated candidates.
+The image model itself is never changed.
+
+Uses the same taste logic as the Deandos Manager (deandos_manager/taste.py).
+"""
+import json
+import os
+import secrets
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+MANAGER = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(MANAGER))
+
+from deandos_manager import taste  # noqa: E402
+
+PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
+PAGE = Path(__file__).with_name("taste_app.html")
+TOKEN = secrets.token_urlsafe(32)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _json(self, code, obj):
+        body = json.dumps(obj, default=str).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _host_ok(self):
+        host = self.headers.get("Host", "")
+        return host.startswith(f"127.0.0.1:{PORT}") or host.startswith(f"localhost:{PORT}")
+
+    def _write_ok(self):
+        origin = self.headers.get("Origin")
+        if origin and origin not in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):
+            return False
+        return secrets.compare_digest(self.headers.get("X-Taste-Token", ""), TOKEN)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length", "0") or 0)
+        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+    def do_GET(self):
+        if not self._host_ok():
+            return self._json(403, {"ok": False, "message": "bad host"})
+        url = urlparse(self.path)
+        if url.path == "/":
+            page = PAGE.read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
+            body = page.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif url.path == "/api/taste":
+            self._json(200, taste.snapshot())
+        elif url.path == "/api/taste/image":
+            qs = parse_qs(url.query)
+            try:
+                p = taste.image_path(qs.get("kind", [""])[0], qs.get("key", [""])[0])
+            except (ValueError, FileNotFoundError) as exc:
+                return self._json(404, {"ok": False, "message": str(exc)})
+            body = p.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png" if p.suffix == ".png" else "image/webp")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self._json(404, {"ok": False, "message": "not found"})
+
+    def do_POST(self):
+        if not self._host_ok() or not self._write_ok():
+            return self._json(403, {"ok": False, "message": "request not allowed"})
+        try:
+            data = self._body()
+            if self.path == "/api/taste/policy":
+                return self._json(200, taste.set_policy(data.get("key", ""), data.get("policy", "unset")))
+            if self.path == "/api/taste/rate":
+                return self._json(200, taste.rate(data.get("kind", ""), data.get("key", ""), int(data.get("value", 0))))
+            if self.path == "/api/taste/fit":
+                return self._json(200, taste.fit())
+        except (ValueError, KeyError) as exc:
+            return self._json(400, {"ok": False, "message": str(exc)})
+        self._json(404, {"ok": False, "message": "not found"})
+
+
+def main():
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    print(f"Taste Ranker at http://127.0.0.1:{PORT}/", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "serve":
+        main()
+    else:
+        print(__doc__)

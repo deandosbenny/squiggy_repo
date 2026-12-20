@@ -3,7 +3,8 @@
 Commands (run with ~/.local/share/deandos-analysis/bin/python):
   labels           k-means cluster label for every illustration reference -> taste/labels.json
   fit              fit a logistic ranker on rated references and rated candidates -> taste/ranker.json
-  score <folder>   CLIP-embed the candidate PNGs in <folder>, score them, write <folder>/scores.json
+  score <folder>   CLIP-embed the candidate PNGs in <folder>, score them, and check each against the
+                   excluded references; write <folder>/scores.json {scores, guard}
 
 Ratings (taste/ratings.json, written by the manager's Taste tab):
   {"refs": {"<file>": 1 | -1}, "cands": {"<run>/<file>": 1 | -1}}
@@ -28,6 +29,7 @@ RATINGS = TASTE / "ratings.json"
 RANKER = TASTE / "ranker.json"
 CAND_EMB = TASTE / "candidate_embeddings.json"
 K = 12
+GUARD = 0.90  # cosine similarity to an excluded reference above this is flagged
 
 
 def load_ratings():
@@ -65,8 +67,10 @@ def cmd_fit():
     emb = np.load(EMB)
     index = {f: i for i, f in enumerate(files)}
     X, y = [], []
+    policy = ratings.get("policy", {})
     for f, v in ratings["refs"].items():
-        if f in index:
+        # only references the owner marked free may be used as training data
+        if f in index and policy.get(f) == "free":
             X.append(emb[index[f]]); y.append(1 if v > 0 else 0)
     # candidates: embed any rated candidate not yet embedded
     cache = json.loads(CAND_EMB.read_text(encoding="utf-8")) if CAND_EMB.exists() else {}
@@ -113,8 +117,25 @@ def cmd_score(folder):
     vecs = embed_images(pngs)
     w, b = np.array(rk["weights"]), rk["bias"]
     scores = {p.name: round(float(v @ w + b), 3) for p, v in zip(pngs, vecs)}
-    (folder / "scores.json").write_text(json.dumps(scores, indent=2), encoding="utf-8")
-    print(f"scored {len(scores)} images in {folder.name}")
+    guard = {}
+    excluded = excluded_vectors()
+    if len(excluded):
+        sims = vecs @ excluded.T
+        for p, row in zip(pngs, sims):
+            top = float(row.max())
+            guard[p.name] = {"closest_excluded": round(top, 3), "flag": top >= GUARD}
+    (folder / "scores.json").write_text(json.dumps({"scores": scores, "guard": guard}, indent=2), encoding="utf-8")
+    flagged = sum(1 for g in guard.values() if g["flag"])
+    print(f"scored {len(scores)} images in {folder.name}; {flagged} too close to excluded references")
+
+
+def excluded_vectors():
+    ratings = load_ratings()
+    files = json.loads(FILES.read_text(encoding="utf-8"))
+    emb = np.load(EMB)
+    index = {f: i for i, f in enumerate(files)}
+    rows = [index[f] for f, v in ratings.get("policy", {}).items() if v == "exclude" and f in index]
+    return emb[rows] if rows else np.zeros((0, emb.shape[1]))
 
 
 if __name__ == "__main__":

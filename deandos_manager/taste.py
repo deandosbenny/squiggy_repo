@@ -42,16 +42,21 @@ def _index():
     return out
 
 
+POLICIES = ("free", "exclude")
+
+
 def references():
     files = _read(TASTE / "embed_files.json", [])
     labels = _read(TASTE / "labels.json", {})
     index = _index()
-    r = ratings()["refs"]
+    data = ratings()
+    r, pol = data["refs"], data.get("policy", {})
     rows = []
     for f in files:
         meta = index.get(f, {})
         rows.append({"key": f, "cluster": labels.get(f), "relation": meta.get("relation", "other"),
-                     "internal_flag": bool(meta.get("comic")), "rating": r.get(f, 0)})
+                     "internal_flag": bool(meta.get("comic")), "rating": r.get(f, 0),
+                     "policy": pol.get(f, "unset")})
     return rows
 
 
@@ -69,11 +74,14 @@ def runs():
     for folder in sorted(CANDS.iterdir(), reverse=True):
         if not (folder.is_dir() and RUN_NAME.match(folder.name)):
             continue
-        scores = _read(folder / "scores.json", {})
+        data = _read(folder / "scores.json", {})
+        scores, guard = data.get("scores", {}), data.get("guard", {})
         files = []
         for png in sorted(folder.glob("*.png")):
             key = f"{folder.name}/{png.name}"
-            files.append({"key": key, "rating": cand_ratings.get(key, 0), "score": scores.get(png.name)})
+            g = guard.get(png.name, {})
+            files.append({"key": key, "rating": cand_ratings.get(key, 0), "score": scores.get(png.name),
+                          "too_close_to_excluded": bool(g.get("flag")), "closest_excluded": g.get("closest_excluded")})
         if files:
             out.append({"run": folder.name, "files": files})
     return out
@@ -87,7 +95,28 @@ def ranker():
 
 
 def snapshot():
-    return {"references": references(), "clusters": clusters(), "runs": runs(), "ranker": ranker()}
+    return {"references": references(), "clusters": clusters(), "runs": runs(), "ranker": ranker(),
+            "counts": {"free": sum(1 for x in references() if x["policy"] == "free"),
+                       "exclude": sum(1 for x in references() if x["policy"] == "exclude")}}
+
+
+def set_policy(key, policy):
+    """free = may be used as training data; exclude = never used, and generated images close to it are flagged."""
+    if not REF_NAME.match(key):
+        raise ValueError("unknown reference")
+    if policy not in POLICIES + ("unset",):
+        raise ValueError("policy must be free, exclude or unset")
+    data = ratings()
+    book = data.setdefault("policy", {})
+    if policy == "unset":
+        book.pop(key, None)
+    else:
+        book[key] = policy
+        if policy == "exclude":
+            data["refs"].pop(key, None)  # an excluded image carries no like or dislike
+    TASTE.mkdir(parents=True, exist_ok=True)
+    RATINGS.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return {"ok": True, "policy": policy}
 
 
 def rate(kind, key, value):
@@ -103,6 +132,8 @@ def rate(kind, key, value):
     else:
         raise ValueError("kind must be ref or cand")
     data = ratings()
+    if kind == "ref" and data.get("policy", {}).get(key) == "exclude":
+        raise ValueError("this reference is marked exclude; set it to free or unset before rating it")
     bucket = data["refs" if kind == "ref" else "cands"]
     if value == 0:
         bucket.pop(key, None)

@@ -84,6 +84,15 @@ pre{white-space:pre-wrap;word-break:break-word}
 .hist-ctx{font-size:13.5px;color:var(--ink2)}
 @media (max-width:760px){.hist-row{grid-template-columns:1fr auto}.hist-ctx{grid-column:1/-1;order:3}}
 footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
+.lb{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  background:rgba(18,16,13,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:22px}
+.lb[hidden]{display:none}
+.lb img{max-width:min(94vw,1200px);max-height:82vh;object-fit:contain;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.5);background:#eee}
+.lb-cap{color:#f2efe7;font-size:14px;text-align:center;max-width:80ch}
+.lb-bar{display:flex;gap:8px;align-items:center}
+.lb .btn{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.35);box-shadow:none;backdrop-filter:blur(6px)}
+.lb .btn:hover{background:rgba(255,255,255,.22)}
+.tile img.thumb{cursor:zoom-in}
 </style></head><body>
 <header>
   <h1>Taste Ranker<span class="sub">Deandos image studio · local · monochrome hand-drawn</span></h1>
@@ -193,6 +202,15 @@ footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
   <div id="ledger" class="hint">Loading…</div>
 </div>
 <footer>Taste Ranker · runs entirely on this machine · house style: monochrome hand-drawn ink on paper</footer>
+<div id="lightbox" class="lb" hidden>
+  <img id="lbImg" alt="Expanded image">
+  <div id="lbCap" class="lb-cap"></div>
+  <div class="lb-bar">
+    <button class="btn" id="lbPrev" onclick="lbNav(-1)">← Prev</button>
+    <button class="btn" onclick="closeLight()">Close ✕</button>
+    <button class="btn" id="lbNext" onclick="lbNav(1)">Next →</button>
+  </div>
+</div>
 </main>
 
 <script>
@@ -222,7 +240,7 @@ function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
   const up=f.rating>0?'on':'', dn=f.rating<0?'bad':'';
   const state=f.blank?' · blank/failed':(f.score!=null?' · score '+f.score:'');
   return `<div class="tile ${sel?'sel':''} ${foc?'focus':''}" data-i="${i}" onclick="pickTile(${i},event)">
-    <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" alt="">
+    <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" alt="" title="Click to expand" onclick="event.stopPropagation();openCandLight(${i})">
     <div class="tile-body">
     <div class="scene">${esc(f.context||f.run)}</div>
     <div class="meta">${esc(f.run)} · ${esc(f.key.split('/')[1])}${state}${f.elapsed_s?` · ${Math.round(f.elapsed_s)}s`:''}</div>
@@ -242,7 +260,7 @@ function autofillExport(){if(SEL.size===1)$('xKey').value=[...SEL][0]}
 function render(){const cl=$('fCluster').value, pol=$('fPolicy').value;
   const refs=S.references.filter(x=>(cl===''||String(x.cluster)===cl)&&(pol===''||x.policy===pol));
   $('refCount').textContent=`${refs.length} shown`;
-  $('refsGrid').innerHTML=refs.slice(0,150).map(x=>`<div class="tile"><img class="thumb" loading="lazy" src="/api/taste/image?kind=ref&key=${encodeURIComponent(x.key)}" alt="">
+  $('refsGrid').innerHTML=refs.slice(0,150).map(x=>`<div class="tile"><img class="thumb" loading="lazy" title="Click to expand" onclick="openLightSrc(this.src,'Reference · '+this.alt)" src="/api/taste/image?kind=ref&key=${encodeURIComponent(x.key)}" alt="${esc(x.key)}">
     <div class="tile-body"><span class="tag ${x.policy}">${x.policy}</span>
     <div class="row" style="margin-top:8px"><button class="btn ghost ${x.rating>0?'on':''}" onclick="rate('${esc(x.key)}',${x.rating>0?0:1},'ref')">👍</button><button class="btn ghost ${x.rating<0?'bad':''}" onclick="rate('${esc(x.key)}',${x.rating<0?0:-1},'ref')">👎</button></div>
     <div class="row" style="margin-top:6px"><button class="btn ghost free ${x.policy==='free'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='free'?'unset':'free'}')">Free</button><button class="btn ghost excl ${x.policy==='exclude'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='exclude'?'unset':'exclude'}')">Exclude</button></div></div></div>`).join('')||'<span class="hint">Nothing matches these filters.</span>'}
@@ -254,12 +272,25 @@ async function batch(v){const keys=[...SEL];if(!keys.length){alert('Select some 
 async function sheet(){const keys=[...SEL];if(!keys.length){alert('Select some candidates first.');return}
   const r=await api('/api/sheet',{keys});if(r.ok)alert('Contact sheet saved to:\n'+r.path);else alert(r.message)}
 function compareSel(){const keys=[...SEL];if(keys.length!==2){alert('Select exactly two candidates to compare.');return}
-  const c=$('compare');c.style.display='block';c.innerHTML=`<div class="compare">${keys.map(k=>`<div><img src="/api/taste/image?kind=cand&key=${encodeURIComponent(k)}"><div class="row" style="margin-top:6px"><button class="btn" onclick="pairPick('${esc(keys[0])}','${esc(keys[1])}','${esc(k)}')">Pick this one</button></div></div>`).join('')}</div>`}
+  const c=$('compare');c.style.display='block';c.innerHTML=`<div class="compare">${keys.map(k=>`<div><img style="cursor:zoom-in" title="Click to expand" onclick="openLightSrc(this.src,'${esc(k)}')" src="/api/taste/image?kind=cand&key=${encodeURIComponent(k)}"><div class="row" style="margin-top:6px"><button class="btn" onclick="pairPick('${esc(keys[0])}','${esc(keys[1])}','${esc(k)}')">Pick this one</button></div></div>`).join('')}</div>`}
 async function pairPick(a,b,w){const l=w===a?b:a;const r=await api('/api/ab/pick',{winner:w,loser:l});$('status').textContent=r.message||'';SEL.clear();$('compare').style.display='none';await load()}
+
+// lightbox (click an image to expand)
+let LB_LIST=null, LB_I=0;
+function openCandLight(i){LB_LIST=visibleCands();LB_I=i;showLight()}
+function openLightSrc(src,cap){LB_LIST=null;showLight(src,cap)}
+function showLight(src,cap){const lb=$('lightbox');const cand=LB_LIST?LB_LIST[LB_I]:null;
+  $('lbImg').src=src||('/api/taste/image?kind=cand&key='+encodeURIComponent(cand.key));
+  $('lbCap').textContent=cap||((cand.context||cand.run)+' · '+cand.run+(cand.elapsed_s?` · ${Math.round(cand.elapsed_s)}s`:'')+(cand.score!=null?` · score ${cand.score}`:'')+(cand.note?` · “${cand.note}”`:''));
+  $('lbPrev').style.display=LB_LIST?'':'none';$('lbNext').style.display=LB_LIST?'':'none';
+  lb.hidden=false}
+function lbNav(d){if(!LB_LIST)return;LB_I=(LB_I+d+LB_LIST.length)%LB_LIST.length;showLight()}
+function closeLight(){$('lightbox').hidden=true;$('lbImg').src=''}
+$('lightbox').addEventListener('click',e=>{if(e.target.id==='lightbox')closeLight()});
 
 // A/B
 async function abNext(){const r=await get('/api/ab/next');if(!r.ok){$('abStatus').textContent=r.message;$('abPair').innerHTML='';$('abButtons').style.display='none';return}
-  AB={a:r.a,b:r.b};$('abStatus').textContent='';$('abPair').innerHTML=[r.a,r.b].map(k=>`<div><img src="/api/taste/image?kind=cand&key=${encodeURIComponent(k)}"><div class="hint">${esc(k)}</div></div>`).join('');$('abButtons').style.display='flex'}
+  AB={a:r.a,b:r.b};$('abStatus').textContent='';$('abPair').innerHTML=[r.a,r.b].map(k=>`<div><img style="cursor:zoom-in" title="Click to expand" onclick="openLightSrc(this.src,'${esc(k)}')" src="/api/taste/image?kind=cand&key=${encodeURIComponent(k)}"><div class="hint">${esc(k)}</div></div>`).join('');$('abButtons').style.display='flex'}
 async function abPick(side){if(!AB.a)return;const w=side==='left'?AB.a:AB.b,l=side==='left'?AB.b:AB.a;const r=await api('/api/ab/pick',{winner:w,loser:l});$('status').textContent=r.message||'';await load();abNext()}
 
 // generation + history
@@ -292,7 +323,9 @@ async function fit(){$('status').textContent='Fitting…';const r=await api('/ap
 
 // keyboard
 document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('lightbox').hidden){closeLight();return}
   if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;
+  if(!$('lightbox').hidden){if(e.key==='ArrowRight'){lbNav(1);e.preventDefault()}else if(e.key==='ArrowLeft'){lbNav(-1);e.preventDefault()}return}
   const vis=visibleCands();
   if(e.key==='ArrowRight'){if(AB.a&&$('abButtons').style.display!=='none'){e.preventDefault();abPick('right');return}
     if(vis.length){FOCUS=Math.min(vis.length-1,FOCUS+1);renderRuns();e.preventDefault()}}

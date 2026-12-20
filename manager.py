@@ -183,6 +183,9 @@ WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
 RELS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 
 
+END_MARKER = "=== END OF POST ==="
+
+
 def join_blocks(lines):
     """Separate paragraphs and headings with blank lines; keep list items together."""
     out = []
@@ -252,6 +255,8 @@ def parse_docx(data_path: Path):
                 lines.append("")
                 continue
             low = style.lower()
+            if text.strip() == END_MARKER:
+                break
             if low in ("title",) and title is None:
                 title = re.sub(r"[*_]+", "", text).strip()
             elif low in ("heading1",) and title is None:
@@ -264,7 +269,7 @@ def parse_docx(data_path: Path):
                 lines.append(f"- {text}")
             else:
                 m = re.match(r"^\**(category|tags|excerpt|image alt|meal|album|caption|location|status|prep|cook|servings|difficulty)\**\s*:\s*(.+)$", re.sub(r"\*+", "", text), re.I)
-                if m and not lines:
+                if m and not any(line.startswith("#") for line in lines):
                     key = DOCX_METADATA_KEYS[m.group(1).lower()]
                     value = m.group(2).strip()
                     meta[key] = [v.strip() for v in value.split(",") if v.strip()] if key == "tags" else value

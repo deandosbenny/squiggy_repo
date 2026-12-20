@@ -83,6 +83,19 @@ class TestDocx(unittest.TestCase):
         self.assertIn("**Bold lead.** Then plain text.\n\n## Question section?", md)
         self.assertIn("## Question section?\n\n- first item", md)
 
+    def test_end_marker_ignores_template_notes(self):
+        import zipfile as zf
+        path = self.tmp / "marked.docx"
+        with zf.ZipFile(self.docx) as src, zf.ZipFile(path, "w") as out:
+            for name in src.namelist():
+                data = src.read(name)
+                if name == "word/document.xml":
+                    data = data.decode().replace("</w:body>", '<w:p><w:r><w:t>=== END OF POST ===</w:t></w:r></w:p><w:p><w:r><w:t>Notes: ignore me</w:t></w:r></w:p></w:body>').encode()
+                out.writestr(name, data)
+        title, meta, md, media = manager.parse_docx(path)
+        self.assertNotIn("ignore me", md)
+        self.assertEqual(meta["category"], "Life")
+
     def test_scan_flags_missing_alt(self):
         site = self.tmp / "scan"
         (site / "src/content/recipes").mkdir(parents=True)

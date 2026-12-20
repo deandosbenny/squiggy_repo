@@ -75,6 +75,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, generate.status())
         elif url.path == "/api/ab/next":
             self._json(200, features.ab_next())
+        elif url.path == "/api/style":
+            self._json(200, {"style": generate.load_style(), "default": generate.DEFAULT_STYLE})
+        elif url.path == "/api/style/preview":
+            qs = parse_qs(url.query)
+            ctx = qs.get("context", [""])[0]
+            base, neg = generate.compose_style()
+            self._json(200, {"prompt": generate.build_prompt(ctx, True), "negative": neg})
         elif url.path == "/api/history":
             self._json(200, {"runs": generate.history()})
         elif url.path == "/api/ledger":
@@ -108,6 +115,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.rate(data.get("kind", ""), data.get("key", ""), int(data.get("value", 0))))
             if self.path == "/api/taste/fit":
                 return self._json(200, taste.fit())
+            if self.path == "/api/style":
+                return self._json(200, generate.save_style(data))
+            if self.path == "/api/style/reset":
+                return self._json(200, generate.reset_style())
             if self.path == "/api/taste/note":
                 return self._json(200, taste.set_note(data.get("key", ""), data.get("note", "")))
             if self.path == "/api/discard":

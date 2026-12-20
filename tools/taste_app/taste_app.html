@@ -38,6 +38,21 @@ kbd{background:#eee;border:1px solid #999;border-radius:4px;padding:0 5px;font-s
   <p id="ranker" class="hint" style="margin-top:8px"></p>
 </div>
 
+<div class="card" id="style">
+  <h2>House style</h2>
+  <p class="hint">This text is added to every prompt, and the negative text blocks what you don't want. Looks are switched on or off. Each generation records the style it used, so you can compare later.</p>
+  <h3>Base style (prompt)</h3>
+  <textarea id="sBase" rows="3" style="width:100%"></textarea>
+  <h3>Negative prompt (avoid)</h3>
+  <textarea id="sNeg" rows="2" style="width:100%"></textarea>
+  <h3>Looks (switch on to add)</h3>
+  <div id="sLooks" class="row"></div>
+  <h3>Words removed from your scene text</h3>
+  <input id="sAvoid" style="width:100%" placeholder="comma separated, e.g. cute, kawaii, hearts">
+  <div class="row" style="margin-top:8px"><label class="hint"><input type="checkbox" id="sCat"> add a cat to scenes that don't name one</label></div>
+  <div class="row" style="margin-top:10px"><button class="btn" onclick="saveStyle()">Save house style</button><button class="btn ghost" onclick="resetStyle()">Reset to default</button><button class="btn ghost" onclick="previewStyle()">Preview prompt</button></div>
+  <pre id="sPreview" class="hint" style="white-space:pre-wrap;margin-top:8px"></pre>
+</div>
 <div class="card" id="generate">
   <h2>Generate a candidate</h2>
   <p class="hint">Your text is combined with the house style (black-and-white ink, open paper, no panels) and a cat unless you untick it. Names of characters or franchises are refused. Runs on the Intel GPU, one at a time.</p>
@@ -202,6 +217,21 @@ document.addEventListener('keydown',e=>{
   else if(e.key===' '){if(tiles){e.preventDefault();pickTile(FOCUS,{})}}
   else if(e.key==='c'||e.key==='C'){compareSel()}
 });
+
+// house style
+let STYLE=null;
+async function loadStyle(){const r=await get('/api/style');STYLE=r.style;
+  $('sBase').value=STYLE.base;$('sNeg').value=STYLE.negative;$('sAvoid').value=(STYLE.avoid_words||[]).join(', ');$('sCat').checked=!!STYLE.cat_default;
+  $('sLooks').innerHTML=Object.entries(STYLE.looks).map(([name,c])=>`<label class="btn ghost ${c.on?'on':''}" style="cursor:pointer"><input type="checkbox" data-look="${esc(name)}" ${c.on?'checked':''} style="display:none" onchange="toggleLook(this)"> ${esc(name)}</label>`).join('')}
+function toggleLook(cb){STYLE.looks[cb.dataset.look].on=cb.checked;loadLookVisual()}
+function loadLookVisual(){$('sLooks').querySelectorAll('label').forEach(l=>{const cb=l.querySelector('input');l.classList.toggle('on',cb.checked)})}
+function collectStyle(){return {base:$('sBase').value,negative:$('sNeg').value,
+  looks:Object.fromEntries(Object.entries(STYLE.looks).map(([k,c])=>[k,{on:c.on,prompt:c.prompt,negative:c.negative}])),
+  avoid_words:$('sAvoid').value.split(',').map(s=>s.trim()).filter(Boolean),cat_default:$('sCat').checked}}
+async function saveStyle(){const r=await api('/api/style',collectStyle());if(r.ok){alert('House style saved. New generations use it; earlier runs keep their own style.');loadStyle()}else alert(r.message||'Not saved')}
+async function resetStyle(){if(!confirm('Reset the house style to the default?'))return;await api('/api/style/reset',{});loadStyle()}
+async function previewStyle(){const r=await get('/api/style/preview?context='+encodeURIComponent($('gCtx').value||'a cat on a windowsill'));$('sPreview').textContent='PROMPT:\n'+r.prompt+'\n\nNEGATIVE:\n'+r.negative}
+loadStyle();
 load();
 get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showProgress(s)});
 </script></body></html>

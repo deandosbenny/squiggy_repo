@@ -17,7 +17,8 @@ import json, os, re, secrets, shutil, subprocess, sys, time, urllib.request, url
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
+import mimetypes
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "taste_app"))
@@ -25,8 +26,18 @@ try:
     import memguard
 except Exception:
     memguard = None
+import preview_locate as PL
 
-SITE = Path(os.environ.get("DEANDOS_EDITOR_SITE_DIR", str(Path.home() / "deandos-project"))).expanduser().resolve()
+
+def _configured_site():
+    cfg = Path.home() / ".config/deandos-editor.json"
+    try:
+        return json.loads(cfg.read_text(encoding="utf-8")).get("site_path")
+    except Exception:
+        return None
+
+SITE = Path(os.environ.get("DEANDOS_EDITOR_SITE_DIR") or _configured_site()
+            or str(Path.home() / "deandos-project")).expanduser().resolve()
 SRC = SITE / "src"
 PORT = int(os.environ.get("DEANDOS_EDITOR_PORT", "8802"))
 LLM_URL = os.environ.get("DEANDOS_EDITOR_LLM_URL", "http://127.0.0.1:8793/v1").rstrip("/")
@@ -251,7 +262,7 @@ def build_messages(history, file_context):
     ctx_parts = []
     for rel, content in (file_context or {}).items():
         try:
-            ctx_parts.append(f"--- FILE: {rel} ---\n{str(content)[:12000]}")
+            ctx_parts.append(f"--- FILE: {rel} ---\n{str(content)[:5000]}")
         except Exception:
             pass
     agents_note = ""
@@ -282,6 +293,31 @@ def llm_chat(history, file_context):
     choice = (data.get("choices") or [{}])[0]
     text = ((choice.get("message") or {}).get("content") or "")
     return text
+
+
+def serve_preview(url_path):
+    """(status, content_type, body) for the built site under /preview/, select script injected."""
+    public = (SITE / "public").resolve()
+    if not public.exists():
+        return 404, "text/plain; charset=utf-8", b"Site not built yet - press Rebuild site."
+    rel = unquote(url_path.split("?", 1)[0]).lstrip("/")
+    cands = [rel + "index.html"] if (rel == "" or rel.endswith("/")) else [rel, rel + "/index.html"]
+    target = None
+    for c in cands:
+        p = (public / c).resolve()
+        if p != public and public not in p.parents:
+            return 403, "text/plain; charset=utf-8", b"forbidden"
+        if p.is_file():
+            target = p
+            break
+    if target is None:
+        return 404, "text/plain; charset=utf-8", b"not found"
+    ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    body = target.read_bytes()
+    if target.suffix.lower() == ".html":
+        ctype = "text/html; charset=utf-8"
+        body = PL.inject_preview(body.decode("utf-8", "replace")).encode("utf-8")
+    return 200, ctype, body
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -315,7 +351,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "bad host"})
         u = urlparse(self.path)
         try:
-            if u.path == "/":
+            if u.path == "/preview" or u.path.startswith("/preview/"):
+                status, ctype, body = serve_preview(u.path[len("/preview"):] or "/")
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            elif u.path == "/":
                 body = PAGE.read_text(encoding="utf-8").replace("__TOKEN__", TOKEN).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -364,6 +408,8 @@ class Handler(BaseHTTPRequestHandler):
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(content, encoding="utf-8")
                 return self._json(200, {"ok": True, "path": rel, "backup_dir": str(backup_dir) if backup_dir else None})
+            if u.path == "/api/locate":
+                return self._json(200, PL.locate(data.get("info") or {}, SITE))
             if u.path == "/api/build":
                 return self._json(200, build_site())
             self._json(404, {"error": "not found"})

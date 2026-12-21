@@ -51,5 +51,65 @@ class ApplyTests(unittest.TestCase):
             ed.resolve_src("../etc/passwd")
 
 
+import preview_locate as PL
+
+
+class PreviewTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name) / "site"
+        (self.site / "public" / "recipes" / "tomato-sauce").mkdir(parents=True)
+        (self.site / "public" / "recipes" / "tomato-sauce" / "index.html").write_text(
+            '<html><head><link href="/assets/css/style.css"></head><body>'
+            '<a href="/recipes/">All</a><img src="/assets/img/recipes/tomato-sauce.webp" alt="Tomato sauce">'
+            '<h1>Tomato Sauce</h1></body></html>')
+        (self.site / "public" / "secret.txt").write_text("nope")
+        (self.site / "src" / "content" / "recipes").mkdir(parents=True)
+        (self.site / "src" / "content" / "recipes" / "tomato-sauce.md").write_text(
+            "---\ntitle: Tomato Sauce\nimage: /assets/img/recipes/tomato-sauce.webp\n"
+            "imageAlt: Tomato sauce\n---\n\nThe tomato sauce I actually make.\n")
+        (self.site / "src" / "content" / "recipes" / "banana.md").write_text("Something else entirely.\n")
+        self._old = ed.SITE
+        ed.SITE = self.site
+
+    def tearDown(self):
+        ed.SITE = self._old
+        self.tmp.cleanup()
+
+    def test_inject_rewrites_links_and_adds_script(self):
+        out = PL.inject_preview('<a href="/recipes/">x</a><link href="/assets/a.css"><a href="https://x.com/">y</a></body>')
+        self.assertIn('href="/preview/recipes/"', out)
+        self.assertIn('href="/preview/assets/a.css"', out)
+        self.assertIn('href="https://x.com/"', out)
+        self.assertIn('id="deandos-select"', out)
+        self.assertLess(out.index('id="deandos-select"'), out.index("</body>") + 1)
+
+    def test_serve_index_and_asset_paths(self):
+        st, ct, body = ed.serve_preview("/recipes/tomato-sauce/")
+        self.assertEqual(st, 200); self.assertIn("text/html", ct)
+        self.assertIn(b"deandos-select", body)
+        st2, _, _ = ed.serve_preview("/recipes/tomato-sauce")  # no trailing slash
+        self.assertEqual(st2, 200)
+
+    def test_preview_traversal_forbidden(self):
+        st, _, _ = ed.serve_preview("/../../etc/passwd")
+        self.assertIn(st, (403, 404))
+        st2, _, _ = ed.serve_preview("/../src/content/recipes/tomato-sauce.md")
+        self.assertIn(st2, (403, 404))
+
+    def test_locate_finds_source_by_slug_image_and_text(self):
+        info = {"page": "/recipes/tomato-sauce/", "tag": "img", "text": "",
+                "alt": "Tomato sauce", "src": "/assets/img/recipes/tomato-sauce.webp", "cls": "", "css": "img"}
+        res = PL.locate(info, self.site)
+        self.assertEqual(res["candidates"][0]["path"], "content/recipes/tomato-sauce.md")
+        self.assertIn("uses image tomato-sauce.webp", " ".join(res["candidates"][0]["reasons"]))
+        info2 = {"page": "/recipes/tomato-sauce/", "tag": "h1", "text": "Tomato Sauce", "alt": "", "src": "", "cls": "", "css": "h1"}
+        self.assertEqual(PL.locate(info2, self.site)["candidates"][0]["path"], "content/recipes/tomato-sauce.md")
+
+    def test_locate_tolerates_empty_info(self):
+        res = PL.locate({}, self.site)
+        self.assertIn("candidates", res)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

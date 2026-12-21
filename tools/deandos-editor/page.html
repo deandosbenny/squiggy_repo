@@ -23,7 +23,11 @@ main{display:grid;grid-template-columns:250px 1fr 360px;gap:.8rem;padding:.8rem;
 #fileList{max-height:62vh;overflow:auto;margin-top:.5rem}
 #fileList button{display:block;width:100%;text-align:left;border:none;border-bottom:1px solid var(--pale);border-radius:0;padding:.3rem .4rem;font-size:.85rem}
 #fileList button.active{background:var(--sage)}
-#chatLog{height:46vh;overflow:auto;display:flex;flex-direction:column;gap:.5rem;padding:.3rem}
+.mid{display:flex;flex-direction:column;gap:.8rem;min-width:0}
+#prevFrame{width:100%;height:42vh;border:2px solid var(--brown);border-radius:10px;background:#fff}
+#selCard{margin-top:.5rem}
+#selCard.edit{display:block}
+#chatLog{height:30vh;overflow:auto;display:flex;flex-direction:column;gap:.5rem;padding:.3rem}
 .msg{padding:.6rem .8rem;border-radius:12px;max-width:92%}
 .msg.user{align-self:flex-end;background:var(--sage)}
 .msg.assistant{align-self:flex-start;background:var(--pale);border:1px solid var(--sage)}
@@ -46,6 +50,7 @@ textarea#editor{width:100%;height:52vh;font-family:ui-monospace,Menlo,Consolas,m
   <span class="pill" id="llmPill">LLM: checking…</span>
   <span class="pill" id="ramPill">RAM: …</span>
   <span class="pill"><a href="http://127.0.0.1:8080/" target="_blank" rel="noopener">Open site (8080) ↗</a></span>
+  <span class="pill"><a href="http://127.0.0.1:8798/" target="_blank" rel="noopener">Manager: publish ↗</a></span>
   <button id="rebuildBtn">Rebuild site</button>
   <button id="restoreBtn">Restore last backup</button>
 </header>
@@ -57,6 +62,15 @@ textarea#editor{width:100%;height:52vh;font-family:ui-monospace,Menlo,Consolas,m
     <p class="small">Click a file to open it on the right. The open file is sent to the local LLM as context when you chat.</p>
   </aside>
 
+  <div class="mid">
+  <section class="panel">
+    <div class="row"><strong>Live preview</strong>
+      <button id="selBtn">🎯 Select element: OFF</button>
+      <button id="reloadPrev">Reload preview</button>
+      <span class="small">Turn select on, then click anything on the site. The editor finds its source file for you.</span></div>
+    <iframe id="prevFrame" src="/preview/" title="Live site preview"></iframe>
+    <div id="selCard" style="display:none"></div>
+  </section>
   <section class="panel">
     <div id="chatLog"><div class="msg assistant"><div class="who">Deandos Editor</div><div>Hi! Describe a change in plain words — e.g. “make the tomato sauce recipe intro shorter” or “add a note about freezing to the cookies recipe”. I’ll ask the local model (no credits used), show you the exact edits as a diff, and only apply the ones you approve. Everything is backed up first.</div></div></div>
     <div id="pendingPanel">
@@ -76,6 +90,7 @@ textarea#editor{width:100%;height:52vh;font-family:ui-monospace,Menlo,Consolas,m
     <p class="small">Runs 100% locally against the llama-server on port 8793. If it says the LLM is unreachable, start the LIBRARY server first.</p>
     <details style="margin-top:.6rem"><summary><strong>Build log</strong></summary><pre id="buildLog">No build run yet in this session.</pre></details>
   </section>
+  </div>
 
   <aside class="panel">
     <strong id="editorTitle">No file open</strong>
@@ -171,9 +186,19 @@ async function sendChat() {
   if (!text) return;
   input.value = "";
   addMsg("user", text);
-  history.push({role: "user", content: text});
+  const selDesc = lastSelection ? describeSel(lastSelection.info) : "";
+  const usedSel = lastSelection;
+  history.push({role: "user", content: (selDesc ? selDesc + "\n" : "") + text});
   const fileContext = {};
   if (currentPath) fileContext[currentPath] = document.getElementById("editor").value;
+  if (usedSel) {
+    for (const c of usedSel.candidates.slice(0, 2)) {
+      if (!(c.path in fileContext)) {
+        try { fileContext[c.path] = (await api("/api/file?path=" + encodeURIComponent(c.path))).content; } catch (e) {}
+      }
+    }
+    lastSelection = null; renderSel();
+  }
   const statusBody = addMsg("assistant", "Thinking locally (no credits)…");
   const sendBtn = document.getElementById("sendBtn"), stopBtn = document.getElementById("stopBtn");
   sendBtn.disabled = true; stopBtn.disabled = false;
@@ -224,6 +249,60 @@ async function applySelected() {
     btn.disabled = false; btn.textContent = "Apply selected edits + rebuild";
   }
 }
+let selectMode = false, lastSelection = null;
+function describeSel(i) {
+  return '[Selected on the live preview: page ' + i.page + ', <' + i.tag + '>' + (i.alt ? ' alt "' + i.alt + '"' : '') +
+    (i.src ? ' src ' + i.src : '') + (i.text ? ' text "' + i.text.slice(0, 160) + '"' : '') + ']';
+}
+function setSelectMode(on) {
+  selectMode = on;
+  document.getElementById("selBtn").textContent = "🎯 Select element: " + (on ? "ON" : "OFF");
+  const f = document.getElementById("prevFrame");
+  try { f.contentWindow.postMessage({type: "deandos-select-mode", on: on}, location.origin); } catch (e) {}
+}
+function renderSel() {
+  const card = document.getElementById("selCard");
+  card.innerHTML = "";
+  if (!lastSelection) { card.style.display = "none"; return; }
+  card.style.display = "block";
+  const i = lastSelection.info;
+  const t = document.createElement("div"); t.textContent = "Selected: " + describeSel(i); card.appendChild(t);
+  const hint = document.createElement("div"); hint.className = "small";
+  hint.textContent = "Tell the assistant what to change. Likely source files (click to open):";
+  card.appendChild(hint);
+  if (!lastSelection.candidates.length) {
+    const n = document.createElement("div"); n.className = "small";
+    n.textContent = "No matching source file found. Open the right file on the left and describe the change.";
+    card.appendChild(n);
+  }
+  lastSelection.candidates.forEach(c => {
+    const b = document.createElement("button");
+    b.textContent = c.path + (c.line ? " (line " + c.line + ")" : "") + " — " + c.reasons.slice(0, 2).join(", ");
+    b.style.display = "block"; b.style.margin = ".2rem 0"; b.style.textAlign = "left";
+    b.onclick = () => openFile(c.path);
+    card.appendChild(b);
+  });
+  const clr = document.createElement("button"); clr.textContent = "Clear selection";
+  clr.onclick = () => { lastSelection = null; renderSel(); };
+  card.appendChild(clr);
+}
+window.addEventListener("message", async (e) => {
+  if (e.origin !== location.origin || !e.data || e.data.type !== "deandos-select") return;
+  setSelectMode(false);
+  try {
+    const loc = await api("/api/locate", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({info: e.data.info})});
+    lastSelection = {info: e.data.info, candidates: loc.candidates || []};
+    renderSel();
+    if (lastSelection.candidates.length) openFile(lastSelection.candidates[0].path);
+    addMsg("assistant", "Got the " + e.data.info.tag + " from " + e.data.info.page + ". " +
+      (lastSelection.candidates.length ? "I opened " + lastSelection.candidates[0].path + " in the editor. Describe the change." :
+      "I could not find its source file; name the file or describe the change."));
+  } catch (err) { addMsg("assistant", "Could not locate that element: " + err.message); }
+});
+document.getElementById("selBtn").onclick = () => setSelectMode(!selectMode);
+document.getElementById("reloadPrev").onclick = () => { document.getElementById("prevFrame").src = "/preview/?" + Date.now(); };
+document.getElementById("prevFrame").addEventListener("load", () => { if (selectMode) setSelectMode(true); });
 document.getElementById("sendBtn").onclick = sendChat;
 document.getElementById("chatInput").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) sendChat(); });
 document.getElementById("stopBtn").onclick = () => { if (aborter) aborter.abort(); };

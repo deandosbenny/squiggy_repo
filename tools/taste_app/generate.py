@@ -304,7 +304,11 @@ def compose_style(style=None):
 
 BLOCKED = ["heathcliff", "nancy", "sluggo", "bushmiller", "garfield", "snoopy", "charlie brown",
            "mickey", "pikachu", "peanuts", "disney", "pokemon", "superman", "batman", "hello kitty"]
-SIZES = {"384": (384, 384), "512": (512, 512)}
+SIZES = {"384": (384, 384), "512": (512, 512),
+         # website shapes (manifest aspects, multiples of 16 for the diffusion model):
+         "content": (768, 512),    # about 3:2, recipe/blog cards (manifest 1200x780)
+         "wordmark": (1152, 336),  # about 3.4:1, one-line page titles (manifest 1440x420)
+         "tall": (512, 784)}       # about 0.65:1, portrait frame (manifest 1040x1593)
 
 _lock = threading.Lock()
 _state = {"state": "idle", "run": None, "started": None, "message": "No generation running."}

@@ -68,8 +68,8 @@ def create(prompts_text, size="384", steps=8, pattern=False, seed_mode="new", se
         raise ValueError("add at least one prompt, one scene per line")
     if len(lines) > MAX_PROMPTS:
         raise ValueError(f"at most {MAX_PROMPTS} prompts per batch; split the list into two batches")
-    if str(size) not in ("384", "512"):
-        raise ValueError("size must be 384 or 512")
+    if str(size) not in generate.SIZES:
+        raise ValueError("size must be one of " + ", ".join(generate.SIZES))
     steps = int(steps)
     if not 4 <= steps <= 20:
         raise ValueError("steps must be between 4 and 20")
@@ -182,7 +182,7 @@ def _worker(jid):
             _set_item(jid, idx, status="running", message="starting")
             while True:
                 try:
-                    res = generate.start(context=item["context"], size=j["size"], steps=j["steps"],
+                    res = generate.start(context=item["context"], size=item.get("size") or j["size"], steps=j["steps"],
                                          include_cat=False, seed=j.get("seed"), pattern=j["pattern"])
                     break
                 except ValueError as exc:

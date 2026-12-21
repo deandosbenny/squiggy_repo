@@ -29,6 +29,7 @@ class FakeGen:
         self.n += 1
         self.cur = {"run": f"R{self.n}", "state": "running", "message": ""}
         self.calls.append((context, size, steps, seed))
+        self.sizes = getattr(self, "sizes", []) + [size]
         return {"ok": True, "run": self.cur["run"]}
 
     def status(self):
@@ -123,6 +124,12 @@ class BulkTests(unittest.TestCase):
         self.assertEqual(j["items"][0]["status"], "pending")
         bulk.start(jid); j = self._wait(jid)["job"]
         self.assertEqual([it["status"] for it in j["items"]], ["done", "done"])
+
+    def test_item_size_overrides_batch_size(self):
+        jid = bulk.create("one\ntwo", size="384")["id"]
+        j = bulk._read(jid); j["items"][1]["size"] = "content"; bulk._write(j)
+        bulk.start(jid); self._wait(jid)
+        self.assertEqual(self.gen.sizes, ["384", "content"])
 
     def test_retry_failed_resets_only_failed_items(self):
         jid = bulk.create("ok one\nrefuse this\nok two")["id"]

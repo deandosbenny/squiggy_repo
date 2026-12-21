@@ -29,6 +29,7 @@ import features  # noqa: E402
 import generate  # noqa: E402
 import presets  # noqa: E402
 import bulk  # noqa: E402
+import pattern_studio as studio  # noqa: E402
 import transparent  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
@@ -101,6 +102,34 @@ class Handler(BaseHTTPRequestHandler):
             ctx = qs.get("context", [""])[0]
             base, neg = generate.compose_style()
             self._json(200, {"prompt": generate.build_prompt(ctx, True), "negative": neg})
+        elif url.path == "/api/studio/state":
+            self._json(200, {"motifs": studio.motifs(), "layouts": studio.layouts()})
+        elif url.path == "/api/studio/layout":
+            try:
+                self._json(200, studio.load_layout(parse_qs(url.query).get("name", [""])[0]))
+            except ValueError as exc:
+                self._json(400, {"ok": False, "message": str(exc)})
+        elif url.path == "/api/studio/file":
+            qs = parse_qs(url.query)
+            kind, name = qs.get("kind", [""])[0], qs.get("name", [""])[0]
+            try:
+                if kind == "motif" and studio.SLUG.match(name):
+                    fp = studio.MOTIF_DIR / f"{name}.png"
+                elif kind == "tile" and re.match(r"^[a-z0-9-]{1,80}(-3x3\.jpg|-transparent\.png|\.png)$", name):
+                    fp = studio.TILE_DIR / name
+                else:
+                    raise FileNotFoundError(name)
+                if not fp.is_file():
+                    raise FileNotFoundError(name)
+            except FileNotFoundError as exc:
+                return self._json(404, {"ok": False, "message": str(exc)})
+            body = fp.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg" if fp.suffix == ".jpg" else "image/png")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif url.path == "/api/bulk/jobs":
             self._json(200, {"jobs": bulk.jobs()})
         elif url.path == "/api/bulk/job":
@@ -173,6 +202,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, bulk.start(data.get("id", "")))
             if self.path == "/api/bulk/stop":
                 return self._json(200, bulk.stop(data.get("id", ""), data.get("mode", "")))
+            if self.path == "/api/studio/motif":
+                return self._json(200, {"ok": True, "motif": studio.prepare_motif(
+                    data.get("key", ""), data.get("name", ""), int(data.get("shadow_px", 16)),
+                    float(data.get("strength", 0.8)))})
+            if self.path == "/api/studio/save":
+                return self._json(200, {"ok": True, "layout": studio.save_layout(data.get("layout", {}))})
+            if self.path == "/api/studio/fill":
+                f = studio.fill(data.get("motifs", []), data.get("count", 12), data.get("seed", 1),
+                                scale_range=(float(data.get("scale_min", 0.55)), float(data.get("scale_max", 0.85))),
+                                rot_mode=data.get("rot_mode", "small"), flips=bool(data.get("flips", True)))
+                return self._json(200, {"ok": True, **f})
+            if self.path == "/api/studio/randomize":
+                lay = studio.randomize(data.get("layout", {}), data.get("seed", 1), data.get("mode", "small"),
+                                       data.get("only_indexes"), bool(data.get("flips", True)))
+                return self._json(200, {"ok": True, "layout": lay})
+            if self.path == "/api/studio/apply":
+                return self._json(200, {"ok": True, **studio.apply_layout(data.get("name", ""))})
             if self.path == "/api/bulk/edit":
                 return self._json(200, bulk.edit_item(data.get("id", ""), data.get("n"), data.get("context", "")))
             if self.path == "/api/bulk/retry":

@@ -132,6 +132,8 @@ nav a[aria-current="true"]{background:var(--ink);color:var(--bg)}
 .bar{background:var(--line);border-radius:var(--pill);height:10px;overflow:hidden;margin:8px 0}
 .bar>div{background:linear-gradient(90deg,var(--ok),#57a773);height:100%;transition:width .5s}
 .logbox{font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;max-height:220px;overflow:auto;white-space:pre-wrap}
+.tm-thumb{width:64px;height:64px;object-fit:contain;background:var(--bg);border:1px solid var(--line);border-radius:10px;cursor:zoom-in;vertical-align:top}
+.tm-note{overflow-wrap:anywhere}
 table.items{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 table.items td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 .tlist .tile .thumb{background:repeating-conic-gradient(#e6e1d6 0 25%,#fbfaf6 0 50%) 0 0/18px 18px}
@@ -160,7 +162,7 @@ details.howto li{margin-bottom:6px}
 <header>
   <h1><img class="logo" src="/assets/squiggy-logo.png" alt="" width="34" height="34"><span>Squiggy<span class="sub">Deandos image studio · local · hand-drawn</span></span></h1>
   <span id="counts" class="hint"></span>
-  <nav><a href="#generate">Generate</a><a href="#curate">Curate</a><a href="#gallery">Gallery</a><a href="#bulk">Bulk</a><a href="#transparent">Transparent</a><a href="#studio">Patterns</a><a href="#ab">A/B</a><a href="#refs">References</a><a href="#export">Export</a></nav>
+  <nav><a href="#generate">Generate</a><a href="#curate">Curate</a><a href="#gallery">Gallery</a><a href="#bulk">Bulk</a><a href="#training">Training</a><a href="#transparent">Transparent</a><a href="#studio">Patterns</a><a href="#ab">A/B</a><a href="#refs">References</a><a href="#export">Export</a></nav>
 </header>
 <main id="main">
 
@@ -286,6 +288,18 @@ details.howto li{margin-bottom:6px}
   <h3>Batches</h3>
   <div id="bList" class="bulk-list hint">Loading…</div>
   <div id="bDetail"></div>
+</div>
+
+<div class="card" id="training">
+  <p class="eyebrow">Training</p><h2>Headshot training monitor</h2>
+  <p class="hint">Live progress for the headshot img2img ladder — the owner's portrait iterations from their own reference photos. One generator job at a time: check here before starting a batch, and never start a second copy of a running job. Rate each candidate in Curate: 👍 only if it is both recognisably the owner <i>and</i> friendly (big closed-mouth smile, relaxed eyes, not scary); add a note for anything that looks off.</p>
+  <div class="row"><span id="tmPill" class="pill pending">idle</span><span id="tmSummary" class="hint">Loading…</span>
+    <button class="btn ghost" onclick="loadTraining()">Refresh</button></div>
+  <div class="bar"><div id="tmBar" style="width:0%"></div></div>
+  <div id="tmGroups"><span class="hint">Loading…</span></div>
+  <h3>Training notes</h3>
+  <div id="tmNotes"></div>
+  <details class="howto"><summary>Runner log (recent)</summary><div id="tmLog" class="logbox">Loading…</div></details>
 </div>
 
 <div class="card" id="transparent">
@@ -774,6 +788,29 @@ async function bRetry(id){const r=await api('/api/bulk/retry',{id});if(!r.ok){al
 async function bDelete(id){if(!confirm('Delete this batch and its list? Generated images are kept in Curate and Gallery.'))return;
   const r=await api('/api/bulk/delete',{id});if(!r.ok){alert(r.message);return}BATCH_OPEN=null;$('bDetail').innerHTML='';loadBatches()}
 
+// headshot training monitor (read-only; auto-refreshes)
+const tmFmt=s=>s==null?'estimating':(s>=60?Math.round(s/60)+' min':Math.round(s)+' s');
+async function loadTraining(){
+  let d; try{d=await get('/api/headshot/status')}catch(e){return}
+  const pill=$('tmPill'); if(!pill)return;
+  const st=d.state||'idle';
+  pill.textContent=st+(d.stale?' · possibly stalled?':'');
+  pill.className='pill '+({running:'running',done:'done',stopped:'interrupted',failed:'failed'}[st]||'pending');
+  const cur=d.current?` · now: source ${esc(d.current.source)} · strength ${esc(d.current.strength)} · seed ${esc(d.current.seed)}`:'';
+  $('tmSummary').textContent=st==='idle'?'No ladder run recorded yet.':`${d.done} of ${d.total} done · ${d.failed} failed · elapsed ${tmFmt(d.elapsed_s)} · ETA ${tmFmt(d.eta_s)}${cur}`;
+  $('tmBar').style.width=(d.percent||0)+'%';
+  let html='';
+  for(const g of (d.groups||[])){
+    html+=`<h3>${esc(g.group)} (${g.candidates.length})</h3><table class="items"><tbody>`+g.candidates.map(c=>{
+      const rating=c.rating>0?'👍':c.rating<0?'👎':'—';
+      const src='/api/taste/image?kind=cand&key='+encodeURIComponent(c.image_key);
+      return `<tr><td style="width:76px"><img class="tm-thumb" loading="lazy" src="${src}" alt="" title="${esc(c.run)}" onclick="openLightSrc(this.src,'${esc(c.run)}')"></td><td>${esc(c.run)}<br><span class="hint">source ${esc(c.source)} · strength ${esc(c.strength)} · seed ${esc(c.seed)}${c.elapsed_s?' · '+esc(c.elapsed_s)+'s':''}</span>${c.note?`<br><span class="hint tm-note">“${esc(c.note)}”</span>`:''}</td><td style="width:44px;text-align:right;font-size:18px">${rating}</td></tr>`}).join('')+'</tbody></table>';
+  }
+  $('tmGroups').innerHTML=html||'<span class="hint">No ladder candidates yet.</span>';
+  $('tmNotes').innerHTML=(d.notes||[]).map(n=>`<details class="howto"${n.open?' open':''}><summary>${esc(n.title)}</summary><ul>${(n.bullets||[]).map(b=>`<li>${esc(b)}</li>`).join('')}</ul></details>`).join('');
+  $('tmLog').textContent=(d.log||[]).join('\n')||'No log lines yet.';
+}
+
 // transparent background
 function fillSource(){const sel=$('tSource');const prev=sel.value;
   const ok=CANDS_ALL.filter(c=>!c.blank);
@@ -1049,6 +1086,7 @@ async function previewStyle(){
 bCountUpdate();
 loadStyle();
 load();
+loadTraining(); setInterval(loadTraining,5000);
 get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showProgress(s)});
 
 // navigation: highlight the section in view (accessible current-section marker)
@@ -1056,5 +1094,5 @@ get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showP
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;
     links.forEach(l=>l.removeAttribute('aria-current'));
     const a=links.find(l=>l.getAttribute('href')==='#'+e.target.id); if(a)a.setAttribute('aria-current','true');}),{rootMargin:'-40% 0px -55% 0px'});
-  ['generate','curate','gallery','bulk','transparent','studio','ab','refs','export'].forEach(id=>{const el=document.getElementById(id); if(el)io.observe(el);});})();
+  ['generate','curate','gallery','bulk','training','transparent','studio','ab','refs','export'].forEach(id=>{const el=document.getElementById(id); if(el)io.observe(el);});})();
 </script></body></html>

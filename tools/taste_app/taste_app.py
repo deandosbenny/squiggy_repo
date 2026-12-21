@@ -32,6 +32,7 @@ import bulk  # noqa: E402
 import pattern_studio as studio  # noqa: E402
 import raw_export  # noqa: E402
 import transparent  # noqa: E402
+import headshot_status  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -138,6 +139,10 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         elif url.path == "/api/bulk/jobs":
             self._json(200, {"jobs": bulk.jobs()})
+        elif url.path == "/api/headshot/status":
+            cand_ratings = taste.ratings()
+            cand_ratings = cand_ratings.get("cands", {}) if isinstance(cand_ratings, dict) else {}
+            self._json(200, headshot_status.load_status(cand_ratings, taste.notes()))
         elif url.path == "/api/bulk/job":
             try:
                 self._json(200, bulk.job(parse_qs(url.query).get("id", [""])[0]))

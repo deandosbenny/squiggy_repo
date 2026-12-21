@@ -25,12 +25,25 @@ sys.path.insert(0, str(HERE))
 import generate  # noqa: E402
 
 PRIV = Path.home() / "Documents/Deandos/private-likeness"
-SPEC = PRIV / "headshot-ladder.json"
+SPEC = PRIV / "headshot-ladder.json"  # default; override with --spec=<path relative to PRIV or absolute>
 STATE = Path.home() / ".local/state"
 PROG = STATE / "squiggy-headshot.json"
 LOG = STATE / "squiggy-headshot.log"
 STOP = STATE / "squiggy-headshot.stop"
 SOURCES = {"054": PRIV / "init/init-054.png", "055": PRIV / "init/init-055.png"}
+
+def source_path(spec, key):
+    """Init image for a source key: spec["init_sources"] if given, else the v1 default."""
+    rel = spec.get("init_sources", {}).get(key)
+    if rel:
+        p = Path(rel)
+        return p if p.is_absolute() else PRIV / p
+    return SOURCES[key]
+
+
+def finish_kwargs(spec):
+    """Gentle hand-finish overrides from the spec ({} = app defaults). Faces need far less grain."""
+    return dict(spec.get("finish") or {})
 
 
 def log(msg):
@@ -75,7 +88,7 @@ def run_one(spec, item, dry=False):
     raw.parent.mkdir(parents=True, exist_ok=True)
     cmd = [str(generate.SD), "--diffusion-model", str(generate.MODELS / "z_image_turbo-Q4_K.gguf"),
            "--vae", str(generate.MODELS / "vae.safetensors"), "--llm", str(generate.LLM),
-           "-i", str(SOURCES[item["source"]]), "--strength", str(item["strength"]),
+           "-i", str(source_path(spec, item["source"])), "--strength", str(item["strength"]),
            "-p", spec["prompt"], "-n", spec["negative"], "--cfg-scale", str(spec["cfg_scale"]),
            "--steps", str(spec["steps"]), "-W", str(w), "-H", str(h), "--seed", str(item["seed"]),
            "--backend", "cpu", "-o", str(raw)]
@@ -87,20 +100,25 @@ def run_one(spec, item, dry=False):
     if rc != 0 or not raw.exists():
         return {"ok": False, "rc": rc, "run": out_dir.name}
     gray = np.array(Image.open(raw).convert("L"))
-    final = Image.fromarray(generate._hand_finish(gray, seed=item["seed"]), mode="RGB")
+    final = Image.fromarray(generate._hand_finish(gray, seed=item["seed"], **finish_kwargs(spec)), mode="RGB")
     final.save(out_dir / "candidate-00.png")
     meta = {"context": f"Headshot ladder {spec['name']}: source {item['source']}, strength {item['strength']}, seed {item['seed']}",
             "prompt": spec["prompt"], "negative": spec["negative"], "size": spec["size"], "steps": spec["steps"],
             "cfg_scale": spec["cfg_scale"], "sampler": "euler", "seed": item["seed"], "backend": "cpu",
             "include_cat": False, "ok": True, "mean_luma": round(float(gray.mean()), 1),
             "std_luma": round(float(gray.std()), 1), "blank_guard": "headshot ladder run",
-            "ladder": item, "elapsed_s": round(time.time() - t0)}
+            "ladder": item, "finish": finish_kwargs(spec), "elapsed_s": round(time.time() - t0)}
     (out_dir / "prompt.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return {"ok": True, "run": out_dir.name, "seconds": round(time.time() - t0)}
 
 
 def main(argv):
-    spec = json.loads(SPEC.read_text(encoding="utf-8"))
+    spec_path = SPEC
+    for a in argv:
+        if a.startswith("--spec="):
+            v = Path(a.split("=", 1)[1])
+            spec_path = v if v.is_absolute() else PRIV / v
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
     items = plan(spec)
     if "--dry-run" in argv:
         log(f"dry run: {len(items)} images planned")

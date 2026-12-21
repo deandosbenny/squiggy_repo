@@ -25,6 +25,7 @@ from deandos_manager import taste  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features  # noqa: E402
 import generate  # noqa: E402
+import presets  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -82,6 +83,13 @@ class Handler(BaseHTTPRequestHandler):
             ctx = qs.get("context", [""])[0]
             base, neg = generate.compose_style()
             self._json(200, {"prompt": generate.build_prompt(ctx, True), "negative": neg})
+        elif url.path == "/api/presets":
+            self._json(200, {"presets": presets.list_presets()})
+        elif url.path == "/api/presets/get":
+            try:
+                self._json(200, presets.get_preset(parse_qs(url.query).get("slug", [""])[0]))
+            except ValueError as exc:
+                self._json(400, {"ok": False, "message": str(exc)})
         elif url.path == "/api/history":
             self._json(200, {"runs": generate.history()})
         elif url.path == "/api/ledger":
@@ -117,6 +125,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.fit())
             if self.path == "/api/style":
                 return self._json(200, generate.save_style(data))
+            if self.path == "/api/presets/save":
+                return self._json(200, presets.save_preset(data.get("name", ""), data.get("style", {}),
+                                                           bool(data.get("overwrite", False))))
+            if self.path == "/api/presets/delete":
+                return self._json(200, presets.delete_preset(data.get("slug", ""), data.get("confirm", "")))
             if self.path == "/api/style/reset":
                 return self._json(200, generate.reset_style())
             if self.path == "/api/taste/note":

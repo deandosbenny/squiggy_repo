@@ -251,7 +251,7 @@ def load_style():
     style = json.loads(json.dumps(DEFAULT_STYLE))
     if STYLE_FILE.exists():
         data = json.loads(STYLE_FILE.read_text(encoding="utf-8"))
-        for key in ("base", "negative", "avoid_words", "cat_default", "hand_finish"):
+        for key in ("base", "negative", "avoid_words", "cat_default", "hand_finish", "style_name"):
             if key in data:
                 style[key] = data[key]
         for name, cfg in data.get("looks", {}).items():
@@ -260,12 +260,18 @@ def load_style():
 
 
 
+def clean_style(style: dict) -> dict:
+    """Normalise a style dict into the stored shape (shared by the active style and named presets)."""
+    return {"style_name": str(style.get("style_name", "")).strip()[:120],
+            "base": style.get("base", "").strip()[:800], "negative": style.get("negative", "").strip()[:800],
+            "looks": {k: {"on": bool(v.get("on")), "prompt": str(v.get("prompt", ""))[:300],
+                          "negative": str(v.get("negative", ""))[:300]} for k, v in style.get("looks", {}).items()},
+            "avoid_words": [w.strip().lower() for w in style.get("avoid_words", []) if w.strip()][:50],
+            "cat_default": bool(style.get("cat_default", False)), "hand_finish": bool(style.get("hand_finish", True))}
+
+
 def save_style(style: dict) -> dict:
-    clean = {"base": style.get("base", "").strip()[:800], "negative": style.get("negative", "").strip()[:800],
-             "looks": {k: {"on": bool(v.get("on")), "prompt": str(v.get("prompt", ""))[:300],
-                           "negative": str(v.get("negative", ""))[:300]} for k, v in style.get("looks", {}).items()},
-             "avoid_words": [w.strip().lower() for w in style.get("avoid_words", []) if w.strip()][:50],
-             "cat_default": bool(style.get("cat_default", False)), "hand_finish": bool(style.get("hand_finish", True))}
+    clean = clean_style(style)
     STYLE_FILE.parent.mkdir(parents=True, exist_ok=True)
     STYLE_FILE.write_text(json.dumps(clean, indent=1, ensure_ascii=False), encoding="utf-8")
     return {"ok": True}

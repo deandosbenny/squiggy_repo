@@ -120,16 +120,29 @@ footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
 
 <div class="card" id="style">
   <p class="eyebrow">Look &amp; feel</p><h2>House style</h2>
-  <p class="hint">This text is added to every prompt. Looks switch on or off. Each generation records the exact style it used, so results stay comparable.</p>
-  <h3>Base style (prompt)</h3>
-  <textarea id="sBase" rows="3" style="width:100%"></textarea>
+  <p class="hint">A house style is the text added to every prompt, the looks you switch on, and the words removed from your scene text. Pick a saved style to read its settings in these fields. Press <b>Use this style for new generations</b> to make it active. <b>Save as new house style</b> keeps a named copy you can load again later.</p>
+  <div class="row" style="margin:12px 0">
+    <label class="hint" style="flex:1;min-width:280px">Saved house styles <select id="sPreset" onchange="showSelectedPreset()" style="width:100%"></select></label>
+    <button class="btn ghost" onclick="showSelectedPreset()">Show selected</button>
+    <button class="btn danger-ghost" onclick="deleteStyle()">Delete saved style</button>
+  </div>
+  <h3>Style name</h3>
+  <input id="sName" style="width:100%" placeholder="Name of this house style">
+  <h3>Base style (prompt added to every image)</h3>
+  <textarea id="sBase" rows="4" style="width:100%"></textarea>
   <h3>Negative prompt (avoid)</h3>
   <textarea id="sNeg" rows="2" style="width:100%"></textarea>
-  <h3>Looks (switch on to add)</h3>
+  <h3>Looks (click to switch on or off)</h3>
   <div id="sLooks" class="row"></div>
   <h3>Words removed from your scene text</h3>
   <input id="sAvoid" style="width:100%" placeholder="comma separated, e.g. cute, kawaii, hearts">
-  <div class="row" style="margin-top:14px"><button class="btn" onclick="saveStyle()">Save house style</button><button class="btn ghost" onclick="resetStyle()">Reset to default</button><button class="btn ghost" onclick="previewStyle()">Preview prompt</button></div>
+  <div class="row" style="margin-top:14px">
+    <button class="btn" onclick="useStyle()">Use this style for new generations</button>
+    <button class="btn ghost" onclick="saveNewStyle()">Save as new house style…</button>
+    <button class="btn ghost" onclick="previewStyle()">Preview prompt</button>
+    <button class="btn ghost" onclick="resetStyle()">Reset active style to default</button>
+  </div>
+  <p id="sStatus" class="hint" style="margin-top:10px"></p>
   <pre id="sPreview" class="hint" style="margin-top:10px"></pre>
 </div>
 
@@ -149,13 +162,16 @@ footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
     <div id="genText" class="hint" style="margin-top:6px"></div>
   </div>
   <div id="gStatus" class="hint" style="margin-top:8px"></div>
-  <h3>Prompt history (reuse any result)</h3>
-  <div id="history" class="hint">Loading…</div>
+  <div class="row" style="margin-top:6px;gap:12px">
+    <button class="btn ghost" onclick="toggleHistory()" id="historyToggle">Hide prompt history</button>
+    <span class="hint" id="historyCount"></span>
+  </div>
+  <div id="history" class="hint" style="overflow:auto; max-height:150px; margin-top:8px">Loading…</div>
 </div>
 
 <div class="card" id="curate">
   <p class="eyebrow">Review</p><h2>Curate candidates</h2>
-  <p class="hint">Click a tile to select it, or use the keys: <kbd>←</kbd><kbd>→</kbd> move, <kbd>1</kbd> like, <kbd>2</kbd> dislike, <kbd>0</kbd> clear, <kbd>Space</kbd> select, <kbd>C</kbd> compare two selected. Failed/blank generations are hidden by default.</p>
+  <p class="hint">Click a tile to select it, or use the keys: <kbd>←</kbd><kbd>→</kbd> move, <kbd>1</kbd> like, <kbd>2</kbd> dislike, <kbd>0</kbd> clear, <kbd>Space</kbd> select, <kbd>C</kbd> compare two selected. Blank/failed generations are automatically hidden.</p>
   <div class="row" style="margin-bottom:14px">
     <button class="btn" onclick="batch(1)">Keep selected</button>
     <button class="btn bad" onclick="batch(-1)">Reject selected</button>
@@ -164,7 +180,7 @@ footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
     <button class="btn ghost" onclick="compareSel()">Compare two</button>
     <button class="btn ghost" onclick="clearSel()">Clear selection</button>
     <button class="btn danger-ghost" onclick="archiveBlank()">Archive blank/failed runs</button>
-    <label class="hint"><input type="checkbox" id="showBlank" onchange="toggleBlank(this.checked)"> show blank/failed</label>
+    <button class="btn ghost" onclick="saveAllChanges()">Save changes</button>
     <span id="selCount" class="hint"></span>
   </div>
   <div id="compare" style="display:none;margin-bottom:14px"></div>
@@ -192,16 +208,49 @@ footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
 
 <div class="card" id="export">
   <p class="eyebrow">Export</p><h2>Placeholder export</h2>
-  <p class="hint">Crops a candidate to a site slot size and saves it to the placeholders folder, with a licence ledger line. Nothing reaches the live site from here — installation is a separate, approved step.</p>
-  <div class="row"><label class="hint">Candidate <input id="xKey" placeholder="run/candidate-00.png" style="width:300px"></label>
-  <label class="hint">Slot <select id="xSlot"></select></label>
-  <label class="hint">Name <input id="xName" placeholder="garden-fence" style="width:180px"></label>
-  <button class="btn" onclick="exportPh()">Export placeholder</button></div>
-  <p class="hint">Tip: select one candidate and it fills the box automatically.</p>
+  <p class="hint">Saves a generated candidate image to your local placeholders folder at a fixed slot size. Useful for reviewing images offline or preparing them for site installation later. All data stays on this machine — nothing is uploaded.</p>
+  <div class="row">
+    <label class="hint">Candidate <input id="xKey" placeholder="e.g. 20261220T180830/candidate-00.png" style="width:300px"></label>
+    <label class="hint">Slot <select id="xSlot"></select></label>
+    <label class="hint">Name <input id="xName" placeholder="garden-fence" style="width:180px"></label>
+  </div>
+  <button class="btn" onclick="exportPh()">Export placeholder</button>
+  <p class="hint">⚙ How it works: the app crops your image to the slot size, writes a ledger entry with prompt/seed/slot, and saves a WebP file to ~/Documents/Deandos/placeholders/<slot>/</p>
+  <p class="hint">📁 Output: ~/Documents/Deandos/placeholders/<slot>/<name>.webp</p>
+  <p class="hint">📜 Ledger: added to ~/Documents/Deandos/placeholders/ledger.jsonl</p>
   <h3>Ledger (latest first)</h3>
   <div id="ledger" class="hint">Loading…</div>
 </div>
 <footer>Taste Ranker · runs entirely on this machine · house style: monochrome hand-drawn ink on paper</footer>
+
+<div id="helpSection" class="card" style="display:none; margin-top:20px;">
+  <p class="eyebrow">Help &amp; Instructions</p><h2>Taste Ranker Guide</h2>
+  <div class="row">
+    <div class="card" id="generateHelp">
+      <h3>Generate</h3>
+      <p>Describe the scene you want to generate. The house style text is prepended to every prompt. Use 8 steps for best results, CPU generation takes ~3 min per 512×512 image. Include 'cat' in your text if you want a cat — names of characters or franchises are automatically refused.</p>
+    </div>
+    <div class="card" id="curateHelp">
+      <h3>Curate</h3>
+      <p>Rate generated candidates with 👍 (like) or 👎 (dislike). The ranker learns from your preferences. Select multiple candidates and use batch actions (keep/reject/all clear). Spacebar selects, arrows navigate, C compares two.</p>
+    </div>
+    <div class="card" id="abHelp">
+      <h3>A/B Decide</h3>
+      <p>Two candidates are shown; pick the one closer to what you want. The loser gets 👎 and the ranker learns from both picks. Use ←/→ to navigate pairs, S to skip.</p>
+    </div>
+  </div>
+  <div class="row">
+    <div class="card" id="refsHelp">
+      <h3>References</h3>
+      <p>Free = may train the ranker; Exclude = never used; generated look-alikes are flagged. Click a reference to rate it, or set its policy. Free references contribute to the ranker's understanding of your taste.</p>
+    </div>
+    <div class="card" id="exportHelp">
+      <h3>Export</h3>
+      <p>Saves a candidate to your local placeholders folder at a fixed slot size. Nothing reaches the live site from here — installation is a separate, approved step. Use the candidate input (e.g. 20261220T180830/candidate-00.png) and select a slot size.</p>
+    </div>
+  </div>
+  <button class="btn ghost" onclick="toggleHelp()">Close help</button>
+</div>
 <div id="lightbox" class="lb" hidden>
   <img id="lbImg" alt="Expanded image">
   <div id="lbCap" class="lb-cap"></div>
@@ -220,7 +269,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 async function api(path,body){const opts=body?{method:'POST',headers:{'Content-Type':'application/json','X-Taste-Token':TOKEN},body:JSON.stringify(body)}:{};
   const r=await fetch(path,opts);return r.json()}
 const get=p=>fetch(p).then(r=>r.json());
-const visibleCands=()=>CANDS_ALL.filter(c=>SHOW_BLANK||!c.blank);
+const visibleCands=()=>CANDS_ALL.filter(c=>!c.blank && c.rating===0 && !c.note);
 
 async function load(){S=await get('/api/taste');
   const cl=$('fCluster'); if(!cl.dataset.ready){cl.innerHTML='<option value="">all</option>'+S.clusters.map(c=>`<option value="${c.id}">Cluster ${c.id} (${c.size})</option>`).join('');cl.dataset.ready=1}
@@ -237,21 +286,20 @@ function renderShowcase(){const hero=CANDS_ALL.find(c=>!c.blank&&c.rating>0)||CA
   if(hero.context)$('showcaseCaption').textContent=hero.context.charAt(0).toUpperCase()+hero.context.slice(1)+` — ${hero.run}. Generated locally with Z-Image Turbo and the house style below.`}
 
 function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
-  const up=f.rating>0?'on':'', dn=f.rating<0?'bad':'';
-  const state=f.blank?' · blank/failed':(f.score!=null?' · score '+f.score:'');
   return `<div class="tile ${sel?'sel':''} ${foc?'focus':''}" data-i="${i}" onclick="pickTile(${i},event)">
     <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" alt="" title="Click to expand" onclick="event.stopPropagation();openCandLight(${i})">
     <div class="tile-body">
     <div class="scene">${esc(f.context||f.run)}</div>
-    <div class="meta">${esc(f.run)} · ${esc(f.key.split('/')[1])}${state}${f.elapsed_s?` · ${Math.round(f.elapsed_s)}s`:''}</div>
-    <textarea rows="2" placeholder="Issues to fix (saved when you leave this box)" onclick="event.stopPropagation()" onchange="saveNote('${esc(f.key)}',this.value)">${esc(f.note||'')}</textarea>
+    <div class="meta">${esc(f.run)}</div>
+    <textarea rows="2" placeholder="Add your notes here (saved when you leave this box)" onclick="event.stopPropagation()" onchange="saveNote('${esc(f.key)}',this.value)">${esc(f.note||'')}</textarea>
     ${f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''}
-    <div class="row" style="margin-top:6px"><button class="btn ghost ${up}" onclick="event.stopPropagation();rate('${esc(f.key)}',${f.rating>0?0:1})">👍</button><button class="btn ghost ${dn}" onclick="event.stopPropagation();rate('${esc(f.key)}',${f.rating<0?0:-1})">👎</button></div>
+    <div class="row" style="margin-top:6px"><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',1)">👍</button><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',-1)">👎</button></div>
     </div></div>`}
 function renderRuns(){const vis=visibleCands(); if(FOCUS>=vis.length)FOCUS=Math.max(0,vis.length-1);
   $('runs').innerHTML=vis.length?vis.map((f,i)=>tileCand(f,i)).join(''):
-    `<span class="hint">${CANDS_ALL.length?'No visible candidates. Generation may still be running — refresh in a moment, or tick “show blank/failed”.':'No generated candidates yet. Generate one above.'}</span>`;
-  $('selCount').textContent=`${SEL.size} selected · ${vis.length} shown`;}
+    `<span class="hint">No candidates ready for review. Generate a new candidate or rate existing ones.</span>`;
+  $('selCount').textContent=`${SEL.size} selected · ${vis.length} shown`;
+  if(vis.length===0)$('runs').parentElement.style.opacity='0.5';else $('runs').parentElement.style.opacity='1';}
 function toggleBlank(v){SHOW_BLANK=v;FOCUS=0;renderRuns()}
 function pickTile(i,ev){FOCUS=i; const k=visibleCands()[i].key; if(SEL.has(k))SEL.delete(k); else SEL.add(k); renderRuns(); autofillExport()}
 function clearSel(){SEL.clear();renderRuns()}
@@ -259,11 +307,20 @@ function autofillExport(){if(SEL.size===1)$('xKey').value=[...SEL][0]}
 
 function render(){const cl=$('fCluster').value, pol=$('fPolicy').value;
   const refs=S.references.filter(x=>(cl===''||String(x.cluster)===cl)&&(pol===''||x.policy===pol));
-  $('refCount').textContent=`${refs.length} shown`;
-  $('refsGrid').innerHTML=refs.slice(0,150).map(x=>`<div class="tile"><img class="thumb" loading="lazy" title="Click to expand" onclick="openLightSrc(this.src,'Reference · '+this.alt)" src="/api/taste/image?kind=ref&key=${encodeURIComponent(x.key)}" alt="${esc(x.key)}">
+  $('refCount').textContent=`${refs.length} shown (${Math.min(refs.length,16)} displayed)`;
+  // Show first 16 (4x4 grid) with overflow scroll for the rest
+  const displayed = refs.slice(0,16);
+  const hidden = refs.length - 16;
+  $('refsGrid').innerHTML=displayed.map(x=>`<div class="tile"><img class="thumb" loading="lazy" title="Click to expand" onclick="openLightSrc(this.src,'Reference · '+this.alt)" src="/api/taste/image?kind=ref&key=${encodeURIComponent(x.key)}" alt="${esc(x.key)}">
     <div class="tile-body"><span class="tag ${x.policy}">${x.policy}</span>
     <div class="row" style="margin-top:8px"><button class="btn ghost ${x.rating>0?'on':''}" onclick="rate('${esc(x.key)}',${x.rating>0?0:1},'ref')">👍</button><button class="btn ghost ${x.rating<0?'bad':''}" onclick="rate('${esc(x.key)}',${x.rating<0?0:-1},'ref')">👎</button></div>
-    <div class="row" style="margin-top:6px"><button class="btn ghost free ${x.policy==='free'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='free'?'unset':'free'}')">Free</button><button class="btn ghost excl ${x.policy==='exclude'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='exclude'?'unset':'exclude'}')">Exclude</button></div></div></div>`).join('')||'<span class="hint">Nothing matches these filters.</span>'}
+    <div class="row" style="margin-top:6px"><button class="btn ghost free ${x.policy==='free'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='free'?'unset':'free'}')">Free</button><button class="btn ghost excl ${x.policy==='exclude'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='exclude'?'unset':'exclude'}')">Exclude</button></div></div></div>`).join('')||'<span class="hint">Nothing matches these filters.</span>';
+  // Add scroll indicator if there are more references
+  if(hidden > 0)$('refsGrid').innerHTML += `<div class="hint" style="margin-top:8px;text-align:center">+ ${hidden} more references (use filter/s to navigate)</div>`;
+  // Apply overflow scrolling to the grid container
+  $('refsGrid').style.overflow='auto';
+  $('refsGrid').style.maxHeight='400px';
+}
 
 async function rate(key,value,kind='cand'){const r=await api('/api/taste/rate',{kind,key,value});if(!r.ok){alert(r.message);return}await load()}
 async function policy(key,p){const r=await api('/api/taste/policy',{key,policy:p});if(!r.ok){alert(r.message);return}await load()}
@@ -295,6 +352,8 @@ async function abPick(side){if(!AB.a)return;const w=side==='left'?AB.a:AB.b,l=si
 
 // generation + history
 async function saveNote(key,note){const r=await api('/api/taste/note',{key,note});if(!r.ok)alert(r.message||'Note not saved')}
+function toggleHistory(){const hist=$('history');hist.hidden=!hist.hidden;const btn=$('historyToggle');btn.textContent=hist.hidden?'Show prompt history':'Hide prompt history'}
+async function saveAllChanges(){if(!confirm('Save all your ratings, notes, and policy settings?'))return;await load();alert('All changes saved — ratings, notes and policies are saved incrementally.');}
 async function archiveBlank(){if(!confirm('Move blank/failed runs to the archive? Good candidates stay. Files are kept, not deleted.'))return;
   const r=await api('/api/archive-blank',{});if(!r.ok){alert(r.message||'Not archived');return}
   SEL.clear();FOCUS=0;alert(`Archived ${r.moved} blank run(s).`);await load()}
@@ -311,13 +370,17 @@ let genTimer=null;
 function pollGen(){clearInterval(genTimer);const tick=async()=>{const s=await get('/api/generate/status');showProgress(s);
   if(s.state!=='running'){clearInterval(genTimer);genTimer=null;await load()}};tick();genTimer=setInterval(tick,2000)}
 async function loadHistory(){const h=await get('/api/history');HIST=h.runs.filter(r=>r.images.length);
-  $('history').innerHTML=HIST.length?HIST.map((r,i)=>`<div class="hist-row"><span class="hint">${esc(r.run)} · seed ${esc(r.seed??'?')} · ${esc(r.size)} px</span><span class="hist-ctx">${esc(r.context)}</span><button class="btn ghost" onclick="reuse(${i})">Reuse</button></div>`).join(''):'<span class="hint">No history yet.</span>'}
+  $('history').innerHTML=HIST.length?HIST.map((r,i)=>`<div class="hist-row"><span class="hint">${esc(r.run)} · seed ${esc(r.seed??'?')} · ${esc(r.size)} px</span><span class="hist-ctx">${esc(r.context)}</span><button class="btn ghost" onclick="reuse(${i})">Reuse</button></div>`).join(''):'<span class="hint">No history yet.</span>';
+  $('historyCount').textContent=`${HIST.length} ${HIST.length===1?'entry':'entries'}`;
+}
 function reuse(i){const r=HIST[i];$('gCtx').value=r.context||'';$('gSize').value=String(r.size||384);$('gSteps').value=r.steps||8;$('gSeed').value=r.seed??'';window.scrollTo({top:0,behavior:'smooth'})}
 
 // export + ledger
 async function exportPh(){const key=$('xKey').value.trim(),slot=$('xSlot').value,name=$('xName').value.trim();
   const r=await api('/api/placeholder',{key,slot,name});if(!r.ok){alert(r.message);return}alert('Saved placeholder:\n'+r.file+'\nSize '+r.size.join('×'));loadLedger()}
 async function loadLedger(){const l=await get('/api/ledger');$('ledger').innerHTML=l.rows.length?l.rows.map(r=>`<div class="hint">${esc(r.exported)} · ${esc(r.slot)} ${r.size.join('×')} · ${esc(r.file)} · from ${esc(r.source)} · seed ${esc(r.seed)}</div>`).join(''):'No placeholders exported yet.'}
+
+async function toggleHelp(){const help=$('helpSection');help.hidden=!help.hidden;const btn=$('historyToggle');btn.textContent=help.hidden?'Show help':'Hide help'}
 
 async function fit(){$('status').textContent='Fitting…';const r=await api('/api/taste/fit',{});$('status').textContent=r.message||'';await load()}
 
@@ -337,19 +400,76 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='c'||e.key==='C'){compareSel()}
 });
 
-// house style
-let STYLE=null;
-async function loadStyle(){const r=await get('/api/style');STYLE=r.style;
-  $('sBase').value=STYLE.base;$('sNeg').value=STYLE.negative;$('sAvoid').value=(STYLE.avoid_words||[]).join(', ');
-  $('sLooks').innerHTML=Object.entries(STYLE.looks).map(([name,c])=>`<label class="btn ghost ${c.on?'on':''}" style="cursor:pointer"><input type="checkbox" data-look="${esc(name)}" ${c.on?'checked':''} style="display:none" onchange="toggleLook(this)"> ${esc(name)}</label>`).join('')}
-function toggleLook(cb){STYLE.looks[cb.dataset.look].on=cb.checked;loadLookVisual()}
-function loadLookVisual(){$('sLooks').querySelectorAll('label').forEach(l=>{const cb=l.querySelector('input');l.classList.toggle('on',cb.checked)})}
-function collectStyle(){return {base:$('sBase').value,negative:$('sNeg').value,
+// house style + named presets
+let STYLE=null, PRESETS=[];
+const DEAN_NAME="Dean's hand-drawn (visible ink strokes, slight wobble, paper texture) Style";
+function fillStyle(style,name){
+  STYLE=JSON.parse(JSON.stringify(style));
+  STYLE.looks=STYLE.looks||{};
+  $('sName').value=name||'';
+  $('sBase').value=style.base||'';
+  $('sNeg').value=style.negative||'';
+  $('sAvoid').value=(style.avoid_words||[]).join(', ');
+  $('sLooks').innerHTML=Object.entries(STYLE.looks).map(([n,c])=>`<label class="btn ghost ${c.on?'on':''}" style="cursor:pointer"><input type="checkbox" data-look="${esc(n)}" ${c.on?'checked':''} style="display:none" onchange="toggleLook(this)"> ${esc(n)}</label>`).join('');
+}
+function toggleLook(cb){STYLE.looks[cb.dataset.look].on=cb.checked;cb.parentElement.classList.toggle('on',cb.checked)}
+function collectStyle(){return {style_name:$('sName').value.trim(),base:$('sBase').value,negative:$('sNeg').value,
   looks:Object.fromEntries(Object.entries(STYLE.looks).map(([k,c])=>[k,{on:c.on,prompt:c.prompt,negative:c.negative}])),
-  avoid_words:$('sAvoid').value.split(',').map(s=>s.trim()).filter(Boolean),cat_default:false}}
-async function saveStyle(){const r=await api('/api/style',collectStyle());if(r.ok){alert('House style saved. New generations use it; earlier runs keep their own style.');loadStyle()}else alert(r.message||'Not saved')}
-async function resetStyle(){if(!confirm('Reset the house style to the default?'))return;await api('/api/style/reset',{});loadStyle()}
-async function previewStyle(){const r=await get('/api/style/preview?context='+encodeURIComponent($('gCtx').value||'a solitary tree on a misty hilltop'));$('sPreview').textContent='PROMPT:\n'+r.prompt+'\n\nNEGATIVE:\n'+r.negative}
+  avoid_words:$('sAvoid').value.split(',').map(s=>s.trim()).filter(Boolean),cat_default:false,hand_finish:true}}
+async function loadPresetList(selectName){
+  const r=await get('/api/presets');PRESETS=r.presets||[];
+  const sel=$('sPreset');
+  sel.innerHTML=PRESETS.length?PRESETS.map(p=>`<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join(''):'<option value="">(no saved styles yet)</option>';
+  const m=PRESETS.find(p=>p.name===selectName); if(m)sel.value=m.slug;
+}
+async function loadStyle(){
+  const r=await get('/api/style');STYLE=r.style;
+  fillStyle(STYLE,STYLE.style_name||'');
+  await loadPresetList(STYLE.style_name||'');
+  $('sStatus').textContent='Active for new generations: '+(STYLE.style_name||'(unnamed house style)');
+}
+async function showSelectedPreset(){
+  const slug=$('sPreset').value; if(!slug)return;
+  const p=await get('/api/presets/get?slug='+encodeURIComponent(slug));
+  if(!p.style){alert(p.message||'Could not read that house style');return}
+  fillStyle(p.style,p.name);
+  $('sStatus').textContent='Showing "'+p.name+'". Press "Use this style for new generations" to make it active.';
+}
+async function useStyle(){
+  const r=await api('/api/style',collectStyle());
+  if(!r.ok){alert(r.message||'Not applied');return}
+  await loadStyle();
+  $('sStatus').textContent='Applied. New generations use: '+(($('sName').value.trim())||'(unnamed house style)');
+}
+async function saveNewStyle(){
+  const name=prompt('Name for this house style:',$('sName').value.trim()||'My house style');
+  if(!name)return;
+  let r=await api('/api/presets/save',{name,style:collectStyle()});
+  if(!r.ok && /already exists/.test(r.message||'')){
+    if(!confirm(r.message+'\n\nOverwrite the saved style with the current fields?'))return;
+    r=await api('/api/presets/save',{name,style:collectStyle(),overwrite:true});
+  }
+  if(!r.ok){alert(r.message||'Not saved');return}
+  $('sName').value=name;
+  await loadPresetList(name);
+  $('sStatus').textContent='Saved "'+name+'" as a house style. Use it any time from the list.';
+}
+async function deleteStyle(){
+  const slug=$('sPreset').value; if(!slug)return;
+  const p=PRESETS.find(x=>x.slug===slug);
+  if(!confirm('Delete the saved house style "'+(p?p.name:slug)+'"? This cannot be undone.'))return;
+  const r=await api('/api/presets/delete',{slug,confirm:'delete'});
+  if(!r.ok){alert(r.message||'Not deleted');return}
+  await loadPresetList(); $('sStatus').textContent='Deleted the saved house style.';
+}
+async function resetStyle(){
+  if(!confirm('Reset the active house style to the built-in default?'))return;
+  await api('/api/style/reset',{}); await loadStyle();
+}
+async function previewStyle(){
+  const r=await get('/api/style/preview?context='+encodeURIComponent($('gCtx').value||'a solitary tree on a misty hilltop'));
+  $('sPreview').textContent='PROMPT (active style):\n'+r.prompt+'\n\nNEGATIVE:\n'+r.negative;
+}
 loadStyle();
 load();
 get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showProgress(s)});

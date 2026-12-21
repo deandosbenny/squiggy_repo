@@ -180,18 +180,26 @@ def _worker(jid):
                 continue
             t0 = time.time()
             _set_item(jid, idx, status="running", message="starting")
+            _wait_logged = False
             while True:
                 try:
                     res = generate.start(context=item["context"], size=item.get("size") or j["size"], steps=j["steps"],
                                          include_cat=False, seed=j.get("seed"), pattern=j["pattern"])
                     break
                 except ValueError as exc:
-                    if "already running" in str(exc):
-                        time.sleep(5)
-                        if _active["stop"]:
-                            break
+                    msg = str(exc)
+                    # Memory/model contention (memguard or a running generation) is
+                    # transient: WAIT for a slot instead of failing the item, up to
+                    # 30 min per item. Hard refusals after the window fail honestly.
+                    busy = any(k in msg for k in ("already running", "Refused to start", "RAM available", "memory safeguard"))
+                    if busy and not _active["stop"] and time.time() - t0 <= 1800:
+                        if not _wait_logged:
+                            _log(jid, f"#{item['n']} waiting for memory/model slot: {msg[:160]}")
+                            _set_item(jid, idx, message="waiting for memory/model slot")
+                            _wait_logged = True
+                        time.sleep(20)
                         continue
-                    _set_item(jid, idx, status="failed", message=str(exc)[:300], seconds=None)
+                    _set_item(jid, idx, status="failed", message=msg[:300], seconds=None)
                     _log(jid, f"#{item['n']} refused: {exc}")
                     res = None
                     break

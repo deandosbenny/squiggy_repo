@@ -7,13 +7,15 @@ import memguard
 
 class MemGuardTests(unittest.TestCase):
     def setUp(self):
-        self._saved = (memguard.MIN_FREE_GB, memguard.ALLOW_PARALLEL, memguard.other_model_processes)
+        self._saved = (memguard.MIN_FREE_GB, memguard.ALLOW_PARALLEL, memguard.other_model_processes, memguard.free_ram_gb)
         memguard.other_model_processes = lambda exclude_pids=None: []
+        memguard.free_ram_gb = lambda meminfo=None: 8.0
 
     def tearDown(self):
-        memguard.MIN_FREE_GB, memguard.ALLOW_PARALLEL, memguard.other_model_processes = self._saved
+        memguard.MIN_FREE_GB, memguard.ALLOW_PARALLEL, memguard.other_model_processes, memguard.free_ram_gb = self._saved
 
     def test_free_ram_parse(self):
+        memguard.free_ram_gb = self._saved[3]  # real parser, not the mock
         sample = "MemTotal: 16384000 kB\nMemAvailable: 5242880 kB\n"
         self.assertAlmostEqual(memguard.free_ram_gb(sample), 5.0, places=2)
 
@@ -25,6 +27,18 @@ class MemGuardTests(unittest.TestCase):
         self.assertTrue(any("RAM available" in r for r in st["reasons"]))
         with self.assertRaises(memguard.MemoryRefusal):
             memguard.check_or_raise("test")
+
+    def test_big_resident_allowed_with_headroom(self):
+        memguard.MIN_FREE_GB = 5.0
+        memguard.ALLOW_PARALLEL = False
+        memguard.other_model_processes = lambda exclude_pids=None: [
+            {"pid": 999, "kind": "llama-server", "rss_gb": 5.1}]
+        memguard.free_ram_gb = lambda meminfo=None: 8.0
+        self.assertTrue(memguard.check("test")["ok"])  # 8.0 >= 6.5 alongside resident LLM
+        memguard.free_ram_gb = lambda meminfo=None: 5.7
+        st = memguard.check("test")
+        self.assertFalse(st["ok"])  # 5.7 < 6.5 headroom floor while LLM resident
+        self.assertTrue(any("headroom alongside resident" in r for r in st["reasons"]))
 
     def test_second_generation_refused_while_lock_held(self):
         memguard.MIN_FREE_GB = 0.0

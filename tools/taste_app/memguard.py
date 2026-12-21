@@ -14,10 +14,10 @@ eye_fix.py and other CLI tools that import this module):
    A second starter is refused immediately, naming the holder.
 2. Free-RAM gate: generation is refused when MemAvailable is below
    MIN_FREE_GB (default 5 GB; override DEANDOS_MIN_FREE_GB for tests only).
-3. No parallel model processes: refuses if another sd-cli is already running
-   (e.g. started outside the lock), or if Ollama / a llama-server holding
-   >1.5 GB RSS is resident (stop it first). Override only by explicitly
-   setting DEANDOS_ALLOW_PARALLEL_MODELS=1, which is logged.
+3. No parallel generators: refuses if another sd-cli is already running
+   (started outside the lock). A resident Ollama/llama-server is allowed
+   when free RAM clears a higher headroom floor (6.5 GB) - it is not by
+   itself a refusal. Override only via DEANDOS_ALLOW_PARALLEL_MODELS=1.
 
 CLI:  python3 memguard.py            -> JSON status, exit 0 = safe, 1 = refuse
       python3 memguard.py --check    -> same, human-readable one-liner
@@ -34,6 +34,7 @@ from pathlib import Path
 LOCK_FILE = Path.home() / ".local/share/deandos/squiggy-generate.lock"
 MIN_FREE_GB = float(os.environ.get("DEANDOS_MIN_FREE_GB", "5.0"))
 BIG_MODEL_RSS_GB = 1.5
+BIG_MODEL_FREE_GB = 6.5  # headroom required when a big LLM server is resident
 ALLOW_PARALLEL = os.environ.get("DEANDOS_ALLOW_PARALLEL_MODELS") == "1"
 
 
@@ -92,21 +93,34 @@ def other_model_processes(exclude_pids=None):
 
 
 def check(label="generation"):
-    """Return a status dict; ok=False with reasons when starting would be unsafe."""
+    """Return a status dict; ok=False with reasons when starting would be unsafe.
+
+    Policy (revised 2026-12-21 after two pattern batches failed): a resident
+    LLM is NOT by itself a refusal - one sd-cli (4.4 GB) can safely run
+    alongside a 4B llama-server when enough RAM remains free. Instead the
+    free-RAM floor rises to BIG_MODEL_FREE_GB while a big model is resident,
+    giving headroom for the generator plus KV-cache growth. Duplicate sd-cli
+    processes remain a hard refusal. The flock is the hard serialization.
+    """
     free = free_ram_gb()
-    reasons = []
-    if free < MIN_FREE_GB:
-        reasons.append(f"only {free:.1f} GB RAM available (need >= {MIN_FREE_GB:.1f} GB)")
     procs = other_model_processes()
+    big = [p for p in procs if p["kind"] != "sd-cli" and p["rss_gb"] > BIG_MODEL_RSS_GB]
+    required = max(MIN_FREE_GB, BIG_MODEL_FREE_GB) if big else MIN_FREE_GB
+    reasons = []
+    if free < required:
+        extra = ""
+        if big:
+            b = big[0]
+            extra = f" headroom alongside resident {b['kind']} ({b['rss_gb']} GB, pid {b['pid']})"
+        reasons.append(f"only {free:.1f} GB RAM available (need >= {required:.1f} GB{extra})")
     for p in procs:
         if p["kind"] == "sd-cli":
             reasons.append(f"another sd-cli generation is already running (pid {p['pid']})")
-        elif p["rss_gb"] > BIG_MODEL_RSS_GB:
-            reasons.append(f"{p['kind']} is resident using {p['rss_gb']} GB (pid {p['pid']}) - stop it first")
     if ALLOW_PARALLEL:
         reasons = []
     return {"ok": not reasons, "label": label, "free_gb": round(free, 2),
-            "min_free_gb": MIN_FREE_GB, "processes": procs, "reasons": reasons,
+            "min_free_gb": MIN_FREE_GB, "required_free_gb": required,
+            "processes": procs, "big_residents": big, "reasons": reasons,
             "allow_parallel_override": ALLOW_PARALLEL}
 
 

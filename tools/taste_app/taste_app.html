@@ -727,7 +727,7 @@ async function openBatch(id,poll){
       text=`<textarea id="bEdit-${it.n}" rows="3" style="width:100%" aria-label="Edit prompt ${it.n}" onkeydown="bEditKey(event,'${esc(id)}',${it.n})">${esc(it.context)}</textarea>
         <div class="row" style="margin-top:6px"><button class="btn" onclick="bSaveEdit('${esc(id)}',${it.n})">Save</button><button class="btn ghost" onclick="bCancelEdit('${esc(id)}')">Cancel</button><span class="hint">Ctrl+Enter saves · Esc cancels</span></div>`;
     }else{
-      text=`<div class="ptext">${esc(it.context)}</div>`+(it.message&&it.status!=='pending'?`<div class="hint">${esc(it.message)}${it.seconds?' · '+it.seconds+' s':''}</div>`:'');
+      text=(it.label?`<div class="hint" style="margin-bottom:2px">${esc(it.label)}</div>`:'')+`<div class="ptext">${esc(it.context)}</div>`+(it.message&&it.status!=='pending'?`<div class="hint">${esc(it.message)}${it.seconds?' · '+it.seconds+' s':''}</div>`:'');
     }
     let action='';
     if(it.status==='pending'&&!editing)action=`<button class="btn ghost" onclick="bStartEdit('${esc(id)}',${it.n})" aria-label="Edit prompt ${it.n}">Edit</button>`;

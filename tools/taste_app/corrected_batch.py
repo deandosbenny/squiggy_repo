@@ -28,7 +28,7 @@ DISPOSITION = {
     "A1-06": ("regenerate", "repeating potted-plant cells"),
     "A2-01": ("salvage", "lettering correct; isolate letters, drop doodles"),
     "A2-02": ("salvage", "lettering correct; isolate letters, drop doodles"),
-    "A2-03": ("salvage", "lettering correct but busy; isolate letters"),
+    "A2-03": ("review", "lettering may read 'Phoos' not 'Photos'; a person confirms before use"),
     "A2-04": ("salvage", "lettering correct; isolate letters"),
     "A2-05": ("regenerate", "two-line stack; wide one-line version preferred"),
     "A2-06": ("regenerate", "three-line stack with uneven sizes; wide one-line version"),
@@ -36,10 +36,13 @@ DISPOSITION = {
     "A2-08": ("salvage", "bold D correct; extract on a square canvas"),
     "A2-09": ("separate", "portrait: owner img2img route only, never generated from text"),
     "A2-10": ("salvage", "decorative border; use a band as the strip"),
-    "A2-11": ("salvage", "border ring is good; clear the paper centre to a light panel"),
-    "A2-12": ("salvage", "wood border is good; clear the paper centre"),
+    "A2-11": ("regenerate-rect", "good border, but CSS stretches it to a wider box; rectangular spike"),
+    "A2-12": ("regenerate-rect", "good border, but CSS stretches it to a wider box; rectangular spike"),
     "A2-13": ("salvage", "square frame border is clean; clear the paper centre to transparent"),
     "A2-14": ("regenerate", "square output with scalloped border; tall portrait needed (rectangular spike)"),
+    "A2-17": ("regenerate", "ruled-paper rectangle, not a solid plaque"),
+    "A2-18": ("regenerate", "single curved arrow, not an L-shaped corner ornament"),
+    "A2-19": ("regenerate", "doodle grid, not a horizontal swirl strip (seam fails)"),
     "A2-16": ("pattern-route", "very faint seamless tile; run the seam check, then use as the loader texture"),
 }
 # Everything else is decided after its output finishes (frames, patterns, strips, textures).
@@ -83,7 +86,7 @@ def build():
     return {"generated": datetime.now().isoformat(timespec="seconds"),
             "source_manifest": str(a.MANIFEST), "website_batch": WEBSITE_BATCH,
             "counts": {d: sum(1 for i in items if i["disposition"] == d)
-                       for d in ("regenerate", "salvage", "separate", "pattern-route", "pending")},
+                       for d in ("regenerate", "salvage", "separate", "pattern-route", "regenerate-rect", "review", "pending")},
             "regenerate_prompts": sum(i.get("variants", 0) for i in regen),
             "items": items}
 

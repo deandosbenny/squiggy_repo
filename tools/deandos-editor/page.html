@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deandos Editor — local LLM site assistant</title>
+<style>
+:root{--cream:#f5f5f2;--sage:#b8c7b0;--sage2:#98a88f;--blush:#e57f7f;--brown:#563c39;--pale:#f2ede9;--white:#fff}
+*{box-sizing:border-box}
+body{margin:0;font-family:Raleway,"Segoe UI",system-ui,sans-serif;background:var(--cream);color:var(--brown)}
+header{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;padding:.7rem 1rem;background:var(--sage);border-bottom:3px solid var(--brown)}
+header h1{font-family:"Patrick Hand","Comic Sans MS",cursive;margin:0;font-size:1.5rem}
+.pill{background:var(--white);border:2px solid var(--brown);border-radius:13px 4px 13px 4px;padding:.2rem .7rem;font-size:.85rem}
+.pill.bad{background:#f6d9d9}.pill.good{background:#e2ecd9}
+button{font:inherit;background:var(--white);border:2px solid var(--brown);border-radius:13px 4px 13px 4px;padding:.45rem 1rem;cursor:pointer;color:var(--brown)}
+button:hover{background:var(--blush-light,#ea9a98)}
+button.primary{background:var(--sage)}button.primary:hover{background:var(--sage2)}
+button:disabled{opacity:.5;cursor:wait}
+a{color:var(--brown)}
+main{display:grid;grid-template-columns:250px 1fr 360px;gap:.8rem;padding:.8rem;align-items:start}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+.panel{background:var(--white);border:2px solid var(--brown);border-radius:14px;padding:.8rem;box-shadow:0 2px 8px rgba(86,60,57,.15)}
+#fileList{max-height:62vh;overflow:auto;margin-top:.5rem}
+#fileList button{display:block;width:100%;text-align:left;border:none;border-bottom:1px solid var(--pale);border-radius:0;padding:.3rem .4rem;font-size:.85rem}
+#fileList button.active{background:var(--sage)}
+#chatLog{height:46vh;overflow:auto;display:flex;flex-direction:column;gap:.5rem;padding:.3rem}
+.msg{padding:.6rem .8rem;border-radius:12px;max-width:92%}
+.msg.user{align-self:flex-end;background:var(--sage)}
+.msg.assistant{align-self:flex-start;background:var(--pale);border:1px solid var(--sage)}
+.msg .who{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;opacity:.7}
+#pendingPanel{display:none;margin-top:.7rem;border:2px dashed var(--brown);border-radius:14px;padding:.7rem;background:#fffdf5}
+.edit{border:1px solid var(--sage2);border-radius:10px;padding:.5rem;margin:.5rem 0;background:var(--white)}
+.edit pre{margin:.3rem 0;padding:.4rem;white-space:pre-wrap;font-size:.8rem;border-radius:6px}
+.edit .del{background:#f9e2e2}.edit .add{background:#e4f0da}
+#inputRow{display:flex;gap:.5rem;margin-top:.6rem}
+#chatInput{flex:1;font:inherit;padding:.6rem;border:2px solid var(--brown);border-radius:12px;min-height:3rem}
+textarea#editor{width:100%;height:52vh;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;padding:.6rem;border:2px solid var(--brown);border-radius:10px}
+#buildLog{white-space:pre-wrap;font-size:.75rem;max-height:260px;overflow:auto;background:var(--pale);padding:.6rem;border-radius:8px}
+.small{font-size:.82rem;opacity:.85}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:.5rem}
+</style>
+</head>
+<body>
+<header>
+  <h1>Deandos Editor</h1>
+  <span class="pill" id="llmPill">LLM: checking…</span>
+  <span class="pill" id="ramPill">RAM: …</span>
+  <span class="pill"><a href="http://127.0.0.1:8080/" target="_blank" rel="noopener">Open site (8080) ↗</a></span>
+  <button id="rebuildBtn">Rebuild site</button>
+  <button id="restoreBtn">Restore last backup</button>
+</header>
+<main>
+  <aside class="panel">
+    <strong>Site files (src/)</strong>
+    <div class="row"><input id="fileFilter" type="search" placeholder="Filter files…" style="flex:1;padding:.4rem;border:2px solid var(--brown);border-radius:10px"></div>
+    <div id="fileList">loading…</div>
+    <p class="small">Click a file to open it on the right. The open file is sent to the local LLM as context when you chat.</p>
+  </aside>
+
+  <section class="panel">
+    <div id="chatLog"><div class="msg assistant"><div class="who">Deandos Editor</div><div>Hi! Describe a change in plain words — e.g. “make the tomato sauce recipe intro shorter” or “add a note about freezing to the cookies recipe”. I’ll ask the local model (no credits used), show you the exact edits as a diff, and only apply the ones you approve. Everything is backed up first.</div></div></div>
+    <div id="pendingPanel">
+      <strong>Proposed edits — review, then approve</strong>
+      <div id="editList"></div>
+      <div class="row">
+        <button class="primary" id="approveBtn">Apply selected edits + rebuild</button>
+        <button id="rejectAllBtn">Reject all</button>
+      </div>
+      <p class="small" id="rejectedNote"></p>
+    </div>
+    <div id="inputRow">
+      <textarea id="chatInput" placeholder="Describe the change you want…"></textarea>
+      <button class="primary" id="sendBtn">Send</button>
+      <button id="stopBtn" disabled>Stop</button>
+    </div>
+    <p class="small">Runs 100% locally against the llama-server on port 8793. If it says the LLM is unreachable, start the LIBRARY server first.</p>
+    <details style="margin-top:.6rem"><summary><strong>Build log</strong></summary><pre id="buildLog">No build run yet in this session.</pre></details>
+  </section>
+
+  <aside class="panel">
+    <strong id="editorTitle">No file open</strong>
+    <textarea id="editor" placeholder="Pick a file on the left to view/edit it here…" spellcheck="false"></textarea>
+    <div class="row"><button id="saveBtn" disabled>Save file (with backup)</button></div>
+    <p class="small">Manual saves are backed up too. After saving, press “Rebuild site” above and refresh the site tab.</p>
+  </aside>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+let history = [];
+let currentPath = null;
+let pendingEdits = [];
+let aborter = null;
+
+async function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({"X-Editor-Token": TOKEN}, opts.headers || {});
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+}
+function logBuild(text) {
+  const el = document.getElementById("buildLog");
+  el.textContent = text;
+  const d = el.closest("details"); if (d) d.open = true;
+}
+function addMsg(role, text) {
+  const log = document.getElementById("chatLog");
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  const who = document.createElement("div"); who.className = "who"; who.textContent = role === "user" ? "You" : "Local LLM";
+  const body = document.createElement("div"); body.textContent = text;
+  div.appendChild(who); div.appendChild(body); log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  return body;
+}
+async function refreshStatus() {
+  try {
+    const s = await api("/api/llm-status");
+    const llm = document.getElementById("llmPill");
+    llm.textContent = s.ok ? "LLM: local 8793 ✓" : "LLM: not reachable";
+    llm.className = "pill " + (s.ok ? "good" : "bad");
+    const ram = document.getElementById("ramPill");
+    ram.textContent = "RAM free: " + (s.free_gb == null ? "?" : s.free_gb.toFixed(1) + " GB") + (s.sd_running ? " · image gen running" : "");
+  } catch (e) { /* server busy; ignore */ }
+}
+async function loadFiles() {
+  const data = await api("/api/files");
+  const list = document.getElementById("fileList");
+  const filter = (document.getElementById("fileFilter").value || "").toLowerCase();
+  list.innerHTML = "";
+  data.files.filter(f => f.toLowerCase().includes(filter)).forEach(f => {
+    const b = document.createElement("button");
+    b.textContent = f;
+    if (f === currentPath) b.className = "active";
+    b.onclick = () => openFile(f);
+    list.appendChild(b);
+  });
+}
+async function openFile(path) {
+  try {
+    const data = await api("/api/file?path=" + encodeURIComponent(path));
+    currentPath = path;
+    document.getElementById("editorTitle").textContent = path;
+    document.getElementById("editor").value = data.content;
+    document.getElementById("saveBtn").disabled = false;
+    loadFiles();
+  } catch (e) { addMsg("assistant", "Could not open " + path + ": " + e.message); }
+}
+function renderPending() {
+  const panel = document.getElementById("pendingPanel");
+  const list = document.getElementById("editList");
+  list.innerHTML = "";
+  if (!pendingEdits.length) { panel.style.display = "none"; return; }
+  panel.style.display = "block";
+  pendingEdits.forEach((e, i) => {
+    const box = document.createElement("div"); box.className = "edit";
+    const head = document.createElement("div");
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = true; cb.id = "editcb" + i;
+    const lab = document.createElement("label"); lab.htmlFor = "editcb" + i; lab.textContent = " " + e.path;
+    head.appendChild(cb); head.appendChild(lab);
+    const del = document.createElement("pre"); del.className = "del"; del.textContent = "- " + e.find;
+    const add = document.createElement("pre"); add.className = "add"; add.textContent = "+ " + e.replace;
+    box.appendChild(head); box.appendChild(del); box.appendChild(add);
+    list.appendChild(box);
+  });
+}
+async function sendChat() {
+  const input = document.getElementById("chatInput");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  addMsg("user", text);
+  history.push({role: "user", content: text});
+  const fileContext = {};
+  if (currentPath) fileContext[currentPath] = document.getElementById("editor").value;
+  const statusBody = addMsg("assistant", "Thinking locally (no credits)…");
+  const sendBtn = document.getElementById("sendBtn"), stopBtn = document.getElementById("stopBtn");
+  sendBtn.disabled = true; stopBtn.disabled = false;
+  aborter = new AbortController();
+  try {
+    const data = await api("/api/chat", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({messages: history, fileContext}),
+      signal: aborter.signal
+    });
+    statusBody.textContent = data.reply || "(no reply text)";
+    history.push({role: "assistant", content: data.reply || ""});
+    pendingEdits = data.edits || [];
+    const note = document.getElementById("rejectedNote");
+    note.textContent = (data.rejected && data.rejected.length)
+      ? "Some proposed edits were rejected by safety checks: " + data.rejected.map(r => r.path + " — " + r.error).join("; ")
+      : "";
+    renderPending();
+  } catch (e) {
+    statusBody.textContent = (e.name === "AbortError") ? "Stopped. No changes were made." : ("Error: " + e.message);
+  } finally {
+    sendBtn.disabled = false; stopBtn.disabled = true; aborter = null;
+  }
+}
+async function applySelected() {
+  const chosen = pendingEdits.filter((e, i) => {
+    const cb = document.getElementById("editcb" + i);
+    return cb && cb.checked;
+  });
+  if (!chosen.length) { addMsg("assistant", "No edits selected."); return; }
+  const btn = document.getElementById("approveBtn");
+  btn.disabled = true; btn.textContent = "Applying + rebuilding…";
+  try {
+    const data = await api("/api/apply", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({edits: chosen})
+    });
+    logBuild("Applied: " + data.applied.join(", ") + "\nBackup: " + data.backup_dir + "\n\n" +
+      (data.build ? ("Build " + (data.build.ok ? "OK" : "FAILED") + " in " + data.build.seconds + "s\n" + data.build.output) : "(no build run)"));
+    addMsg("assistant", "Applied " + chosen.length + " edit(s) to: " + data.applied.join(", ") +
+      ". Backup saved. " + (data.build && data.build.ok ? "Site rebuilt OK — refresh the site tab (8080)." : "Build reported a problem — see the build log; you can restore the backup from the header."));
+    pendingEdits = []; renderPending();
+    if (currentPath) openFile(currentPath);
+  } catch (e) {
+    addMsg("assistant", "Apply failed: " + e.message + " — nothing was written if validation failed; check the file and try again.");
+  } finally {
+    btn.disabled = false; btn.textContent = "Apply selected edits + rebuild";
+  }
+}
+document.getElementById("sendBtn").onclick = sendChat;
+document.getElementById("chatInput").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) sendChat(); });
+document.getElementById("stopBtn").onclick = () => { if (aborter) aborter.abort(); };
+document.getElementById("approveBtn").onclick = applySelected;
+document.getElementById("rejectAllBtn").onclick = () => { pendingEdits = []; renderPending(); };
+document.getElementById("fileFilter").addEventListener("input", loadFiles);
+document.getElementById("saveBtn").onclick = async () => {
+  if (!currentPath) return;
+  try {
+    const data = await api("/api/write", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({path: currentPath, content: document.getElementById("editor").value})});
+    addMsg("assistant", "Saved " + currentPath + " (backup: " + (data.backup_dir || "new file") + "). Press “Rebuild site” to publish it to the preview.");
+  } catch (e) { addMsg("assistant", "Save failed: " + e.message); }
+};
+document.getElementById("rebuildBtn").onclick = async () => {
+  logBuild("Building…");
+  try {
+    const data = await api("/api/build", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+    logBuild("Build " + (data.ok ? "OK" : "FAILED") + " in " + data.seconds + "s\n" + data.output);
+  } catch (e) { logBuild("Build error: " + e.message); }
+};
+document.getElementById("restoreBtn").onclick = async () => {
+  if (!confirm("Restore the most recent backup over the current site files, then rebuild?")) return;
+  try {
+    const list = await api("/api/backups");
+    if (!list.backups.length) { addMsg("assistant", "No backups yet."); return; }
+    const data = await api("/api/restore", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({dir: list.backups[0]})});
+    logBuild("Restored " + data.restored.length + " file(s) from " + data.from +
+      "\nBuild " + (data.build.ok ? "OK" : "FAILED") + "\n" + data.build.output);
+    addMsg("assistant", "Restored from backup " + data.from + " and rebuilt. Refresh the site tab.");
+    if (currentPath) openFile(currentPath);
+  } catch (e) { addMsg("assistant", "Restore failed: " + e.message); }
+};
+loadFiles(); refreshStatus(); setInterval(refreshStatus, 15000);
+</script>
+</body>
+</html>

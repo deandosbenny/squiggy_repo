@@ -51,7 +51,7 @@ class AssetSpecTests(unittest.TestCase):
             self.assertEqual(a.check_prompt(p), [], r["id"])
         p = a.corrected_prompt(self.by_id["A1-01"])
         self.assertIn("no grid", p)
-        self.assertIn("banana", p)
+        self.assertIn("tomato", p)  # A1-01 subject per manifest (changed to sauce jar 2026-12-21 09:05, other session)
 
     def test_wordmark_spelling_comes_from_manifest_not_model(self):
         p = a.corrected_prompt(self.by_id["A2-06"])

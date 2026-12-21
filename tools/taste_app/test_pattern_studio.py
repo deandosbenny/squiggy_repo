@@ -122,5 +122,58 @@ class ApplyTests(unittest.TestCase):
                 self.assertEqual(Image.open(d / "tiles/apply-test-transparent.png").mode, "RGBA")
 
 
+
+class BackgroundAndLibraryTests(unittest.TestCase):
+    def test_isolated_gallery_images_are_listed_and_loadable(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            iso = d / "transparent"
+            iso.mkdir()
+            square_motif(40).save(iso / "iso-cat.png")
+            with mock.patch.object(ps, "MOTIF_DIR", d / "motifs"), mock.patch.object(ps.transparent, "OUT", iso):
+                names = {m["name"]: m["kind"] for m in ps.motifs()}
+                self.assertEqual(names.get("iso-cat"), "isolated")
+                self.assertEqual(ps.load_motif("iso-cat").size, (40, 40))
+
+    def test_library_background_is_the_tile_base_where_no_figure_is(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            bg = Image.new("RGB", (300, 300), (10, 200, 30))
+            bg.save(d / "green.png")
+            with mock.patch.object(ps, "BG_DIR", d):
+                layout = {"placements": [], "background": "bg:green"}
+                tile = ps.render_tile(layout, size=S, background="bg:green")
+                self.assertEqual(tile.getpixel((S // 2, S // 2)), (10, 200, 30))
+
+    def test_background_choice_is_validated(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ps, "LAYOUT_DIR", Path(d)):
+            with self.assertRaises(ValueError):
+                ps.save_layout({"name": "x", "background": "bg:../../etc", "placements": []})
+            ok = ps.save_layout({"name": "x", "background": "bg:owner-wood-pattern", "placements": []})
+            self.assertEqual(ok["background"], "bg:owner-wood-pattern")
+            with self.assertRaises(ValueError):
+                ps.render_tile({"placements": []}, size=S, background="bg:bad name")
+
+    def test_seed_copies_sources_once_and_never_moves_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            src = d / "owner.jpg"
+            Image.new("RGB", (64, 64), (1, 2, 3)).save(src)
+            with mock.patch.object(ps, "BG_DIR", d / "lib"):
+                self.assertEqual(ps.seed_backgrounds({"owner-one": src}), ["owner-one"])
+                self.assertEqual(ps.seed_backgrounds({"owner-one": src}), [])
+            self.assertTrue(src.exists())
+
+    def test_upload_is_size_checked_and_must_be_a_picture(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ps, "BG_DIR", Path(d)):
+            with self.assertRaises(ValueError):
+                ps.save_background("notpic", b"this is not an image")
+            import io
+            buf = io.BytesIO(); Image.new("RGB", (20, 20), (5, 5, 5)).save(buf, "PNG")
+            self.assertEqual(ps.save_background("my-bg", buf.getvalue())["name"], "my-bg")
+            with self.assertRaises(ValueError):
+                ps.save_background("my-bg", buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

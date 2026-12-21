@@ -152,6 +152,9 @@ details.howto summary{cursor:pointer;font-weight:700}
 details.howto ol{padding-left:20px;margin:8px 0}
 details.howto li{margin-bottom:6px}
 .gal-tile .row{flex-wrap:wrap}
+
+.studio-tray .sf.on{outline:2px solid rgba(179,137,0,.6)}
+.studio-tray .sf .kind{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
 </style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -314,9 +317,24 @@ details.howto li{margin-bottom:6px}
       <li><b>Fill the tile.</b> Under <i>Fill the tile</i>, set <i>Figures</i> to the number you want on one tile, give a seed (any number; the same seed gives the same layout), and press <b>Fill tile</b>. Ticks in the figure tray choose which figures are used.</li>
       <li><b>Adjust by hand.</b> Drag a figure on the tile to move it. Click it to select it, then change its size, rotation or flips. <b>Duplicate</b> and <b>Delete</b> work on the selected figure. Tick <i>show 3×3 repeat</i> to see how the tile joins with itself.</li>
       <li><b>Randomize orientation (optional).</b> Choose <i>small</i>, <i>quarter turns</i> or <i>any angle</i>, then <b>Randomize selected</b> or <b>Randomize all</b>. Positions stay exactly where you put them.</li>
+      <li><b>Background (optional).</b> Choose a background, or upload your own. The default is warm paper.</li>
       <li><b>Name and save.</b> Give the layout a name and press <b>Save layout</b>. Open it again any time from the saved layouts list.</li>
       <li><b>Apply.</b> Press <b>Apply: render seamless tile</b>. The result is saved to <i>Documents/Deandos/placeholders/patterns/manual/</i>: a paper-coloured tile, a transparent tile, and a 3×3 preview. The seam score should be about 1 to 2; anything above 3 is flagged.</li>
     </ol>
+    <p class="hint"><b>Backgrounds.</b> The tile's background is a choice: <i>Warm paper</i> (plain, matches the drawings), <i>Transparent</i> (figures only, for placing on other designs), or any image in the library. Your own backgrounds: press <b>Upload background</b> and pick a picture; it is resized to a square and saved to <i>Documents/Deandos/pattern-backgrounds</i>. The library starts with five owner backgrounds. A background photo may not join seamlessly by itself; the seam score after Apply tells you if it does.</p>
+    <details class="howto"><summary>Background ideas and prompts for new backgrounds</summary>
+      <p class="hint">Paste a prompt into Generate with <i>Pattern mode</i> ticked, or queue several in Bulk. Each keeps the house style and asks for no figures.</p>
+      <ol>
+        <li>Light graphite hatching in loose parallel strokes on warm cream paper, empty and even, no figures, no text.</li>
+        <li>Fine stippled dot field in soft grey pencil on cream paper, even density, no figures, no text.</li>
+        <li>Faint wobbly hand-ruled grid of pencil lines on warm cream paper, very light, no figures, no text.</li>
+        <li>Soft charcoal smudges and light cloud shapes on warm paper, empty, no figures, no text.</li>
+        <li>Fine wavy contour lines like a map, pencil on cream paper, no figures, no text.</li>
+        <li>Sparse small sparkle dashes and tiny crosses scattered on warm paper, no figures, no text.</li>
+        <li>Torn-paper texture with dark ink edges in soft grey on warm cream, no figures, no text.</li>
+        <li>Diagonal brush-stroke streaks in light grey wash on cream paper, grainy, no figures, no text.</li>
+      </ol>
+    </details>
     <p class="hint"><b>Tips.</b> Fewer figures give a calmer pattern; more figures give a busier one. If the fill reports figures that did not fit, lower the count or the size range. Figures are placed on a square tile that repeats straight across and down. Half-drop and brick layouts are not included yet.</p>
     <p class="hint">Full guide: <i>Documents/Deandos/Share/PATTERN-STUDIO-GUIDE.md</i>.</p>
   </details>
@@ -330,10 +348,17 @@ details.howto li{margin-bottom:6px}
         <button class="btn" id="sPrepBtn" onclick="studioPrepare()">Prepare figure</button>
       </div>
       <p id="sPrepStatus" class="hint" style="margin:6px 0"></p>
+      <div class="row" style="margin:4px 0"><span id="sTrayCount" class="hint"></span>
+        <button class="btn ghost" onclick="studioTick(true)">Tick all</button><button class="btn ghost" onclick="studioTick(false)">Clear ticks</button></div>
       <div id="sTray" class="studio-tray"></div>
-      <p class="hint" style="margin:4px 0 0">Tick figures to include in a fill. Click a figure here to add one to the tile.</p>
+      <p class="hint" style="margin:4px 0 0">Every cropped image from the Gallery appears here automatically (shown as <b>isolated</b>), along with your prepared figures. Tick the ones a fill may use. Click one to add it to the tile.</p>
     </div>
     <div class="studio-col studio-canvas-col">
+      <div class="row" style="margin-bottom:8px">
+        <label class="hint">Background <select id="sBgPick" onchange="studioSetBg(this.value)" style="width:230px"></select></label>
+        <img id="sBgThumb" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:none">
+        <label class="btn ghost" style="cursor:pointer">Upload background<input type="file" accept="image/*" id="sBgFile" style="display:none" onchange="studioUploadBg(this)"></label>
+      </div>
       <div class="row" style="margin-bottom:8px">
         <label class="hint">Layout name <input id="sLayoutName" placeholder="autumn-figures" style="width:170px"></label>
         <select id="sLayoutPick" style="width:200px"></select>
@@ -774,17 +799,43 @@ async function loadTransparent(){const r=await get('/api/transparent/list');cons
 // Pattern Studio
 const STU={motifs:[],layouts:[],lay:{name:'',seed:null,placements:[]},sel:-1,imgs:{},drag:null,curSource:null};
 const PREVIEW=512, REF=1024;
+const STU_BG_IMGS={};
+function stuBg(name){if(!STU_BG_IMGS[name]){const im=new Image();im.src='/api/studio/file?kind=bg&name='+encodeURIComponent(name);im.onload=()=>studioDraw();STU_BG_IMGS[name]=im}return STU_BG_IMGS[name]}
 function stuImg(name){if(!STU.imgs[name]){const im=new Image();im.src='/api/studio/file?kind=motif&name='+encodeURIComponent(name);im.onload=()=>studioDraw();STU.imgs[name]=im}return STU.imgs[name]}
+let STU_BGS=[];
 async function studioState(){
-  const r=await get('/api/studio/state'); STU.motifs=r.motifs||[]; STU.layouts=r.layouts||[];
-  $('sTray').innerHTML=STU.motifs.length?STU.motifs.map(m=>`<div class="sf" title="Add to tile" onclick="studioAddMotif('${esc(m.name)}')">
-      <img alt="${esc(m.name)}" src="/api/studio/file?kind=motif&name=${encodeURIComponent(m.name)}"><small>${esc(m.name)}</small>
-      <label class="hint" onclick="event.stopPropagation()"><input type="checkbox" class="sUse" value="${esc(m.name)}" checked> in fill</label></div>`).join(''):'<span class="hint">No figures yet. Prepare one from a generated image above.</span>';
+  const ticked=new Set([...document.querySelectorAll('.sUse:checked')].map(i=>i.value));
+  const first=!STU.loaded; STU.loaded=true;
+  const r=await get('/api/studio/state'); STU.motifs=r.motifs||[]; STU.layouts=r.layouts||[]; STU_BGS=r.backgrounds||[];
+  const prepared=STU.motifs.filter(m=>m.kind==='prepared').length, iso=STU.motifs.length-prepared;
+  $('sTrayCount').textContent=STU.motifs.length+' figures: '+prepared+' prepared, '+iso+' isolated from the Gallery';
+  $('sTray').innerHTML=STU.motifs.length?STU.motifs.map(m=>{const on=first?m.kind==='prepared':ticked.has(m.name);return `<div class="sf ${on?'':''}" title="Add to the tile" onclick="studioAddMotif('${esc(m.name)}')">
+      <img alt="${esc(m.name)}" loading="lazy" src="/api/studio/file?kind=motif&name=${encodeURIComponent(m.name)}"><small>${esc(m.name)}</small>
+      <span class="kind">${m.kind==='prepared'?'prepared':'isolated'}</span>
+      <label class="hint" onclick="event.stopPropagation()"><input type="checkbox" class="sUse" value="${esc(m.name)}" ${on?'checked':''}> in fill</label></div>`}).join(''):'<span class="hint">No figures yet. Isolate images in the Gallery, or prepare one above.</span>';
   $('sLayoutPick').innerHTML='<option value="">(saved layouts)</option>'+STU.layouts.map(l=>`<option value="${esc(l.name)}">${esc(l.name)}</option>`).join('');
+  const bgOpts=[['paper','Warm paper (default)'],['transparent','Transparent (figures only)']].concat(STU_BGS.map(b=>['bg:'+b.name,b.name.replace(/-/g,' ')]));
+  $('sBgPick').innerHTML=bgOpts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  $('sBgPick').value=STU.lay.background||'paper';
+  studioBgThumb();
   const src=$('sSource'); const prev=src.value;
   src.innerHTML=CANDS_ALL.filter(c=>!c.blank).map(c=>`<option value="${esc(c.key)}">${esc((c.context||c.run).slice(0,60))} · ${esc(c.key.split('/')[1])}</option>`).join('');
   if(prev)src.value=prev;
   studioCount(); studioDraw();
+}
+function studioTick(on){document.querySelectorAll('.sUse').forEach(c=>c.checked=on)}
+function studioSetBg(v){STU.lay.background=v;studioBgThumb();studioDraw()}
+function studioBgThumb(){const v=STU.lay.background||'paper';const th=$('sBgThumb');
+  if(v.startsWith('bg:')){th.src='/api/studio/file?kind=bg&name='+encodeURIComponent(v.slice(3));th.style.display='block'}else th.style.display='none'}
+async function studioUploadBg(input){
+  const f=input.files&&input.files[0]; input.value=''; if(!f)return;
+  if(f.size>15*1024*1024){alert('That picture is larger than 15 MB. Resize it first.');return}
+  const name=prompt('Name for this background:',f.name.replace(/\.[^.]+$/,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'my-background');
+  if(!name)return;
+  const data=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=rej;fr.readAsDataURL(f)});
+  const r=await api('/api/studio/background',{name,data});
+  if(!r.ok){alert(r.message||'Not uploaded');return}
+  STU.lay.background='bg:'+r.name; await studioState(); $('sApplyStatus').textContent='Background "'+r.name+'" added and selected.';
 }
 function studioCount(){$('sCount').textContent=STU.lay.placements.length+' figure'+(STU.lay.placements.length===1?'':'s')+' on the tile'}
 async function studioPrepare(){
@@ -816,7 +867,10 @@ function studioDup(){const p=STU.lay.placements[STU.sel]; if(!p)return; const c=
 function studioDel(){if(STU.sel<0)return; STU.lay.placements.splice(STU.sel,1); STU.sel=-1; studioCount(); studioSelUI(); studioDraw()}
 function studioDraw(){
   const c=$('sCanvas'), x=c.getContext('2d'), S=c.width;
-  x.fillStyle='rgb(243,236,220)'; x.fillRect(0,0,S,S);
+  const bgv=STU.lay.background||'paper';
+  if(bgv.startsWith('bg:')){const bi=stuBg(bgv.slice(3)); if(bi.complete&&bi.naturalWidth){x.drawImage(bi,0,0,S,S)}else{x.fillStyle='rgb(243,236,220)';x.fillRect(0,0,S,S)}}
+  else if(bgv==='transparent'){x.clearRect(0,0,S,S);x.fillStyle='rgba(243,236,220,0.35)';x.fillRect(0,0,S,S)}
+  else {x.fillStyle='rgb(243,236,220)';x.fillRect(0,0,S,S)}
   const k=S/REF;
   const ordered=STU.lay.placements.map((p,i)=>[p,i]).sort((a,b)=>(a[0].z||0)-(b[0].z||0));
   for(const [p,i] of ordered){
@@ -880,7 +934,7 @@ async function studioLoad(){
   const name=$('sLayoutPick').value; if(!name){alert('Choose a saved layout first.');return}
   const r=await get('/api/studio/layout?name='+encodeURIComponent(name));
   if(r.message){alert(r.message);return}
-  STU.lay=r; STU.sel=-1; $('sLayoutName').value=r.name; studioCount(); studioSelUI(); studioDraw();
+  STU.lay=r; STU.sel=-1; $('sLayoutName').value=r.name; $('sBgPick').value=r.background||'paper'; studioBgThumb(); studioCount(); studioSelUI(); studioDraw();
 }
 async function studioApply(){
   if(!STU.lay.placements.length){alert('Place some figures first.');return}

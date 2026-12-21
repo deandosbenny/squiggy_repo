@@ -106,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/isolate/status":
             self._json(200, transparent.isolate_status())
         elif url.path == "/api/studio/state":
-            self._json(200, {"motifs": studio.motifs(), "layouts": studio.layouts()})
+            self._json(200, {"motifs": studio.motifs(), "layouts": studio.layouts(), "backgrounds": studio.backgrounds()})
         elif url.path == "/api/studio/layout":
             try:
                 self._json(200, studio.load_layout(parse_qs(url.query).get("name", [""])[0]))
@@ -117,7 +117,10 @@ class Handler(BaseHTTPRequestHandler):
             kind, name = qs.get("kind", [""])[0], qs.get("name", [""])[0]
             try:
                 if kind == "motif" and studio.SLUG.match(name):
-                    fp = studio.MOTIF_DIR / f"{name}.png"
+                    found = studio._figure_files().get(name)
+                    fp = found[0] if found else studio.MOTIF_DIR / f"{name}.png"
+                elif kind == "bg":
+                    fp = studio.background_path(name)
                 elif kind == "tile" and re.match(r"^[a-z0-9-]{1,80}(-3x3\.jpg|-transparent\.png|\.png)$", name):
                     fp = studio.TILE_DIR / name
                 else:
@@ -128,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"ok": False, "message": str(exc)})
             body = fp.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", "image/jpeg" if fp.suffix == ".jpg" else "image/png")
+            self.send_header("Content-Type", {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(fp.suffix.lower(), "image/png"))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -215,6 +218,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "motif": studio.prepare_motif(
                     data.get("key", ""), data.get("name", ""), int(data.get("shadow_px", 16)),
                     float(data.get("strength", 0.8)))})
+            if self.path == "/api/studio/background":
+                import base64
+                raw = data.get("data", "")
+                payload = base64.b64decode(raw.split(",", 1)[-1], validate=True) if raw else b""
+                return self._json(200, {"ok": True, **studio.save_background(data.get("name", ""), payload)})
             if self.path == "/api/studio/save":
                 return self._json(200, {"ok": True, "layout": studio.save_layout(data.get("layout", {}))})
             if self.path == "/api/studio/fill":
@@ -277,6 +285,16 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     bulk.recover()
+    try:
+        studio.seed_backgrounds({
+            "owner-random-background-1": Path.home() / "Pictures/random_background1.jpg",
+            "owner-wood-pattern": Path.home() / "Pictures/repeating_wood_pattern.jpg",
+            "owner-rock-pattern": Path.home() / "Pictures/repeating_rock_pattern.jpg",
+            "owner-random-pattern-3": Path.home() / "Pictures/random_pattern3.jpg",
+            "owner-eye-pattern-1": Path.home() / "Pictures/eye_pattern1.jpg",
+        })
+    except OSError as exc:
+        print("background seed skipped:", exc, flush=True)
     try:
         raw_export.sync()  # keep the Pictures archive current at every start
     except OSError as exc:

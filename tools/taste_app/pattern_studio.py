@@ -21,11 +21,15 @@ from PIL import Image, ImageFilter
 
 from deandos_manager import taste
 import transparent
+from PIL import ImageOps
 
 HOME = Path.home()
 MOTIF_DIR = HOME / "Documents/Deandos/pattern-motifs"
 LAYOUT_DIR = taste.TASTE / "studio_layouts"
 TILE_DIR = HOME / "Documents/Deandos/placeholders/patterns/manual"
+BG_DIR = HOME / "Documents/Deandos/pattern-backgrounds"
+BG_EXT = (".png", ".jpg", ".jpeg", ".webp")
+BG_MAX_BYTES = 15 * 1024 * 1024
 PAPER = (243, 236, 220)
 TILE_PX = 1024
 SLUG = re.compile(r"^[a-z0-9-]{1,80}$")
@@ -99,24 +103,87 @@ def prepare_motif(source_key, name, shadow_px=16, strength=0.8):
     return meta
 
 
+def _figure_files():
+    """name -> (path, kind). Prepared motifs win over isolated images with the same name."""
+    found = {}
+    for kind, folder in (("prepared", MOTIF_DIR), ("isolated", transparent.OUT)):
+        if folder.exists():
+            for p in sorted(folder.glob("*.png")):
+                if SLUG.match(p.stem):
+                    found.setdefault(p.stem, (p, kind))
+    return found
+
+
 def motifs():
-    if not MOTIF_DIR.exists():
-        return []
+    """Everything that can be placed: prepared figures, plus every isolated image from the Gallery, auto-listed."""
     rows = []
-    for p in sorted(MOTIF_DIR.glob("*.png")):
+    for name, (p, kind) in sorted(_figure_files().items(), key=lambda kv: (kv[1][1] != "prepared", kv[0])):
         side = p.with_suffix(".json")
         meta = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
-        rows.append({"name": p.stem, "size": list(Image.open(p).size), "source": meta.get("source", "")})
+        rows.append({"name": name, "kind": kind, "size": list(Image.open(p).size), "source": meta.get("source", "")})
     return rows
+
+
+def backgrounds():
+    if not BG_DIR.exists():
+        return []
+    return [{"name": p.stem, "size": list(Image.open(p).size)} for p in sorted(BG_DIR.iterdir())
+            if p.suffix.lower() in BG_EXT and SLUG.match(p.stem)]
+
+
+def background_path(name):
+    if not SLUG.match(name or ""):
+        raise ValueError("unknown background")
+    for ext in BG_EXT:
+        p = BG_DIR / f"{name}{ext}"
+        if p.is_file():
+            return p
+    raise FileNotFoundError(name)
+
+
+def load_background(name, size):
+    """Cover-fit to a square tile: centred crop, so nothing is stretched."""
+    im = Image.open(background_path(name)).convert("RGB")
+    return ImageOps.fit(im, (size, size), Image.LANCZOS).convert("RGBA")
+
+
+def save_background(name, data: bytes):
+    """Upload a background image (any common picture format), stored as PNG, size-limited."""
+    slug = _slug(name)
+    if len(data) > BG_MAX_BYTES:
+        raise ValueError("that image is larger than 15 MB; resize it first")
+    import io
+    try:
+        im = Image.open(io.BytesIO(data)).convert("RGB")
+    except Exception as exc:
+        raise ValueError("that file is not a picture Squiggy can read") from exc
+    BG_DIR.mkdir(parents=True, exist_ok=True)
+    out = BG_DIR / f"{slug}.png"
+    if out.exists():
+        raise ValueError(f"a background called {slug} already exists; choose another name")
+    im.save(out, optimize=True)
+    return {"name": slug, "size": list(im.size)}
+
+
+def seed_backgrounds(sources):
+    """Copy (never move) owner-supplied backgrounds into the library the first time."""
+    BG_DIR.mkdir(parents=True, exist_ok=True)
+    copied = []
+    for name, src in sources.items():
+        if not Path(src).is_file() or any((BG_DIR / f"{name}{e}").exists() for e in BG_EXT):
+            continue
+        Image.open(src).convert("RGB").save(BG_DIR / f"{name}.png", optimize=True)
+        copied.append(name)
+    return copied
 
 
 def load_motif(name):
     if not SLUG.match(name or ""):
         raise ValueError("unknown motif")
-    p = MOTIF_DIR / f"{name}.png"
-    if not p.is_file():
-        raise ValueError(f"motif {name} no longer exists")
-    return Image.open(p).convert("RGBA")
+    found = _figure_files().get(name)
+    if not found:
+        raise ValueError(f"figure {name} no longer exists")
+    return Image.open(found[0]).convert("RGBA")
 
 
 # ---------- layouts and rendering ----------
@@ -138,6 +205,10 @@ def save_layout(layout):
         p["rot"] = float(p.get("rot", 0)) % 360
         p["flipH"], p["flipV"] = bool(p.get("flipH")), bool(p.get("flipV"))
         p["z"] = int(p.get("z", 0))
+    bg = layout.get("background", "paper")
+    if not (bg in ("paper", "transparent") or (bg.startswith("bg:") and SLUG.match(bg[3:]))):
+        raise ValueError("background must be warm paper, transparent, or a background from the library")
+    layout["background"] = bg
     layout["name"] = name
     layout["updated"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     (LAYOUT_DIR / f"{name}.json").write_text(json.dumps(layout, indent=1), encoding="utf-8")
@@ -172,10 +243,13 @@ def _placed(motif_img, p, size):
 
 def render_tile(layout, size=TILE_PX, background="paper", motif_loader=None):
     """Straight repeat tile. Every placement is drawn at all 9 wrap offsets, so the tile is seamless by construction."""
-    if background not in ("paper", "transparent"):
-        raise ValueError("background must be paper or transparent")
-    base = (*PAPER, 255) if background == "paper" else (0, 0, 0, 0)
-    canvas = Image.new("RGBA", (size, size), base)
+    if not (background in ("paper", "transparent") or (background.startswith("bg:") and SLUG.match(background[3:]))):
+        raise ValueError("background must be paper, transparent, or a background from the library")
+    if background.startswith("bg:"):
+        canvas = load_background(background[3:], size)
+    else:
+        base = (*PAPER, 255) if background == "paper" else (0, 0, 0, 0)
+        canvas = Image.new("RGBA", (size, size), base)
     loader = motif_loader or load_motif  # resolved at call time
     cache = {}
     for p in sorted(layout.get("placements", []), key=lambda q: q.get("z", 0)):
@@ -218,18 +292,20 @@ def seam_score(tile):
     return round(max(scores), 3)
 
 
-def apply_layout(name, background="paper"):
+def apply_layout(name, background=None):
     """The Apply button: render, check the seam, and save the tile, 3x3 preview and transparent version."""
     layout = load_layout(name)
+    if background:
+        layout["background"] = background
     if not layout.get("placements"):
         raise ValueError("place at least one figure first")
-    tile = render_tile(layout, background="paper")
+    tile = render_tile(layout, background=layout.get("background", "paper"))
     TILE_DIR.mkdir(parents=True, exist_ok=True)
     tile.save(TILE_DIR / f"{layout['name']}.png", optimize=True)
     repeat_grid(tile, 3).resize((1024, 1024), Image.LANCZOS).save(TILE_DIR / f"{layout['name']}-3x3.jpg", quality=90)
     render_tile(layout, background="transparent").save(TILE_DIR / f"{layout['name']}-transparent.png", optimize=True)
     score = seam_score(tile)
-    report = {"name": layout["name"], "figures": len(layout["placements"]), "seam_score": score,
+    report = {"name": layout["name"], "figures": len(layout["placements"]), "background": layout.get("background", "paper"), "seam_score": score,
               "seam_ok": score < SEAM_LIMIT, "applied": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     (TILE_DIR / f"{layout['name']}-report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     return report

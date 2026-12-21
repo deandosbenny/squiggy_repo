@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Queue site-placeholder replacement candidates, one at a time, via the Taste Ranker API.
+"""Queue site-placeholder replacement candidates, one at a time, via the Squiggy API.
 
 PROMPT FORMAT v2 (from owner feedback 2026-12-20):
 Literal scene prompts ("open journal, mug, window light") made the model render

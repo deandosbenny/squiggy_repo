@@ -1,4 +1,4 @@
-"""Curation features for the Taste Ranker: A/B picks, batch marks, contact sheets, placeholder export.
+"""Curation features for the Squiggy: A/B picks, batch marks, contact sheets, placeholder export.
 
 - A/B: two candidates are shown; the one you pick gets 👍 and the other gets 👎 (the ranker learns
   from both). Every pick is also logged to taste/ab_pairs.jsonl.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install owner-approved (thumbs-up) candidates into the Deandos site.
 
-Reads the batch manifest + Taste Ranker ratings. Only runs whose candidate is
+Reads the batch manifest + Squiggy ratings. Only runs whose candidate is
 rated 1 (like) are installed: centre-cropped to the frame aspect, saved as WebP
 next to the old placeholder SVG, and the entry frontmatter image/alt updated.
 Dry-run by default; pass --apply to write. The original SVGs are kept.

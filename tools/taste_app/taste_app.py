@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Taste Ranker: a standalone app for fine-tuning the taste of the image generator.
+"""Squiggy (formerly Taste Ranker): a standalone app for fine-tuning the taste of the image generator.
 
 Runs on 127.0.0.1 only (default port 8799, env TASTE_APP_PORT). Launched from Lenny Hub.
 You choose, per reference image:
@@ -12,6 +12,8 @@ Uses the same taste logic as the Deandos Manager (deandos_manager/taste.py).
 """
 import json
 import os
+import mimetypes
+import re
 import secrets
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +31,8 @@ import presets  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
+ASSETS = Path(__file__).with_name("assets")
+ASSET_NAME = re.compile(r"^[a-z0-9-]+\.(png|webp|jpg)$")
 TOKEN = secrets.token_urlsafe(32)
 
 
@@ -67,6 +71,18 @@ class Handler(BaseHTTPRequestHandler):
             body = page.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif url.path.startswith("/assets/"):
+            name = url.path[len("/assets/"):]
+            path = ASSETS / name
+            if not ASSET_NAME.match(name) or not path.is_file():
+                return self._json(404, {"ok": False, "message": "not found"})
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(name)[0] or "application/octet-stream")
+            self.send_header("Cache-Control", "max-age=3600")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -164,7 +180,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Taste Ranker at http://127.0.0.1:{PORT}/", flush=True)
+    print(f"Squiggy at http://127.0.0.1:{PORT}/", flush=True)
     server.serve_forever()
 
 

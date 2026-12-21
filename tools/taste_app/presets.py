@@ -1,4 +1,4 @@
-"""Named house-style presets: save, list, show and delete from the Taste Ranker.
+"""Named house-style presets: save, list, show and delete from the Squiggy.
 
 Each preset is one JSON file in taste/style_presets/ holding the full style (base prompt,
 negative prompt, looks, words removed). Applying a preset = filling the fields, then

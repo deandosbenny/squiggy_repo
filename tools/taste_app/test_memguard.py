@@ -43,5 +43,29 @@ class MemGuardTests(unittest.TestCase):
             pass
 
 
+
+class RunModeTests(unittest.TestCase):
+    def _run(self, env_extra, marker_contents="ran"):
+        import os, subprocess, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            marker = Path(td) / "marker.txt"
+            env = {**os.environ, **env_extra}
+            r = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("memguard.py")), "run", "--",
+                 sys.executable, "-c", f"open({str(marker)!r},'w').write({marker_contents!r})"],
+                capture_output=True, text=True, env=env, timeout=60)
+            return r.returncode, marker.exists()
+
+    def test_run_refused_when_ram_gate_high(self):
+        code, ran = self._run({"DEANDOS_MIN_FREE_GB": "99999", "DEANDOS_ALLOW_PARALLEL_MODELS": "0"})
+        self.assertEqual(code, 1)
+        self.assertFalse(ran)
+
+    def test_run_executes_when_safe(self):
+        code, ran = self._run({"DEANDOS_MIN_FREE_GB": "0", "DEANDOS_ALLOW_PARALLEL_MODELS": "1"})
+        self.assertEqual(code, 0)
+        self.assertTrue(ran)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

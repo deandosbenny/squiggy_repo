@@ -21,10 +21,12 @@ eye_fix.py and other CLI tools that import this module):
 
 CLI:  python3 memguard.py            -> JSON status, exit 0 = safe, 1 = refuse
       python3 memguard.py --check    -> same, human-readable one-liner
+      python3 memguard.py run -- CMD -> run CMD under the lock/RAM gate (device-wide)
 """
 import fcntl
 import json
 import os
+import subprocess
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -142,8 +144,36 @@ def generation_guard(label="generation"):
         os.close(fd)
 
 
+def run_mode(argv):
+    """memguard run -- <command...>: run a heavy command under the safeguard.
+
+    Holds the single-generation lock and passes the RAM/other-model checks
+    for the whole lifetime of the command; refuses (exit 1, command NOT
+    started) when unsafe. Intended for any heavy launcher on this device:
+    sd-cli, inpaint, training, rembg, model servers, big ffmpeg jobs, ...
+    """
+    if "--" not in argv:
+        print("usage: memguard run -- <command...>", file=sys.stderr)
+        return 2
+    cmd = argv[argv.index("--") + 1:]
+    if not cmd:
+        print("memguard run: no command given", file=sys.stderr)
+        return 2
+    try:
+        with generation_guard("cli:" + cmd[0]):
+            return subprocess.run(cmd).returncode
+    except MemoryRefusal as exc:
+        print(f"REFUSED by memguard: {exc}", file=sys.stderr)
+        return 1
+    except FileNotFoundError:
+        print(f"memguard run: command not found: {cmd[0]}", file=sys.stderr)
+        return 127
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["run"]:
+        return run_mode(argv[1:])
     st = check("preflight")
     if "--check" in argv:
         print("SAFE " + json.dumps(st) if st["ok"] else "REFUSE " + "; ".join(st["reasons"]))

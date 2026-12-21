@@ -87,7 +87,8 @@ ID_OVERRIDES = {
     "A2-17": "plaque", "A2-18": "icon", "A2-19": "strip", "A2-20": "pattern",
     "A2-16": "pattern", "B-01": "strip", "B-02": "strip", "B-03": "texture",
     "B-04": "pattern", "B-05": "pattern", "B-06": "texture",
-    "A2-21": "banner", "A2-22": "texture", "A2-23": "texture", "A2-24": "texture",
+    "A2-21": "banner", "A3-01": "banner", "A3-02": "content",
+    "A3-03": "icon", "A3-04": "icon", "A3-05": "icon", "A2-22": "texture", "A2-23": "texture", "A2-24": "texture",
     "A2-10": "strip", "A2-11": "panel", "A2-12": "panel", "A2-13": "frame",
     "A2-14": "frame", "B-07": "frame", "B-08": "frame", "B-09": "frame",
 }

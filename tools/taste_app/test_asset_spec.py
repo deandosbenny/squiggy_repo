@@ -14,8 +14,8 @@ class AssetSpecTests(unittest.TestCase):
         self.by_id = {r["id"]: r for r in self.rows}
 
     def test_manifest_has_all_38_assets_with_unique_ids(self):
-        self.assertEqual(len(self.rows), 38)
-        self.assertEqual(len(self.by_id), 38)
+        self.assertEqual(len(self.rows), 43)
+        self.assertEqual(len(self.by_id), 43)
 
     def test_every_class_is_known(self):
         self.assertTrue(all(r["class"] in a.CLASSES for r in self.rows))
@@ -65,7 +65,8 @@ class AssetSpecTests(unittest.TestCase):
 class ShapeTests(unittest.TestCase):
     def test_website_shapes_match_manifest_aspects_and_are_model_friendly(self):
         import generate
-        want = {"content": 1200 / 780, "wordmark": 1440 / 420, "tall": 1040 / 1593}
+        want = {"content": 1200 / 780, "wordmark": 1440 / 420, "tall": 1040 / 1593,
+                "headshot": 1000 / 1100, "og": 1200 / 630}
         for name, aspect in want.items():
             w, h = generate.SIZES[name]
             self.assertEqual(w % 16, 0, name)

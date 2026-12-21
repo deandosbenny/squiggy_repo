@@ -308,7 +308,9 @@ SIZES = {"384": (384, 384), "512": (512, 512),
          # website shapes (manifest aspects, multiples of 16 for the diffusion model):
          "content": (768, 512),    # about 3:2, recipe/blog cards (manifest 1200x780)
          "wordmark": (1152, 336),  # about 3.4:1, one-line page titles (manifest 1440x420)
-         "tall": (512, 784)}       # about 0.65:1, portrait frame (manifest 1040x1593)
+         "tall": (512, 784),       # about 0.65:1, portrait frame (manifest 1040x1593)
+         "headshot": (512, 560),   # about 0.91:1, About portrait (manifest 1000x1100)
+         "og": (1152, 608)}        # about 1.9:1, social share card (1200x630)
 
 _lock = threading.Lock()
 _state = {"state": "idle", "run": None, "started": None, "message": "No generation running."}

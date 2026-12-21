@@ -43,6 +43,8 @@ OVERRIDES = {
     "A2-03": "20261221T101314",   # Photos wordmark fix (spelling verified)
     "A2-09": "20261221T011520",   # headshot (already deployed; listed for the sheet)
     "B-06": "20261221T085214",    # about texture: reuse Paper-batch hatching (diffusion kept drawing houses despite "no houses")
+    "A2-07": "20261221T094515",   # owner: cat-in-D layered logo "utilize this for my Logo for now"
+    "A2-06": "20261221T092146",   # owner: cleaner Who am I retry "lets save this"
 }
 
 
@@ -150,9 +152,12 @@ def export_asset(aid, run, row, target):
     cls = row["class"]
     if cls in TRANSPARENT:
         name = f"deriv-{aid}"
-        prev = transparent.OUT / f"{name}.png"
+        prev = transparent.OUT / f"{transparent._slug(name)}.png"
+        prev_json = prev.with_suffix(".json")
         if prev.exists():
             prev.unlink()  # regenerate with current source
+        if prev_json.exists():
+            prev_json.unlink()
         made = transparent.make(f"{run}/candidate-00.png", "ink", name,
                                 crop=(cls not in {"frame", "panel"}))
         im = Image.open(transparent.OUT / made["file"]).convert("RGBA")

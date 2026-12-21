@@ -22,6 +22,7 @@ from datetime import datetime
 import numpy as np
 from pathlib import Path
 from PIL import Image
+import memguard
 
 HOME = Path.home()
 SD = HOME / ".local/share/deandos-models/sd-cpp/bin/sd-cli"
@@ -459,7 +460,10 @@ def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: 
     """Worker: generate (CPU backend), score if possible, record benchmark metadata."""
     started = time.time()
     try:
-        result = _run_with_blank_guard(run, prompt, size, steps, seed, negative)
+        with memguard.generation_guard("squiggy-generate"):
+            result = _run_with_blank_guard(run, prompt, size, steps, seed, negative)
+    except memguard.MemoryRefusal as exc:
+        result = {"ok": False, "message": f"Refused by memory safeguard: {exc}"}
     except Exception as exc:  # keep the UI state honest on unexpected errors
         result = {"ok": False, "message": f"Generation error: {exc}"}
     elapsed = round(time.time() - started, 1)
@@ -491,6 +495,7 @@ def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = F
         raise ValueError("size must be 384 or 512")
     if not (4 <= steps <= 20):
         raise ValueError("steps must be between 4 and 20")
+    memguard.check_or_raise("generate")  # memory safeguard: refuse before allocating
     style = load_style()
     prompt = build_prompt(context, include_cat, style, pattern=pattern)
     _, negative = compose_style(style)

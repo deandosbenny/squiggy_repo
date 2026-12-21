@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Memory safeguard for local image generation (built 2026-12-21 after a
+memory-overload crash).
+
+Why: this machine has ~16 GB RAM. One sd-cli (Z-Image CPU) run peaks around
+4.4 GB RSS; two concurrent runs plus a resident LLM server exhaust RAM and
+have repeatedly frozen the device / triggered kernel OOM kills.
+
+Rules enforced for EVERY generation entry point (Squiggy app, bulk queue,
+eye_fix.py and other CLI tools that import this module):
+
+1. ONE generation at a time, device-wide: an advisory flock
+   (~/.local/share/deandos/squiggy-generate.lock) is held for the whole run.
+   A second starter is refused immediately, naming the holder.
+2. Free-RAM gate: generation is refused when MemAvailable is below
+   MIN_FREE_GB (default 5 GB; override DEANDOS_MIN_FREE_GB for tests only).
+3. No parallel model processes: refuses if another sd-cli is already running
+   (e.g. started outside the lock), or if Ollama / a llama-server holding
+   >1.5 GB RSS is resident (stop it first). Override only by explicitly
+   setting DEANDOS_ALLOW_PARALLEL_MODELS=1, which is logged.
+
+CLI:  python3 memguard.py            -> JSON status, exit 0 = safe, 1 = refuse
+      python3 memguard.py --check    -> same, human-readable one-liner
+"""
+import fcntl
+import json
+import os
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+
+LOCK_FILE = Path.home() / ".local/share/deandos/squiggy-generate.lock"
+MIN_FREE_GB = float(os.environ.get("DEANDOS_MIN_FREE_GB", "5.0"))
+BIG_MODEL_RSS_GB = 1.5
+ALLOW_PARALLEL = os.environ.get("DEANDOS_ALLOW_PARALLEL_MODELS") == "1"
+
+
+class MemoryRefusal(ValueError):
+    """Raised when a generation must not start (subclass of ValueError so
+    existing Squiggy/bulk error handling surfaces the message unchanged)."""
+
+
+def free_ram_gb(meminfo=None):
+    text = meminfo if meminfo is not None else Path("/proc/meminfo").read_text()
+    for line in text.splitlines():
+        if line.startswith("MemAvailable:"):
+            return int(line.split()[1]) / (1024 * 1024)
+    raise RuntimeError("MemAvailable not found in /proc/meminfo")
+
+
+def _proc_cmdline(pid):
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+        return raw.replace(b"\0", b" ").decode(errors="ignore")
+    except OSError:
+        return ""
+
+
+def _proc_rss_gb(pid):
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                return int(line.split()[1]) / (1024 * 1024)
+    except OSError:
+        pass
+    return 0.0
+
+
+def other_model_processes(exclude_pids=None):
+    """sd-cli / ollama / llama-server processes other than our own tree."""
+    exclude = set(exclude_pids or ()) | {os.getpid()}
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid in exclude:
+            continue
+        cmd = _proc_cmdline(pid)
+        kind = None
+        if "sd-cli" in cmd:
+            kind = "sd-cli"
+        elif "ollama" in cmd:
+            kind = "ollama"
+        elif "llama-server" in cmd:
+            kind = "llama-server"
+        if kind:
+            found.append({"pid": pid, "kind": kind, "rss_gb": round(_proc_rss_gb(pid), 2)})
+    return found
+
+
+def check(label="generation"):
+    """Return a status dict; ok=False with reasons when starting would be unsafe."""
+    free = free_ram_gb()
+    reasons = []
+    if free < MIN_FREE_GB:
+        reasons.append(f"only {free:.1f} GB RAM available (need >= {MIN_FREE_GB:.1f} GB)")
+    procs = other_model_processes()
+    for p in procs:
+        if p["kind"] == "sd-cli":
+            reasons.append(f"another sd-cli generation is already running (pid {p['pid']})")
+        elif p["rss_gb"] > BIG_MODEL_RSS_GB:
+            reasons.append(f"{p['kind']} is resident using {p['rss_gb']} GB (pid {p['pid']}) - stop it first")
+    if ALLOW_PARALLEL:
+        reasons = []
+    return {"ok": not reasons, "label": label, "free_gb": round(free, 2),
+            "min_free_gb": MIN_FREE_GB, "processes": procs, "reasons": reasons,
+            "allow_parallel_override": ALLOW_PARALLEL}
+
+
+def check_or_raise(label="generation"):
+    st = check(label)
+    if not st["ok"]:
+        raise MemoryRefusal(
+            "Refused to start: " + "; ".join(st["reasons"]) +
+            ". Free memory or stop the other model, then try again.")
+    return st
+
+
+@contextmanager
+def generation_guard(label="generation"):
+    """Hold the device-wide single-generation lock for the with-block."""
+    check_or_raise(label)
+    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            holder = LOCK_FILE.read_text(errors="ignore").strip() if LOCK_FILE.exists() else ""
+            raise MemoryRefusal(
+                f"Refused to start: another generation already holds the lock"
+                + (f" ({holder})" if holder else "") + ". Wait for it to finish.")
+        os.ftruncate(fd, 0)
+        os.write(fd, f"pid {os.getpid()} label={label}\n".encode())
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        os.close(fd)
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    st = check("preflight")
+    if "--check" in argv:
+        print("SAFE " + json.dumps(st) if st["ok"] else "REFUSE " + "; ".join(st["reasons"]))
+    else:
+        print(json.dumps(st, indent=2))
+    return 0 if st["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

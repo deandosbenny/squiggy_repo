@@ -27,7 +27,7 @@ EYE_PROMPT = (
     "tiny scribbled eyebrows floating above the eyes, soft graphite pencil on warm cream paper, crude sketchy lines"
 )
 EYE_NEGATIVE = (
-    "identical symmetrical eyes, matching oval eyes, perfectly centred pupils, glossy eyes, "
+    "anime eyes, sparkly eyes, glossy highlights, star highlights, huge round anime eyes, identical symmetrical eyes, matching oval eyes, perfectly centred pupils, glossy eyes, "
     "eye highlight, catchlight, sparkles, extra eyes, third eye, "
     "color, photorealistic, 3d render, watermark, text"
 )
@@ -54,6 +54,9 @@ def main():
     ap.add_argument("--steps", type=int, default=8)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--prompt", default=EYE_PROMPT)
+    ap.add_argument("--mask-rx", type=int, default=15, help="mask half-width in original px")
+    ap.add_argument("--mask-ry", type=int, default=11, help="mask half-height in original px (lid/lash zone)")
+    ap.add_argument("--mask-dy", type=int, default=0, help="shift mask centres up by this many px (negative = up)")
     args = ap.parse_args()
 
     src = Path(args.input)
@@ -66,7 +69,7 @@ def main():
     up_path = src.with_name(src.stem + "-cropup.png")
     up.save(up_path)
     up_centres = [((x - x0) * SCALE, (y - y0) * SCALE) for (x, y) in centres]
-    mask_up = ellipse_mask(up.size, up_centres, rx=15 * SCALE, ry=11 * SCALE, feather=10)
+    mask_up = ellipse_mask(up.size, [(x, y + args.mask_dy * SCALE) for (x, y) in up_centres], rx=args.mask_rx * SCALE, ry=args.mask_ry * SCALE, feather=10)
     mask_path = src.with_name(src.stem + "-cropmask.png")
     mask_up.save(mask_path)
 
@@ -93,8 +96,8 @@ def main():
         return 1
 
     fixed = Image.open(out_up).convert("RGB").resize(crop.size, Image.LANCZOS)
-    comp_mask = ellipse_mask(crop.size, [(x - x0, y - y0) for (x, y) in centres],
-                             rx=15, ry=11, feather=3).point(lambda v: v)
+    comp_mask = ellipse_mask(crop.size, [(x - x0, y - y0 + args.mask_dy) for (x, y) in centres],
+                             rx=args.mask_rx, ry=args.mask_ry, feather=3).point(lambda v: v)
     base = img.crop((x0, y0, x1, y1)).copy()
     base.paste(fixed, (0, 0), comp_mask)
     img.paste(base, (x0, y0))
@@ -103,7 +106,7 @@ def main():
     meta = {"source": src.name, "eyes": centres, "crop": list(CROP), "scale": SCALE,
             "strength": args.strength, "steps": args.steps, "seed": args.seed,
             "prompt": args.prompt, "negative": negative, "output": out.name,
-            "method": "crop-zoom masked inpaint, composite back through feathered eye masks"}
+            "method": "crop-zoom masked inpaint, composite back through feathered eye masks", "mask_rx": args.mask_rx, "mask_ry": args.mask_ry, "mask_dy": args.mask_dy}
     out.with_name(out.stem + "-eyefix.json").write_text(json.dumps(meta, indent=2))
     print("wrote", out, out.stat().st_size, "bytes")
     return 0

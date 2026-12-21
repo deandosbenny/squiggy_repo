@@ -62,6 +62,12 @@ TRAINING_NOTES = [
         "After the owner picks a v4 winner, it gets exported to the website portrait slot (webp + responsive sizes, verified in the site frame).",
         "Full prompt-system analysis and roadmap: Documents/Deandos/Share/SQUIGGY-PROMPT-ROADMAP-2026-12-21.md (185 ratings / 107 notes across all Squiggy images).",
     ]},
+    {"title": "Website headshot chosen (2026-12-21)", "bullets": [
+        "Owner picked v3 source 054 / strength 0.20 / seed 42 (run 20261221T011520) as the website headshot for now; ladder v4 did not beat it in the owner's judgment.",
+        "Exported the same day to the NEW site (~/deandos-openpeeps, OpenPeeps redesign): 512x560 candidate resized to 1000x1100 webp (58 KB) replacing src/img/ui/me.webp (the photo-derived B&W portrait; original backed up in Documents/Deandos/Share/me-openpeeps-original-bw.webp). about.json alt is 'Portrait of Deandos', dims 1000x1100.",
+        "The new site's .frame img already uses object-fit: cover with centre-top position in a 4/5 frame, so no CSS change was needed there. Verified in-browser on the 8083 preview: natural proportions, no console errors. (An initial export to the OLD ~/deandos-project was fully reverted the same day from Share backups.)",
+        "All remaining website-asset work targets ~/deandos-openpeeps only. Completion roadmap: Documents/Deandos/Share/WEBSITE-ASSETS-COMPLETION-ROADMAP-2026-12-21.md (to be written under the new-site target).",
+    ]},
     {"title": "Watch items", "bullets": [
         "Cap: sources show a tan cap; the target is a plain black cap worn backwards with no lettering. At low strength the source colour may persist — judge it in the candidates.",
         "Smile: at 0.25 the expression may stay smaller than the big closed-mouth smile target; higher strengths enlarge it but drift the likeness. That trade-off is what the ladder is for.",

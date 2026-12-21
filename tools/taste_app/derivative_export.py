@@ -45,6 +45,7 @@ OVERRIDES = {
     "B-06": "20261221T085214",    # about texture: reuse Paper-batch hatching (diffusion kept drawing houses despite "no houses")
     "A2-07": "20261221T094515",   # owner: cat-in-D layered logo "utilize this for my Logo for now"
     "A2-06": "20261221T092146",   # owner: cleaner Who am I retry "lets save this"
+    "A1-01": "20261221T090932",   # owner: tomato sauce jar "fantastic" (parallel-session run)
 }
 
 

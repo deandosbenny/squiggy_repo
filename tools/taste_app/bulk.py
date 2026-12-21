@@ -170,10 +170,12 @@ def _worker(jid):
         _set_state(jid, "running")
         _log(jid, "batch started; sleep inhibitor requested")
         _active["inhibit"] = _inhibit()
-        j = _read(jid)
-        for idx, item in enumerate(j["items"]):
+        count = len(_read(jid)["items"])
+        for idx in range(count):
             if _active["stop"]:
                 break
+            j = _read(jid)  # fresh read: a waiting prompt may have been edited since the batch started
+            item = j["items"][idx]
             if item["status"] != "pending":
                 continue
             t0 = time.time()
@@ -260,6 +262,27 @@ def stop(jid, mode):
     _active["stop"] = mode
     _log(jid, "stop requested: " + ("after the current image" if mode == "after" else "now (current image cancelled)"))
     return {"ok": True, "mode": mode}
+
+
+def edit_item(jid, n, context):
+    """Change the text of a prompt that has not started yet. Started or finished prompts are locked."""
+    text = " ".join(str(context or "").split())
+    if not text:
+        raise ValueError("a prompt cannot be empty; write the scene, or leave it and do not save")
+    if len(text) > 600:
+        raise ValueError("keep each prompt under 600 characters")
+    with _lock:
+        j = _read(jid)
+        if not isinstance(n, int) or not 1 <= n <= len(j["items"]):
+            raise ValueError("unknown prompt")
+        it = j["items"][n - 1]
+        if it["status"] != "pending":
+            word = "started" if it["status"] in ("running",) else "finished"
+            raise ValueError(f"prompt {n} has already {word}; only waiting prompts can be edited")
+        it["context"] = text
+        _write(j)
+    _log(jid, f"#{n} edited while waiting")
+    return {"ok": True, "n": n, "context": text}
 
 
 def retry_failed(jid):

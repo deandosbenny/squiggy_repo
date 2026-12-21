@@ -144,6 +144,27 @@ class BulkTests(unittest.TestCase):
             bulk.job(jid)
 
 
+    def test_edit_waiting_prompt_is_used_when_its_turn_comes(self):
+        jid = bulk.create("first scene\nsecond scene")["id"]
+        bulk.edit_item(jid, 2, "  edited   second   scene  ")
+        bulk.start(jid); self._wait(jid)
+        self.assertEqual([c[0] for c in self.gen.calls], ["first scene", "edited second scene"])
+
+    def test_started_or_finished_prompts_are_locked(self):
+        jid = bulk.create("one\ntwo")["id"]
+        bulk.start(jid); self._wait(jid)
+        with self.assertRaises(ValueError):
+            bulk.edit_item(jid, 1, "changed")
+
+    def test_empty_long_and_unknown_are_refused(self):
+        jid = bulk.create("one\ntwo")["id"]
+        with self.assertRaises(ValueError):
+            bulk.edit_item(jid, 2, "   ")
+        with self.assertRaises(ValueError):
+            bulk.edit_item(jid, 2, "x" * 601)
+        with self.assertRaises(ValueError):
+            bulk.edit_item(jid, 9, "nope")
+
 class TransparentTests(unittest.TestCase):
     def test_ink_on_paper_clears_paper_keeps_ink(self):
         g = np.full((60, 60), 236, np.uint8)          # warm paper

@@ -173,6 +173,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, bulk.start(data.get("id", "")))
             if self.path == "/api/bulk/stop":
                 return self._json(200, bulk.stop(data.get("id", ""), data.get("mode", "")))
+            if self.path == "/api/bulk/edit":
+                return self._json(200, bulk.edit_item(data.get("id", ""), data.get("n"), data.get("context", "")))
             if self.path == "/api/bulk/retry":
                 return self._json(200, bulk.retry_failed(data.get("id", "")))
             if self.path == "/api/bulk/delete":

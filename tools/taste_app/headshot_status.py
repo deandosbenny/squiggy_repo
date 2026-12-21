@@ -39,6 +39,17 @@ TRAINING_NOTES = [
         "Prompt drops 'eyes softly crinkled' and asks for a smooth youthful unlined face; negative adds wrinkles, smile lines, crow's feet, aged/weathered skin.",
         "Tighter init2 crops remove forearms and the tattoo edge from the source cutouts.",
     ]},
+    {"title": "Ladder v2 outcome (owner-rated 2026-12-21)", "bullets": [
+        "One thumbs-up of 12: source 054, strength 0.25, seed 42 (run 20261221T004505). The other 11 were left unrated, not rejected.",
+        "Winner note: closer, but the owner has softer, more feminine features than the male variants made so far; no chin dimple (the model invented one); strange hair on one side.",
+        "No aging complaints this time — the gentle finish and unlined-face wording fixed the v1 problem. Cap still tan at low strength; smile still small.",
+    ]},
+    {"title": "Ladder v3 changes", "bullets": [
+        "Prompt now asks for soft feminine features, a gentle rounded face and soft jawline, a smooth chin with no dimple, neat smooth hair on both sides (no flyaways), and a clean plain background with nothing behind the shoulders.",
+        "Negative adds: chin dimple/cleft/crease, flyaway and wispy hair, pillow/bedding/crumpled fabric, tan/beige caps, heavy jaw and rugged features.",
+        "Strengths shifted down to bracket the v2 winner: 0.20 / 0.28 / 0.36. Sources, seeds (42/11), init crops and gentle finish unchanged, so v3 vs v2 is a clean comparison.",
+        "No pixel cleanup of the source crops in v3 (the pillow overlaps hair and skin); if the v3 winner still shows it, that gets a gated cleanup pass next iteration.",
+    ]},
     {"title": "Watch items", "bullets": [
         "Cap: sources show a tan cap; the target is a plain black cap worn backwards with no lettering. At low strength the source colour may persist — judge it in the candidates.",
         "Smile: at 0.25 the expression may stay smaller than the big closed-mouth smile target; higher strengths enlarge it but drift the likeness. That trade-off is what the ladder is for.",

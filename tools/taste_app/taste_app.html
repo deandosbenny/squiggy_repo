@@ -93,11 +93,16 @@ footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
 .lb .btn{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.35);box-shadow:none;backdrop-filter:blur(6px)}
 .lb .btn:hover{background:rgba(255,255,255,.22)}
 .tile img.thumb{cursor:zoom-in}
+.gal-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;max-height:calc(4 * 400px + 3 * 16px);overflow-y:auto;padding:4px}
+.gal-tile .thumb{aspect-ratio:auto;height:230px}
+.gal-tile textarea{width:100%;font-size:13px;margin-top:6px;resize:vertical}
+@media (max-width:1100px){.gal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.gal-grid{grid-template-columns:1fr}}
 </style></head><body>
 <header>
   <h1>Taste Ranker<span class="sub">Deandos image studio · local · monochrome hand-drawn</span></h1>
   <span id="counts" class="hint"></span>
-  <nav><a href="#generate">Generate</a><a href="#curate">Curate</a><a href="#ab">A/B</a><a href="#refs">References</a><a href="#export">Export</a></nav>
+  <nav><a href="#generate">Generate</a><a href="#curate">Curate</a><a href="#gallery">Gallery</a><a href="#ab">A/B</a><a href="#refs">References</a><a href="#export">Export</a></nav>
 </header>
 <main>
 
@@ -187,6 +192,18 @@ footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
   <div id="runs" class="grid"></div>
 </div>
 
+<div class="card" id="gallery">
+  <p class="eyebrow">History</p><h2>Gallery: every generated image</h2>
+  <p class="hint">Every image the generator has made, newest first, including ones you already rated or noted and any blank or failed runs. Click an image to enlarge it, edit its notes, then press <b>Save note</b>. Curate shows only images that still need a decision; this is where you review and correct everything else.</p>
+  <div class="row" style="margin:12px 0">
+    <label class="hint">Show <select id="galFilter" onchange="renderGallery()">
+      <option value="all">all images</option><option value="unrated">not rated yet</option><option value="rated-up">liked</option><option value="rated-down">disliked</option><option value="noted">has notes</option><option value="ok">working (not blank)</option><option value="blank">blank / failed</option></select></label>
+    <input id="galSearch" placeholder="search prompt, run or notes" oninput="renderGallery()" style="width:300px">
+    <span id="galCount" class="hint"></span>
+  </div>
+  <div id="galGrid" class="gal-grid"></div>
+</div>
+
 <div class="card" id="ab">
   <p class="eyebrow">Decide</p><h2>A/B: which one is closer to what you want?</h2>
   <p class="hint">Pick the better image. <kbd>←</kbd> left is better, <kbd>→</kbd> right is better, <kbd>S</kbd> skip. The loser is marked 👎.</p>
@@ -249,6 +266,7 @@ footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
       <p>Saves a candidate to your local placeholders folder at a fixed slot size. Nothing reaches the live site from here — installation is a separate, approved step. Use the candidate input (e.g. 20261220T180830/candidate-00.png) and select a slot size.</p>
     </div>
   </div>
+  <div class="card" id="galleryHelp"><h3>Gallery</h3><p>Every generated image, newest first, including rated, noted and blank ones. Filter by status, search prompts and notes, click to enlarge, edit notes and press Save note, and rate with 👍/👎.</p></div>
   <button class="btn ghost" onclick="toggleHelp()">Close help</button>
 </div>
 <div id="lightbox" class="lb" hidden>
@@ -276,8 +294,10 @@ async function load(){S=await get('/api/taste');
   if(!$('xSlot').dataset.ready){LEDGER=await get('/api/ledger');$('xSlot').innerHTML=Object.keys(LEDGER.slots).map(s=>`<option>${s}</option>`).join('');$('xSlot').dataset.ready=1}
   $('counts').textContent=`${S.counts.free} free · ${S.counts.exclude} excluded · ${S.references.length} references`;
   const r=S.ranker; $('ranker').innerHTML=`<span class="${r.ok?'':'hint'}">${esc(r.message||'')}${r.cv_accuracy!=null?' (cross-check '+Math.round(r.cv_accuracy*100)+'%)':''}</span>`;
+  const unsaved=CANDS_ALL.filter(c=>c.dirty).map(c=>[c.key,c.note]);
   CANDS_ALL=S.runs.flatMap(run=>run.files.map(f=>({...f,run:run.run,context:run.context||'',elapsed_s:run.elapsed_s})));
-  renderRuns(); renderShowcase(); render(); loadHistory(); loadLedger(); }
+  unsaved.forEach(([k,n])=>{const c=CANDS_ALL.find(x=>x.key===k);if(c){c.note=n;c.dirty=true}});
+  renderRuns(); renderShowcase(); render(); renderGallery(); loadHistory(); loadLedger(); }
 
 function renderShowcase(){const hero=CANDS_ALL.find(c=>!c.blank&&c.rating>0)||CANDS_ALL.find(c=>!c.blank&&c.rating>=0);
   if(!hero){$('showcase').style.display='none';return}
@@ -400,6 +420,55 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='c'||e.key==='C'){compareSel()}
 });
 
+// gallery: every generated image, with editable notes
+let GAL_VIS=[];
+function galleryFiltered(){
+  const q=($('galSearch').value||'').toLowerCase().trim(), f=$('galFilter').value;
+  return CANDS_ALL.filter(c=>{
+    if(f==='rated-up'&&c.rating!==1)return false;
+    if(f==='rated-down'&&c.rating!==-1)return false;
+    if(f==='unrated'&&c.rating!==0)return false;
+    if(f==='noted'&&!c.note)return false;
+    if(f==='blank'&&!c.blank)return false;
+    if(f==='ok'&&c.blank)return false;
+    if(q&&!((c.context||'')+' '+c.run+' '+(c.note||'')).toLowerCase().includes(q))return false;
+    return true;});
+}
+function renderGallery(){
+  GAL_VIS=galleryFiltered();
+  $('galCount').textContent=GAL_VIS.length+' of '+CANDS_ALL.length+' images';
+  $('galGrid').innerHTML=GAL_VIS.length?GAL_VIS.map((c,i)=>galTile(c,i)).join(''):'<span class="hint">No images match these filters.</span>';
+}
+function galTile(c,i){
+  const mark=c.rating>0?' · 👍':c.rating<0?' · 👎':'';
+  return `<div class="tile gal-tile" id="galtile-${i}">
+    <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(c.key)}" alt="" title="Click to enlarge" onclick="openGalLight(${i})">
+    <div class="tile-body">
+      <div class="scene">${esc(c.context||c.run)}</div>
+      <div class="meta">${esc(c.run)} · ${esc(c.key.split('/')[1])}${c.blank?' · blank/failed':''}${mark}</div>
+      <textarea rows="2" placeholder="Notes: what to fix, what works" oninput="galEdited(${i},this.value)">${esc(c.note||'')}</textarea>
+      <div class="row" style="margin-top:6px">
+        <button class="btn" onclick="galSaveNote(${i})">Save note</button>
+        <button class="btn ghost ${c.rating>0?'on':''}" onclick="galRate(${i},${c.rating>0?0:1})">👍</button>
+        <button class="btn ghost ${c.rating<0?'bad':''}" onclick="galRate(${i},${c.rating<0?0:-1})">👎</button>
+        <span class="hint" id="gs-${i}"></span>
+      </div>
+    </div></div>`;
+}
+function galEdited(i,text){const c=GAL_VIS[i];if(!c)return;c.note=text;c.dirty=true;$('gs-'+i).textContent='unsaved'}
+async function galSaveNote(i){
+  const c=GAL_VIS[i]; if(!c)return;
+  const r=await api('/api/taste/note',{key:c.key,note:c.note||''});
+  if(!r.ok){alert(r.message||'Note not saved');return}
+  c.dirty=false; $('gs-'+i).textContent='saved';
+}
+async function galRate(i,v){
+  const c=GAL_VIS[i]; if(!c)return;
+  const r=await api('/api/taste/rate',{kind:'cand',key:c.key,value:v});
+  if(!r.ok){alert(r.message);return}
+  c.rating=v; $('galtile-'+i).outerHTML=galTile(c,i);
+}
+function openGalLight(i){LB_LIST=GAL_VIS;LB_I=i;showLight()}
 // house style + named presets
 let STYLE=null, PRESETS=[];
 const DEAN_NAME="Dean's hand-drawn (visible ink strokes, slight wobble, paper texture) Style";

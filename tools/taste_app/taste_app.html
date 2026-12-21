@@ -116,12 +116,27 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
 @media (prefers-color-scheme:dark){body::before{filter:invert(1);opacity:.06}}
 nav a[aria-current="true"]{background:var(--ink);color:var(--bg)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+/* checkerboard shows transparency; bulk + transparent sections */
+.checker{background:conic-gradient(#e6e1d6 25%,#fbfaf6 0 50%,#e6e1d6 0 75%,#fbfaf6 0) 0 0/22px 22px;border-radius:14px;padding:14px;display:inline-block;max-width:100%}
+.checker img{display:block;max-width:min(100%,520px);max-height:380px;object-fit:contain}
+.bulk-list .bj{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.bulk-list .bj:last-child{border-bottom:none}
+.pill{font-size:11.5px;font-weight:700;border-radius:var(--pill);padding:2px 9px;background:var(--line);color:var(--ink2);display:inline-block}
+.pill.done{background:#d7eedd;color:#1f5b36}.pill.failed,.pill.error{background:#f5d6d6;color:#7c2119}
+.pill.running{background:#fbe9bf;color:#6a4a00}.pill.pending{background:var(--line);color:var(--ink2)}
+.pill.interrupted,.pill.stopped{background:#e5e0f5;color:#3d3566}
+.bar{background:var(--line);border-radius:var(--pill);height:10px;overflow:hidden;margin:8px 0}
+.bar>div{background:linear-gradient(90deg,var(--ok),#57a773);height:100%;transition:width .5s}
+.logbox{font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;max-height:220px;overflow:auto;white-space:pre-wrap}
+table.items{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+table.items td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.tlist .tile .thumb{background:repeating-conic-gradient(#e6e1d6 0 25%,#fbfaf6 0 50%) 0 0/18px 18px}
 </style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
   <h1><img class="logo" src="/assets/squiggy-logo.png" alt="" width="34" height="34"><span>Squiggy<span class="sub">Deandos image studio · local · hand-drawn</span></span></h1>
   <span id="counts" class="hint"></span>
-  <nav><a href="#generate">Generate</a><a href="#curate">Curate</a><a href="#gallery">Gallery</a><a href="#ab">A/B</a><a href="#refs">References</a><a href="#export">Export</a></nav>
+  <nav><a href="#generate">Generate</a><a href="#curate">Curate</a><a href="#gallery">Gallery</a><a href="#bulk">Bulk</a><a href="#transparent">Transparent</a><a href="#ab">A/B</a><a href="#refs">References</a><a href="#export">Export</a></nav>
 </header>
 <main id="main">
 
@@ -223,6 +238,44 @@ nav a[aria-current="true"]{background:var(--ink);color:var(--bg)}
   <div id="galGrid" class="gal-grid"></div>
 </div>
 
+<div class="card" id="bulk">
+  <p class="eyebrow">Overnight</p><h2>Bulk image creation</h2>
+  <p class="hint">Paste several scenes, one per line. Squiggy makes them one at a time with the active house style, and each result appears in Curate and Gallery. Plan on about 2 to 4 minutes per image on this computer (50 scenes is roughly 2 to 3 hours). While a batch runs, Squiggy asks the system not to sleep; keep the lid open or set Power to not sleep when the lid is closed for an overnight run.</p>
+  <textarea id="bPrompts" rows="7" style="width:100%" placeholder="a cat asleep on a sunny step&#10;two neighbours talking over a garden fence&#10;a cat watching rain on a window"></textarea>
+  <div class="row" style="margin-top:10px">
+    <span id="bCount" class="hint">0 scenes</span>
+    <label class="hint">Name <input id="bName" placeholder="Autumn set" style="width:180px"></label>
+    <label class="hint">Size <select id="bSize"><option value="384">384 px (fast)</option><option value="512">512 px (sharper)</option></select></label>
+    <label class="hint">Steps <input id="bSteps" type="number" min="4" max="20" value="8" style="width:70px"></label>
+    <label class="hint">Seed <select id="bSeedMode" onchange="bSeedToggle()"><option value="new">new for each image</option><option value="fixed">same for all</option></select></label>
+    <input id="bSeed" placeholder="seed" style="width:110px" disabled>
+    <label class="hint"><input type="checkbox" id="bPattern"> Pattern mode</label>
+    <button class="btn" onclick="bCreate()">Create batch</button>
+  </div>
+  <h3>Batches</h3>
+  <div id="bList" class="bulk-list hint">Loading…</div>
+  <div id="bDetail"></div>
+</div>
+
+<div class="card" id="transparent">
+  <p class="eyebrow">Website assets</p><h2>Transparent background</h2>
+  <p class="hint">Turns a finished image into a PNG with the paper or background removed, ready to place on the website. <b>Ink on paper</b> (best for our drawings) keeps the dark ink and grey shading and clears the paper; the colour stays ink. <b>AI cutout</b> (for photos or busy backgrounds) is slower, roughly 10 to 60 seconds. <b>Crop to content</b> trims empty edges. Files go to <code>Documents/Deandos/transparent/</code>; nothing is uploaded.</p>
+  <div class="row" style="margin:10px 0">
+    <label class="hint" style="flex:1;min-width:300px">Image <select id="tSource" style="width:100%"></select></label>
+    <label class="hint">Method <select id="tMethod"><option value="ink">Ink on paper</option><option value="ai">AI cutout</option></select></label>
+    <label class="hint">Ink colour <select id="tInk"><option value="">dark ink</option><option value="light">cream (for dark backgrounds)</option></select></label>
+    <label class="hint"><input type="checkbox" id="tCrop" checked> Crop to content</label>
+  </div>
+  <div class="row">
+    <label class="hint">File name <input id="tName" placeholder="squiggy-logo" style="width:220px"></label>
+    <button class="btn" id="tBtn" onclick="tMake()">Make transparent</button>
+    <span id="tStatus" class="hint"></span>
+  </div>
+  <div id="tResult" style="margin-top:12px"></div>
+  <h3>Saved transparent images</h3>
+  <div id="tList" class="gal-grid tlist"></div>
+</div>
+
 <div class="card" id="ab">
   <p class="eyebrow">Decide</p><h2>A/B: which one is closer to what you want?</h2>
   <p class="hint">Pick the better image. <kbd>←</kbd> left is better, <kbd>→</kbd> right is better, <kbd>S</kbd> skip. The loser is marked 👎.</p>
@@ -286,6 +339,8 @@ nav a[aria-current="true"]{background:var(--ink);color:var(--bg)}
     </div>
   </div>
   <div class="card" id="galleryHelp"><h3>Gallery</h3><p>Every generated image, newest first, including rated, noted and blank ones. Filter by status, search prompts and notes, click to enlarge, edit notes and press Save note, and rate with 👍/👎.</p></div>
+  <div class="card" id="bulkHelp"><h3>Bulk image creation</h3><p>Paste one scene per line and create a batch. Squiggy runs the lines one after another with the active house style, saves every result to Curate and Gallery, and shows progress, a time estimate, and a log. Stop after current finishes the image in progress; Stop now cancels it. Batches survive a restart and can be resumed. Only one batch runs at a time.</p></div>
+  <div class="card" id="transparentHelp"><h3>Transparent background</h3><p>Pick any finished image and make a transparent PNG for website use. Ink on paper removes the paper and keeps the ink; AI cutout removes a photo background. Choose cream ink for dark backgrounds. Saved files appear below the section.</p></div>
   <button class="btn ghost" onclick="toggleHelp()">Close help</button>
 </div>
 <div id="lightbox" class="lb" hidden>
@@ -316,7 +371,7 @@ async function load(){S=await get('/api/taste');
   const unsaved=CANDS_ALL.filter(c=>c.dirty).map(c=>[c.key,c.note]);
   CANDS_ALL=S.runs.flatMap(run=>run.files.map(f=>({...f,run:run.run,context:run.context||'',elapsed_s:run.elapsed_s})));
   unsaved.forEach(([k,n])=>{const c=CANDS_ALL.find(x=>x.key===k);if(c){c.note=n;c.dirty=true}});
-  renderRuns(); renderShowcase(); render(); renderGallery(); loadHistory(); loadLedger(); }
+  renderRuns(); renderShowcase(); render(); renderGallery(); fillSource(); loadBatches(); loadTransparent(); loadHistory(); loadLedger(); }
 
 function renderShowcase(){const hero=CANDS_ALL.find(c=>!c.blank&&c.rating>0)||CANDS_ALL.find(c=>!c.blank&&c.rating>=0);
   if(!hero){$('showcase').style.display='none';return}
@@ -488,6 +543,80 @@ async function galRate(i,v){
   c.rating=v; $('galtile-'+i).outerHTML=galTile(c,i);
 }
 function openGalLight(i){LB_LIST=GAL_VIS;LB_I=i;showLight()}
+// bulk image creation
+let BATCH_OPEN=null, BATCH_TIMER=null;
+function bSeedToggle(){$('bSeed').disabled=$('bSeedMode').value!=='fixed'}
+function bCountUpdate(){const n=$('bPrompts').value.split('\n').map(s=>s.trim()).filter(Boolean).length;$('bCount').textContent=n+(n===1?' scene':' scenes')+(n>300?' (max 300 per batch)':'')}
+$('bPrompts').addEventListener('input',bCountUpdate);
+async function bCreate(){
+  const r=await api('/api/bulk/create',{prompts:$('bPrompts').value,name:$('bName').value,size:$('bSize').value,steps:parseInt($('bSteps').value,10),pattern:$('bPattern').checked,seed_mode:$('bSeedMode').value,seed:$('bSeed').value.trim()||null});
+  if(!r.ok){alert(r.message||'Batch not created');return}
+  $('bPrompts').value='';bCountUpdate();$('bName').value='';
+  await loadBatches(); openBatch(r.id);
+}
+async function loadBatches(){
+  const r=await get('/api/bulk/jobs'); const J=r.jobs||[];
+  $('bList').innerHTML=J.length?J.map(j=>`<div class="bj"><span class="pill ${j.state.replace(/ /g,'-')}">${esc(j.state)}</span>
+    <b>${esc(j.name)}</b><span class="hint">${j.counts.done} done · ${j.counts.failed} failed · ${j.counts.pending} waiting of ${j.total}</span>
+    <button class="btn ghost" onclick="openBatch('${esc(j.id)}')">Open</button></div>`).join(''):'<span class="hint">No batches yet. Paste scenes above and press Create batch.</span>';
+  if(BATCH_OPEN && J.some(j=>j.id===BATCH_OPEN && j.state==='running'))return; // detail poll keeps it fresh
+}
+async function openBatch(id){
+  BATCH_OPEN=id; const r=await get('/api/bulk/job?id='+encodeURIComponent(id));
+  if(!r.job){$('bDetail').innerHTML=`<p class="hint">${esc(r.message||'Batch not found')}</p>`;return}
+  const j=r.job,c=r.summary.counts,total=r.summary.total,fin=c.done+c.failed;
+  const eta=r.eta_s?(r.eta_s>=3600?Math.floor(r.eta_s/3600)+'h '+Math.round(r.eta_s%3600/60)+'m':Math.round(r.eta_s/60)+' min'):'—';
+  const running=j.state==='running';
+  const canStart=!running&&c.pending>0;
+  $('bDetail').innerHTML=`<div class="card" style="margin:14px 0 0;box-shadow:none">
+    <div class="row"><span class="pill ${j.state.replace(/ /g,'-')}">${esc(j.state)}</span><h3 style="margin:0">${esc(j.name)}</h3>
+      <span class="hint">${fin} of ${total} finished · ${c.done} done · ${c.failed} failed · ETA ${eta}</span></div>
+    <div class="bar"><div style="width:${Math.round(100*fin/Math.max(total,1))}%"></div></div>
+    <div class="row">
+      ${canStart?`<button class="btn" onclick="bStart('${esc(id)}')">${j.state==='ready'?'Start batch':'Resume batch'}</button>`:''}
+      ${running?`<button class="btn ghost" onclick="bStop('${esc(id)}','after')">Stop after current image</button><button class="btn bad" onclick="bStop('${esc(id)}','now')">Stop now</button>`:''}
+      ${!running&&c.failed?`<button class="btn ghost" onclick="bRetry('${esc(id)}')">Retry ${c.failed} failed</button>`:''}
+      ${!running?`<button class="btn danger-ghost" onclick="bDelete('${esc(id)}')">Delete batch</button>`:''}
+      <button class="btn ghost" onclick="openBatch('${esc(id)}')">Refresh</button>
+    </div>
+    <table class="items"><tbody>${j.items.map(it=>`<tr><td style="width:44px">${it.n}</td><td style="width:92px"><span class="pill ${it.status}">${it.status}</span></td>
+      <td>${esc(it.context)}${it.message&&it.status!=='pending'?`<div class="hint">${esc(it.message)}${it.seconds?' · '+it.seconds+' s':''}</div>`:''}</td></tr>`).join('')}</tbody></table>
+    <h3>Log</h3><div class="logbox">${r.log.length?esc(r.log.join('\n')):'No log lines yet.'}</div>
+  </div>`;
+  clearInterval(BATCH_TIMER);
+  if(running)BATCH_TIMER=setInterval(()=>openBatch(id),4000);
+  loadBatches();
+}
+async function bStart(id){const r=await api('/api/bulk/start',{id});if(!r.ok){alert(r.message||'Not started');return}openBatch(id)}
+async function bStop(id,mode){
+  const msg=mode==='now'?'Stop now? The image in progress is cancelled (it will be marked failed). Remaining scenes stay waiting.':'Stop after the image in progress? Remaining scenes stay waiting.';
+  if(!confirm(msg))return; const r=await api('/api/bulk/stop',{id,mode});if(!r.ok)alert(r.message||'Not stopped');openBatch(id)}
+async function bRetry(id){const r=await api('/api/bulk/retry',{id});if(!r.ok){alert(r.message||'Not reset');return}openBatch(id)}
+async function bDelete(id){if(!confirm('Delete this batch and its list? Generated images are kept in Curate and Gallery.'))return;
+  const r=await api('/api/bulk/delete',{id});if(!r.ok){alert(r.message);return}BATCH_OPEN=null;$('bDetail').innerHTML='';loadBatches()}
+
+// transparent background
+function fillSource(){const sel=$('tSource');const prev=sel.value;
+  const ok=CANDS_ALL.filter(c=>!c.blank);
+  sel.innerHTML=ok.length?ok.map(c=>`<option value="${esc(c.key)}">${esc((c.context||c.run).slice(0,70))} · ${esc(c.key.split('/')[1])}</option>`).join(''):'<option value="">(no images yet)</option>';
+  if(prev&&ok.some(c=>c.key===prev))sel.value=prev}
+async function tMake(){
+  const key=$('tSource').value,name=$('tName').value.trim();
+  if(!key){alert('Choose an image first.');return}
+  if(!name){alert('Give the file a name, for example squiggy-logo.');return}
+  const btn=$('tBtn');btn.disabled=true;$('tStatus').textContent=$('tMethod').value==='ai'?'Cutting out (may take up to a minute)…':'Making transparent…';
+  const r=await api('/api/transparent/make',{key,method:$('tMethod').value,name,crop:$('tCrop').checked,ink:$('tInk').value==='light'?[243,236,220]:null});
+  btn.disabled=false;
+  if(!r.ok){$('tStatus').textContent='';alert(r.message||'Not made');return}
+  $('tStatus').textContent='Saved '+r.file+' ('+r.size.join('×')+' px)';
+  $('tResult').innerHTML=`<div class="checker"><img src="${r.url}&t=${Date.now()}" alt="Transparent result, ${esc(name)}"></div>
+    <div class="hint" style="margin-top:6px">Checkerboard = transparent. File: Documents/Deandos/transparent/${esc(r.file)}</div>`;
+  loadTransparent();
+}
+async function loadTransparent(){const r=await get('/api/transparent/list');const F=r.files||[];
+  $('tList').innerHTML=F.length?F.map(f=>`<div class="tile"><div class="checker" style="display:block;border-radius:0;padding:8px"><img class="thumb" style="aspect-ratio:auto;height:150px;object-fit:contain;background:none" src="${f.url}" alt="${esc(f.file)}"></div>
+    <div class="tile-body"><div class="scene">${esc(f.file)}</div><div class="meta">${esc(f.method==='ai'?'AI cutout':'ink on paper')} · ${f.size.join('×')} px</div>
+    <a class="btn ghost" href="${f.url}" download="${esc(f.file)}" style="margin-top:6px;text-decoration:none">Download PNG</a></div></div>`).join(''):'<span class="hint">No transparent images yet.</span>'}
 // house style + named presets
 let STYLE=null, PRESETS=[];
 const DEAN_NAME="Dean's hand-drawn (visible ink strokes, slight wobble, paper texture) Style";
@@ -558,6 +687,7 @@ async function previewStyle(){
   const r=await get('/api/style/preview?context='+encodeURIComponent($('gCtx').value||'a solitary tree on a misty hilltop'));
   $('sPreview').textContent='PROMPT (active style):\n'+r.prompt+'\n\nNEGATIVE:\n'+r.negative;
 }
+bCountUpdate();
 loadStyle();
 load();
 get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showProgress(s)});
@@ -567,5 +697,5 @@ get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showP
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;
     links.forEach(l=>l.removeAttribute('aria-current'));
     const a=links.find(l=>l.getAttribute('href')==='#'+e.target.id); if(a)a.setAttribute('aria-current','true');}),{rootMargin:'-40% 0px -55% 0px'});
-  ['generate','curate','gallery','ab','refs','export'].forEach(id=>{const el=document.getElementById(id); if(el)io.observe(el);});})();
+  ['generate','curate','gallery','bulk','transparent','ab','refs','export'].forEach(id=>{const el=document.getElementById(id); if(el)io.observe(el);});})();
 </script></body></html>

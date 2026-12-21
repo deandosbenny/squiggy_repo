@@ -9,7 +9,8 @@ import math, pathlib, random, sys
 from PIL import Image, ImageDraw, ImageFilter
 import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import generate
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+import generate  # noqa: E402
 
 ASSETS = pathlib.Path(__file__).resolve().parent / "assets"
 S = 1024  # draw large, downsample for smooth edges
@@ -69,7 +70,15 @@ def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     finished.save(ASSETS / "squiggy-logo.png")
     finished.resize((64, 64), Image.LANCZOS).save(ASSETS / "squiggy-favicon.png")
-    print("saved", ASSETS / "squiggy-logo.png")
+    # star only, paper removed: the same drawing through the ink-on-paper transparency step
+    import transparent
+    star = transparent.trim(transparent.ink_on_paper(small), pad=24)
+    star.save(ASSETS / "squiggy-logo-transparent.png", optimize=True)
+    star.resize((64, 64), Image.LANCZOS).save(ASSETS / "squiggy-favicon-transparent.png")
+    # cream ink version for dark backgrounds (same star, paper colour as ink)
+    light = transparent.trim(transparent.ink_on_paper(small, PAPER), pad=24)
+    light.save(ASSETS / "squiggy-logo-transparent-light.png", optimize=True)
+    print("saved", ASSETS / "squiggy-logo.png", "and", ASSETS / "squiggy-logo-transparent.png")
 
 
 if __name__ == "__main__":

@@ -28,6 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features  # noqa: E402
 import generate  # noqa: E402
 import presets  # noqa: E402
+import bulk  # noqa: E402
+import transparent  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -99,6 +101,27 @@ class Handler(BaseHTTPRequestHandler):
             ctx = qs.get("context", [""])[0]
             base, neg = generate.compose_style()
             self._json(200, {"prompt": generate.build_prompt(ctx, True), "negative": neg})
+        elif url.path == "/api/bulk/jobs":
+            self._json(200, {"jobs": bulk.jobs()})
+        elif url.path == "/api/bulk/job":
+            try:
+                self._json(200, bulk.job(parse_qs(url.query).get("id", [""])[0]))
+            except ValueError as exc:
+                self._json(400, {"ok": False, "message": str(exc)})
+        elif url.path == "/api/transparent/list":
+            self._json(200, {"files": transparent.listing()})
+        elif url.path == "/api/transparent/file":
+            try:
+                fp = transparent.file_path(parse_qs(url.query).get("name", [""])[0])
+            except (ValueError, FileNotFoundError) as exc:
+                return self._json(404, {"ok": False, "message": str(exc)})
+            body = fp.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif url.path == "/api/presets":
             self._json(200, {"presets": presets.list_presets()})
         elif url.path == "/api/presets/get":
@@ -141,6 +164,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.fit())
             if self.path == "/api/style":
                 return self._json(200, generate.save_style(data))
+            if self.path == "/api/bulk/create":
+                return self._json(200, bulk.create(data.get("prompts", ""), str(data.get("size", "384")),
+                                                   int(data.get("steps", 8)), bool(data.get("pattern", False)),
+                                                   data.get("seed_mode", "new"), data.get("seed"),
+                                                   data.get("name", "")))
+            if self.path == "/api/bulk/start":
+                return self._json(200, bulk.start(data.get("id", "")))
+            if self.path == "/api/bulk/stop":
+                return self._json(200, bulk.stop(data.get("id", ""), data.get("mode", "")))
+            if self.path == "/api/bulk/retry":
+                return self._json(200, bulk.retry_failed(data.get("id", "")))
+            if self.path == "/api/bulk/delete":
+                return self._json(200, bulk.delete(data.get("id", "")))
+            if self.path == "/api/transparent/make":
+                return self._json(200, transparent.make(data.get("key", ""), data.get("method", "ink"),
+                                                        data.get("name", ""), bool(data.get("crop", True)),
+                                                        data.get("ink")))
             if self.path == "/api/presets/save":
                 return self._json(200, presets.save_preset(data.get("name", ""), data.get("style", {}),
                                                            bool(data.get("overwrite", False))))
@@ -179,6 +219,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    bulk.recover()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"Squiggy at http://127.0.0.1:{PORT}/", flush=True)
     server.serve_forever()

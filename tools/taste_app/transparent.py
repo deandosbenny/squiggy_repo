@@ -106,3 +106,108 @@ def file_path(name):
     if p.parent != OUT.resolve() or not p.is_file():
         raise FileNotFoundError(name)
     return p
+
+
+# ---------- batch isolation: isolate + crop + transparent background, for many gallery images ----------
+import threading
+import time as _time
+
+ISO_LOG = HOME / ".local/state/squiggy-isolate.log"
+_iso_lock = threading.Lock()
+_iso = {"state": "idle", "total": 0, "done": 0, "failed": 0, "skipped": 0, "current": None,
+        "started": None, "stop": False, "items": [], "message": "No isolation running."}
+
+
+def _ilog(msg):
+    ISO_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with ISO_LOG.open("a", encoding="utf-8") as f:
+        f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n")
+
+
+def isolate_name(key):
+    """A readable, unique file name: the scene (first words) plus the run and candidate."""
+    run, _, stem_png = key.partition("/")
+    meta = taste.CANDS / run / "prompt.json"
+    ctx = json.loads(meta.read_text(encoding="utf-8")).get("context", "") if meta.exists() else ""
+    words = " ".join(re.sub(r"[^A-Za-z0-9 ]+", " ", ctx).split()[:6])
+    return _slug(f"{words} {run} {Path(stem_png).stem}")
+
+
+def isolate_start(keys):
+    keys = [k for k in (keys or []) if isinstance(k, str)]
+    if not keys:
+        raise ValueError("choose at least one image")
+    if len(keys) > 300:
+        raise ValueError("at most 300 images per run; split the selection")
+    for k in keys:
+        taste.image_path("cand", k)  # validates each key exists
+    if not REMBG_PY.exists():
+        raise ValueError("the AI cutout environment is not installed")
+    with _iso_lock:
+        if _iso["state"] == "running":
+            raise ValueError("an isolation run is already in progress; stop it or wait")
+        _iso.update(state="running", total=len(keys), done=0, failed=0, skipped=0, current=None,
+                    started=_time.time(), stop=False, items=[], message=f"Isolating {len(keys)} images…")
+    _ilog(f"started: {len(keys)} image(s), AI cutout + crop + transparent background")
+    threading.Thread(target=_iso_worker, args=(keys,), daemon=True).start()
+    return {"ok": True, "total": len(keys)}
+
+
+def _iso_worker(keys):
+    for key in keys:
+        if _iso["stop"]:
+            break
+        t0 = _time.time()
+        name = isolate_name(key)
+        with _iso_lock:
+            _iso["current"] = key
+        try:
+            make(key, "ai", name, crop=True)
+            with _iso_lock:
+                _iso["done"] += 1
+            status, msg = "done", f"{name}.png"
+        except ValueError as exc:
+            kind = "skipped" if "already exists" in str(exc) else "failed"
+            with _iso_lock:
+                _iso["skipped" if kind == "skipped" else "failed"] += 1
+            status, msg = kind, str(exc)[:200]
+        except Exception as exc:  # never let one image stop the run silently
+            with _iso_lock:
+                _iso["failed"] += 1
+            status, msg = "failed", str(exc)[:200]
+        secs = round(_time.time() - t0, 1)
+        with _iso_lock:
+            _iso["items"].append({"key": key, "status": status, "message": msg, "seconds": secs})
+        _ilog(f"{status} {key} ({secs}s) {msg}")
+    with _iso_lock:
+        stopped = _iso["stop"]
+        _iso.update(state="stopped" if stopped else "done", current=None,
+                    message=("Stopped. " if stopped else "Finished. ") +
+                            f"{_iso['done']} isolated, {_iso['skipped']} already done, {_iso['failed']} failed.")
+    _ilog(_iso["message"])
+
+
+def isolate_stop():
+    with _iso_lock:
+        if _iso["state"] != "running":
+            raise ValueError("no isolation run is in progress")
+        _iso["stop"] = True
+    _ilog("stop requested (finishes the image in progress)")
+    return {"ok": True}
+
+
+def isolate_status():
+    with _iso_lock:
+        s = dict(_iso)
+        s["items"] = s["items"][-40:]
+    remaining = s["total"] - s["done"] - s["failed"] - s["skipped"]
+    eta = None
+    if s["state"] == "running" and s["items"]:
+        secs = [i["seconds"] for i in _iso["items"] if i["status"] == "done"]
+        if secs:
+            eta = round(sum(secs) / len(secs) * max(remaining, 0))
+    s["remaining"] = max(remaining, 0)
+    s["eta_s"] = eta
+    s["percent"] = round(100 * (s["total"] - s["remaining"]) / s["total"]) if s["total"] else 0
+    s["log"] = ISO_LOG.read_text(encoding="utf-8").splitlines()[-12:] if ISO_LOG.exists() else []
+    return s

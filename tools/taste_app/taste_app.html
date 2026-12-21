@@ -145,6 +145,13 @@ table.items td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-alig
 #sCanvas{width:100%;max-width:512px;aspect-ratio:1;border-radius:14px;background:#f3efe4;border:1px solid var(--line);touch-action:none;cursor:grab}
 #sCanvas.dragging{cursor:grabbing}
 .studio-canvas-col{min-width:0}
+
+.iso-box{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px;background:var(--bg)}
+details.howto{border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0 14px;background:var(--bg)}
+details.howto summary{cursor:pointer;font-weight:700}
+details.howto ol{padding-left:20px;margin:8px 0}
+details.howto li{margin-bottom:6px}
+.gal-tile .row{flex-wrap:wrap}
 </style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -242,13 +249,20 @@ table.items td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-alig
 
 <div class="card" id="gallery">
   <p class="eyebrow">History</p><h2>Gallery: every generated image</h2>
-  <p class="hint">Every image the generator has made, newest first, including ones you already rated or noted and any blank or failed runs. Click an image to enlarge it, edit its notes, then press <b>Save note</b>. Curate shows only images that still need a decision; this is where you review and correct everything else.</p>
+  <p class="hint">Every image the generator has made, newest first, including rated, noted and blank ones. Click an image to enlarge it; edit notes and press <b>Save note</b>. To make a figure ready for a website or the Pattern Studio, press <b>Isolate + transparent</b> on one image, or tick several and press <b>Isolate selected</b>: each is cut out from its background (AI cutout), cropped, and saved with a transparent background to Documents/Deandos/transparent. Runs one image at a time with progress and a Stop button.</p>
   <div class="row" style="margin:12px 0">
     <label class="hint">Show <select id="galFilter" onchange="renderGallery(false)">
       <option value="all">all images</option><option value="unrated">not rated yet</option><option value="rated-up">liked</option><option value="rated-down">disliked</option><option value="noted">has notes</option><option value="ok">working (not blank)</option><option value="blank">blank / failed</option></select></label>
     <input id="galSearch" placeholder="search prompt, run or notes" oninput="renderGallery(false)" style="width:300px">
     <span id="galCount" class="hint gal-count"></span>
   </div>
+  <div class="row" style="margin:6px 0 10px">
+    <button class="btn" onclick="isolateSelected()">Isolate selected</button>
+    <button class="btn ghost" onclick="galSelectAll(true)">Select all shown</button>
+    <button class="btn ghost" onclick="galSelectAll(false)">Clear ticks</button>
+    <span id="galSelCount" class="hint"></span>
+  </div>
+  <div id="isoBox" class="iso-box" style="display:none"></div>
   <div id="galGrid" class="gal-grid"></div>
 </div>
 
@@ -292,7 +306,20 @@ table.items td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-alig
 
 <div class="card" id="studio">
   <p class="eyebrow">Repeating patterns</p><h2>Pattern Studio</h2>
-  <p class="hint">Build a seamless repeating background from finished figures. <b>1.</b> Prepare a figure: pick a generated image and it is cut out with its colour and its soft nearby shadow. <b>2.</b> Place figures on the tile: fill it to a chosen number, or drag them yourself. <b>3.</b> <b>Apply</b> renders a straight repeat: anything that crosses an edge continues on the opposite side, and the seam is checked. Positions are kept exactly as you leave them.</p>
+  <p class="hint">Make a background that repeats seamlessly, like wallpaper or a website background, from figures you have already approved. You choose which figures to use, how many appear on one square tile, and where they sit. Nothing is redrawn: each figure is kept as generated. Anything that crosses a tile edge continues on the opposite side, so the repeat has no visible join.</p>
+  <details class="howto" open>
+    <summary>How to create a repeating image (step by step)</summary>
+    <ol>
+      <li><b>Prepare figures.</b> Choose a generated image in <i>Figures</i>, give it a short name (for example <code>garden-cat</code>), set the shadow width, and press <b>Prepare figure</b>. It is cut out with its colour and the soft shadow close to it. Repeat for each figure you want to use (about 3 to 10 is a good start).</li>
+      <li><b>Fill the tile.</b> Under <i>Fill the tile</i>, set <i>Figures</i> to the number you want on one tile, give a seed (any number; the same seed gives the same layout), and press <b>Fill tile</b>. Ticks in the figure tray choose which figures are used.</li>
+      <li><b>Adjust by hand.</b> Drag a figure on the tile to move it. Click it to select it, then change its size, rotation or flips. <b>Duplicate</b> and <b>Delete</b> work on the selected figure. Tick <i>show 3×3 repeat</i> to see how the tile joins with itself.</li>
+      <li><b>Randomize orientation (optional).</b> Choose <i>small</i>, <i>quarter turns</i> or <i>any angle</i>, then <b>Randomize selected</b> or <b>Randomize all</b>. Positions stay exactly where you put them.</li>
+      <li><b>Name and save.</b> Give the layout a name and press <b>Save layout</b>. Open it again any time from the saved layouts list.</li>
+      <li><b>Apply.</b> Press <b>Apply: render seamless tile</b>. The result is saved to <i>Documents/Deandos/placeholders/patterns/manual/</i>: a paper-coloured tile, a transparent tile, and a 3×3 preview. The seam score should be about 1 to 2; anything above 3 is flagged.</li>
+    </ol>
+    <p class="hint"><b>Tips.</b> Fewer figures give a calmer pattern; more figures give a busier one. If the fill reports figures that did not fit, lower the count or the size range. Figures are placed on a square tile that repeats straight across and down. Half-drop and brick layouts are not included yet.</p>
+    <p class="hint">Full guide: <i>Documents/Deandos/Share/PATTERN-STUDIO-GUIDE.md</i>.</p>
+  </details>
   <div class="studio-grid">
     <div class="studio-col">
       <h3>Figures</h3>
@@ -445,7 +472,7 @@ async function load(){S=await get('/api/taste');
   const unsaved=CANDS_ALL.filter(c=>c.dirty).map(c=>[c.key,c.note]);
   CANDS_ALL=S.runs.flatMap(run=>run.files.map(f=>({...f,run:run.run,context:run.context||'',elapsed_s:run.elapsed_s})));
   unsaved.forEach(([k,n])=>{const c=CANDS_ALL.find(x=>x.key===k);if(c){c.note=n;c.dirty=true}});
-  renderRuns(); renderShowcase(); render(); renderGallery(true); fillSource(); loadBatches(); loadTransparent(); studioState(); loadHistory(); loadLedger(); }
+  renderRuns(); renderShowcase(); render(); renderGallery(true); fillSource(); loadBatches(); loadTransparent(); studioState(); api('/api/raw/sync',{}); isoPoll(); loadHistory(); loadLedger(); }
 
 function renderShowcase(){const hero=CANDS_ALL.find(c=>!c.blank&&c.rating>0)||CANDS_ALL.find(c=>!c.blank&&c.rating>=0);
   if(!hero){$('showcase').style.display='none';return}
@@ -536,7 +563,7 @@ async function generate(){if(genTimer&&$('genBtn').disabled){return}const contex
   pollGen()}
 let genTimer=null;
 function pollGen(){clearInterval(genTimer);const tick=async()=>{const s=await get('/api/generate/status');showProgress(s);
-  if(s.state!=='running'){clearInterval(genTimer);genTimer=null;await load()}};tick();genTimer=setInterval(tick,2000)}
+  if(s.state!=='running'){clearInterval(genTimer);genTimer=null;await load();api('/api/raw/sync',{})}};tick();genTimer=setInterval(tick,2000)}
 async function loadHistory(){const h=await get('/api/history');HIST=h.runs.filter(r=>r.images.length);
   $('history').innerHTML=HIST.length?HIST.map((r,i)=>`<div class="hist-row"><span class="hint">${esc(r.run)} · seed ${esc(r.seed??'?')} · ${esc(r.size)} px</span><span class="hist-ctx">${esc(r.context)}</span><button class="btn ghost" onclick="reuse(${i})">Reuse</button></div>`).join(''):'<span class="hint">No history yet.</span>';
   $('historyCount').textContent=`${HIST.length} ${HIST.length===1?'entry':'entries'}`;
@@ -612,9 +639,11 @@ function galTile(c,i){
       <div class="meta">${esc(c.run)} · ${esc(c.key.split('/')[1])}${c.blank?' · blank/failed':''}${mark}</div>
       <textarea rows="2" placeholder="Notes: what to fix, what works" oninput="galEdited(${i},this.value)">${esc(c.note||'')}</textarea>
       <div class="row" style="margin-top:6px">
+        <label class="hint"><input type="checkbox" class="galSel" value="${esc(c.key)}" onclick="event.stopPropagation();galSelUpdate()"> select</label>
         <button class="btn" onclick="galSaveNote(${i})">Save note</button>
         <button class="btn ghost ${c.rating>0?'on':''}" onclick="galRate(${i},${c.rating>0?0:1})">👍</button>
         <button class="btn ghost ${c.rating<0?'bad':''}" onclick="galRate(${i},${c.rating<0?0:-1})">👎</button>
+        <button class="btn ghost" onclick="isolateKeys(['${esc(c.key)}'])" title="Cut out, crop and make the background transparent">Isolate + transparent</button>
         <span class="hint" id="gs-${i}"></span>
       </div>
     </div></div>`;
@@ -865,6 +894,34 @@ async function studioApply(){
   $('sResult').innerHTML=`<div class="row"><img src="${base}.png&t=${Date.now()}" alt="Tile" style="width:180px;border-radius:10px;border:1px solid var(--line)"><img src="${base}-3x3.jpg&t=${Date.now()}" alt="3 by 3 repeat" style="width:260px;border-radius:10px;border:1px solid var(--line)"></div>
     <div class="hint" style="margin-top:6px">Files: Documents/Deandos/placeholders/patterns/manual/ · ${esc(r.name)}.png (paper) · -transparent.png · -3x3.jpg</div>`;
 }
+
+// isolate + transparent for gallery images (one run at a time, with progress, log and stop)
+let ISO_TIMER=null;
+function galSelUpdate(){const n=document.querySelectorAll('.galSel:checked').length;$('galSelCount').textContent=n?n+' selected':''}
+function galSelectAll(on){document.querySelectorAll('.galSel').forEach(c=>c.checked=on);galSelUpdate()}
+function isolateSelected(){const keys=[...document.querySelectorAll('.galSel:checked')].map(c=>c.value);
+  if(!keys.length){alert('Tick the images you want to isolate first (the select box on each image).');return}
+  isolateKeys(keys)}
+async function isolateKeys(keys){
+  const r=await api('/api/isolate/start',{keys});
+  if(!r.ok){alert(r.message||'Not started');return}
+  isoPoll(); clearInterval(ISO_TIMER); ISO_TIMER=setInterval(isoPoll,3000);
+}
+function isoFmt(s){if(s==null)return '—';return s>=3600?Math.floor(s/3600)+'h '+Math.round(s%3600/60)+'m':(s>=60?Math.round(s/60)+' min':Math.round(s)+' s')}
+async function isoPoll(){
+  const s=await get('/api/isolate/status');
+  const box=$('isoBox'); if(s.state==='idle'&&!s.total){box.style.display='none';return}
+  box.style.display='block';
+  const running=s.state==='running';
+  box.innerHTML=`<div class="row"><b>${running?'Isolating images':'Isolation '+esc(s.state)}</b>
+      <span class="hint">${s.done} done · ${s.skipped} already done · ${s.failed} failed · ${s.remaining} left · ETA ${isoFmt(s.eta_s)}</span>
+      ${running?'<button class="btn bad" onclick="isoStop()">Stop after current image</button>':''}</div>
+    <div class="bar"><div style="width:${s.percent}%"></div></div>
+    <div class="hint">${esc(s.message||'')}${s.current?' · now: '+esc(s.current.split('/')[1]||s.current):''}</div>
+    <details style="margin-top:6px"><summary class="hint">Log</summary><div class="logbox">${s.log.map(esc).join('\n')||'No log yet.'}</div></details>`;
+  if(!running){clearInterval(ISO_TIMER);ISO_TIMER=null;loadTransparent()}
+}
+async function isoStop(){const r=await api('/api/isolate/stop',{});if(!r.ok)alert(r.message||'Not stopped');isoPoll()}
 // house style + named presets
 let STYLE=null, PRESETS=[];
 const DEAN_NAME="Dean's hand-drawn (visible ink strokes, slight wobble, paper texture) Style";

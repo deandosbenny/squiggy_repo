@@ -30,6 +30,7 @@ import generate  # noqa: E402
 import presets  # noqa: E402
 import bulk  # noqa: E402
 import pattern_studio as studio  # noqa: E402
+import raw_export  # noqa: E402
 import transparent  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
@@ -102,6 +103,8 @@ class Handler(BaseHTTPRequestHandler):
             ctx = qs.get("context", [""])[0]
             base, neg = generate.compose_style()
             self._json(200, {"prompt": generate.build_prompt(ctx, True), "negative": neg})
+        elif url.path == "/api/isolate/status":
+            self._json(200, transparent.isolate_status())
         elif url.path == "/api/studio/state":
             self._json(200, {"motifs": studio.motifs(), "layouts": studio.layouts()})
         elif url.path == "/api/studio/layout":
@@ -202,6 +205,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, bulk.start(data.get("id", "")))
             if self.path == "/api/bulk/stop":
                 return self._json(200, bulk.stop(data.get("id", ""), data.get("mode", "")))
+            if self.path == "/api/isolate/start":
+                return self._json(200, transparent.isolate_start(data.get("keys", [])))
+            if self.path == "/api/isolate/stop":
+                return self._json(200, transparent.isolate_stop())
+            if self.path == "/api/raw/sync":
+                return self._json(200, raw_export.sync())
             if self.path == "/api/studio/motif":
                 return self._json(200, {"ok": True, "motif": studio.prepare_motif(
                     data.get("key", ""), data.get("name", ""), int(data.get("shadow_px", 16)),
@@ -268,6 +277,10 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     bulk.recover()
+    try:
+        raw_export.sync()  # keep the Pictures archive current at every start
+    except OSError as exc:
+        print("raw sync skipped:", exc, flush=True)
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"Squiggy at http://127.0.0.1:{PORT}/", flush=True)
     server.serve_forever()

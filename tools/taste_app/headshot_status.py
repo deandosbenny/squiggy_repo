@@ -50,6 +50,18 @@ TRAINING_NOTES = [
         "Strengths shifted down to bracket the v2 winner: 0.20 / 0.28 / 0.36. Sources, seeds (42/11), init crops and gentle finish unchanged, so v3 vs v2 is a clean comparison.",
         "No pixel cleanup of the source crops in v3 (the pillow overlaps hair and skin); if the v3 winner still shows it, that gets a gated cleanup pass next iteration.",
     ]},
+    {"title": "Ladder v3 outcome (owner-rated 2026-12-21)", "bullets": [
+        "One thumbs-up: 055 / strength 0.20 / seed 42 (run 20261221T012504) — 'very close match, continue iterating based on this image'.",
+        "Both 054 / 0.20 candidates carry the same close-match note (left unrated). All 0.28 and 0.36 candidates were thumbs-down.",
+        "Across v1-v3 the lowest tested strength keeps winning (0.35 -> 0.25 -> 0.20), and seed 42 won in both v2 and v3.",
+        "Agent spot-checks: chin dimple essentially gone and softness improved in v3; pillow blob behind a shoulder and the tan cap persist in all 12 at <=0.36.",
+    ]},
+    {"title": "Ladder v4 changes", "bullets": [
+        "Two branches, same strengths/seeds: (a) photo-init control from source 054, (b) refine from the v3 winner image itself as the init ('iterate based on this image').",
+        "Strengths move down to bracket the winners: 0.14 / 0.20 / 0.25. Prompt, negatives and gentle finish are identical to v3, so branch and strength effects are cleanly comparable.",
+        "After the owner picks a v4 winner, it gets exported to the website portrait slot (webp + responsive sizes, verified in the site frame).",
+        "Full prompt-system analysis and roadmap: Documents/Deandos/Share/SQUIGGY-PROMPT-ROADMAP-2026-12-21.md (185 ratings / 107 notes across all Squiggy images).",
+    ]},
     {"title": "Watch items", "bullets": [
         "Cap: sources show a tan cap; the target is a plain black cap worn backwards with no lettering. At low strength the source colour may persist — judge it in the candidates.",
         "Smile: at 0.25 the expression may stay smaller than the big closed-mouth smile target; higher strengths enlarge it but drift the likeness. That trade-off is what the ladder is for.",

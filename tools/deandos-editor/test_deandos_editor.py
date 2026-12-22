@@ -335,5 +335,64 @@ class TokenPersistenceTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
 
 
+
+class ParseToleranceTests(unittest.TestCase):
+    def test_extra_trailing_brace_still_parses(self):
+        text = '{"reply": "ok", "edits": [{"path": "js/main.js", "find": "a", "replace": "b"}]}}'
+        reply, edits = ed.parse_edits(text)
+        self.assertEqual(reply, "ok")
+        self.assertEqual(len(edits), 1)
+
+    def test_src_prefix_path_is_normalized(self):
+        with tempfile.TemporaryDirectory() as d:
+            site = Path(d) / "site"
+            f = site / "src" / "css" / "style.css"
+            f.parent.mkdir(parents=True)
+            f.write_text(".hero { color: red; }\n")
+            valid, rejected = ed.validate_edits(
+                [{"path": "src/css/style.css", "find": ".hero { color: red; }", "replace": ".hero { color: blue; }"}],
+                site=site)
+            self.assertEqual(rejected, [])
+            self.assertEqual(valid[0]["path"], "css/style.css")
+
+
+class ConstraintTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name) / "site"
+        css = self.site / "src" / "css" / "style.css"
+        css.parent.mkdir(parents=True)
+        css.write_text(
+            "@font-face { font-family: Raleway; src: url(../fonts/raleway.woff2); }\n"
+            ":root { --ink: #111111; }\n"
+            ".site-header { border-bottom: 3px solid var(--ink); }\n"
+            ".hero { border-bottom: 3px solid var(--ink); }\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_invented_hex_is_a_violation(self):
+        edits = [{"path": "css/style.css", "find": ".hero { border-bottom: 3px solid var(--ink); }",
+                  "replace": ".hero { border-bottom: 3px solid #000000; }"}]
+        v = ed.constraint_violations("add a border around the Hero section", edits, site=self.site)
+        self.assertTrue(any("invented colour" in x["error"] for x in v), v)
+
+    def test_wrong_target_is_a_violation(self):
+        edits = [{"path": "css/style.css", "find": ".site-header { border-bottom: 3px solid var(--ink); }",
+                  "replace": ".site-header { border-bottom: 3px solid var(--ink); border-top: 3px solid var(--ink); }"}]
+        v = ed.constraint_violations("add a border around the Hero section", edits, site=self.site)
+        self.assertTrue(any("target mismatch" in x["error"] for x in v), v)
+
+    def test_font_face_edit_is_a_violation(self):
+        edits = [{"path": "css/style.css", "find": "font-family: Raleway", "replace": "font-family: Arial"}]
+        v = ed.constraint_violations("change the font", edits, site=self.site)
+        self.assertTrue(any("@font-face" in x["error"] or "invented font" in x["error"] for x in v), v)
+
+    def test_good_hero_edit_passes(self):
+        edits = [{"path": "css/style.css", "find": ".hero { border-bottom: 3px solid var(--ink); }",
+                  "replace": ".hero { border-bottom: 3px solid var(--ink); border-top: 3px solid var(--ink); }"}]
+        self.assertEqual(ed.constraint_violations("add a border around the Hero section", edits, site=self.site), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

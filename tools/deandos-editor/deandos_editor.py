@@ -165,7 +165,7 @@ def parse_edits(text):
     start, end = t.find("{"), t.rfind("}")
     if start >= 0 and end > start:
         try:
-            obj = json.loads(t[start:end + 1])
+            obj, _idx = json.JSONDecoder().raw_decode(t[start:])
             if isinstance(obj, dict):
                 edits = obj.get("edits") or []
                 edits = [e for e in edits if isinstance(e, dict)] if isinstance(edits, list) else []
@@ -229,7 +229,9 @@ def validate_edits(edits, site=None):
     site = Path(site) if site else SITE
     valid, rejected = [], []
     for e in edits or []:
-        rel = str(e.get("path") or "")
+        rel = str(e.get("path") or "").strip().lstrip("/")
+        if rel.startswith("src/"):
+            rel = rel[4:]  # models often prefix paths with src/; editor paths are relative to src/
         find = e.get("find")
         repl = e.get("replace")
         try:
@@ -384,10 +386,16 @@ def _prepare_asset_bytes(source, dest_suffix):
 
 
 def _css_background_candidates(site, prompt):
-    """Background-url declarations in src/css/style.css, scored against prompt keywords."""
+    """Background candidates in src/css/style.css, scored against prompt keywords.
+
+    Handles indirect backgrounds too: .hero uses `background: var(--hero-bg)`, while the
+    URL lives in the :root definition. Such candidates edit the DEFINITION line (keeping
+    the variable name and the use site), which is how the site is structured.
+    """
     css = Path(site) / "src" / "css" / "style.css"
     if not css.exists():
         return []
+    lines = css.read_text(encoding="utf-8", errors="ignore").splitlines()
     words = set(re.findall(r"[a-z0-9-]+", prompt.lower()))
     synonyms = {"navigation": {"nav", "header"}, "nav": {"navigation", "header"},
                 "header": {"nav"}, "top": {"header"}, "bar": {"header", "nav"},
@@ -395,19 +403,58 @@ def _css_background_candidates(site, prompt):
     expanded = set(words)
     for w in list(words):
         expanded |= synonyms.get(w, set())
+    # custom properties defined with a url(): --hero-bg -> (line, old_url)
+    var_defs = {}
+    for no, line in enumerate(lines, 1):
+        m = re.search(r"(--[a-z0-9-]+)\s*:\s*[^;]*url\(\s*[\"']?([^\"')]+)[\"']?\s*\)", line)
+        if m:
+            var_defs[m.group(1)] = {"line_no": no, "line": line.rstrip("\n"), "old_url": m.group(2).strip()}
+    # Selected-element identity from the preview picker ("class \"hero\" id \"home\" CSS path section#home")
+    # outranks incidental words in the page text that ride along in the same prompt.
+    sel_classes = set()
+    for m in re.finditer(r'class\s*[= ]\s*"([^"]+)"', prompt):
+        sel_classes.update(m.group(1).split())
+    sel_ids = set(re.findall(r'id\s*[= ]\s*"([^"]+)"', prompt))
+    for m in re.finditer(r'CSS path\s+(\S+)', prompt):
+        for cls in re.findall(r'\.([a-z0-9_-]+)', m.group(1)): sel_classes.add(cls)
+        for idv in re.findall(r'#([a-z0-9_-]+)', m.group(1)): sel_ids.add(idv)
+    def selection_bonus(selector_text):
+        bonus = 0
+        for cls in sel_classes:
+            if f".{cls}" in selector_text: bonus += 40
+        for idv in sel_ids:
+            if f"#{idv}" in selector_text: bonus += 40
+        return bonus
     out, selector = [], ""
-    for no, line in enumerate(css.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+    for no, line in enumerate(lines, 1):
         stripped = line.strip()
         if stripped.endswith("{") and not stripped.startswith("@"):
             selector = stripped[:-1].strip()
+        sel_words = set(re.findall(r"[a-z0-9]+", selector.lower())) | {selector.lower().lstrip(".#:@")}
         m = re.search(r'url\(\s*["\']?([^"\')]+)["\']?\s*\)', line)
         if m and ("background" in line):
-            sel_words = set(re.findall(r"[a-z0-9]+", selector.lower())) | {selector.lower().lstrip(".#:@")}
-            score = len(expanded & sel_words) * 10 + (5 if selector.lower() in prompt.lower() else 0)
+            score = len(expanded & sel_words) * 10 + selection_bonus(selector) + (5 if selector.lower() in prompt.lower() else 0)
             out.append({"selector": selector, "line_no": no, "line": line.rstrip("\n"),
+                        "edit_line": line.rstrip("\n"), "var_name": None,
                         "old_url": m.group(1).strip(), "score": score})
-    return sorted(out, key=lambda c: (-c["score"], c["line_no"]))
-
+        vm = re.search(r"background[^;]*var\((--[a-z0-9-]+)\)", line)
+        if vm and vm.group(1) in var_defs:
+            d = var_defs[vm.group(1)]
+            var_words = set(re.findall(r"[a-z0-9]+", vm.group(1).lower()))
+            score = len(expanded & sel_words) * 10 + len(expanded & var_words) * 6 + selection_bonus(selector) \
+                + (40 if any(c in var_words for c in sel_classes) else 0) \
+                + (5 if selector.lower() in prompt.lower() else 0)
+            out.append({"selector": selector, "line_no": no, "line": line.rstrip("\n"),
+                        "edit_line": d["line"], "var_name": vm.group(1),
+                        "old_url": d["old_url"], "score": score})
+    # de-dupe by edit target + old url: prefer the var-resolved candidate (keeps the design system intact)
+    best_by_key = {}
+    for c in out:
+        key = (c["edit_line"], c["old_url"])
+        cur = best_by_key.get(key)
+        if cur is None or c["score"] > cur["score"] or (c["score"] == cur["score"] and c.get("var_name") and not cur.get("var_name")):
+            best_by_key[key] = c
+    return sorted(best_by_key.values(), key=lambda c: (-c["score"], c["line_no"]))
 
 def plan_image_replacement(prompt, site=None):
     """Deterministic proposal for image/background replacement requests. None when not applicable."""
@@ -446,13 +493,14 @@ def plan_image_replacement(prompt, site=None):
     # CSS lives in src/css/, so the URL is relative to that folder.
     css_rel = "css/style.css"
     new_url = "../" + dest_rel
-    find_line = best["line"]
+    find_line = best.get("edit_line") or best["line"]
     replace_line = re.sub(r'url\(\s*["\']?[^"\')]+["\']?\s*\)', f'url("{new_url}")', find_line, count=1)
     edit = {"path": css_rel, "find": find_line.strip(), "replace": replace_line.strip()}
     asset = {"source": str(source), "dest": dest_rel,
              "note": f"Copy {source.name} into the site as src/{dest_rel} and point {best['selector']} at it."}
+    via = f" (through {best['var_name']})" if best.get("var_name") else ""
     reply = (f"I found {source.name}. Proposed: copy it into the site as src/{dest_rel} and update the "
-             f"{best['selector']} background. Review the diff below, then press Apply — nothing is copied or changed until you approve.")
+             f"{best['selector']} background{via}. Review the diff below, then press Apply — nothing is copied or changed until you approve.")
     return {"reply": reply, "edits": [edit], "assets": [asset], "rejected": []}
 
 
@@ -817,6 +865,158 @@ def build_messages(history, file_context):
     return msgs
 
 
+_CONTEXT_SELECTOR = None
+
+
+def _load_context_selector():
+    global _CONTEXT_SELECTOR
+    if _CONTEXT_SELECTOR is not None:
+        return _CONTEXT_SELECTOR
+    import importlib.util
+    path = Path.home() / "Documents" / "Default Project" / "tools" / "deandos-context" / "context_selector.py"
+    try:
+        spec = importlib.util.spec_from_file_location("lenny_deandos_context_selector", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _CONTEXT_SELECTOR = mod
+    except Exception:
+        _CONTEXT_SELECTOR = False
+    return _CONTEXT_SELECTOR or None
+
+
+def _selector_file_context(prompt, file_context, site=None):
+    """Excerpts from the local Deandos context selector for files not already open.
+
+    This is what lets HTML/JS requests work without the owner opening the right file:
+    the selector ranks likely files/lines locally, and only those excerpts are attached.
+    """
+    site = Path(site) if site else SITE
+    mod = _load_context_selector()
+    if not mod:
+        return {}
+    try:
+        selection = mod.select(prompt, top=4)
+    except Exception:
+        return {}
+    out = {}
+    for cand in selection.get("candidates", []):
+        rel = cand.get("path", "")
+        if rel in (file_context or {}) or rel in out:
+            continue
+        path = site / rel
+        if not path.exists() or path.suffix.lower() not in ALLOWED_EXTS:
+            continue
+        m = re.match(r"(\d+)-(\d+)", str(cand.get("lines", "")))
+        if not m:
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        a, b = int(m.group(1)), int(m.group(2))
+        out[rel] = "\n".join(lines[max(0, a - 1):b])
+    return out
+
+
+_GENERIC_FONTS = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui",
+                  "ui-serif", "ui-sans-serif", "ui-monospace", "inherit", "initial", "unset"}
+
+
+def constraint_violations(prompt, edits, site=None):
+    """Hard guardrails on LLM proposals. Returns [{path,error,find}] for offending edits."""
+    site = Path(site) if site else SITE
+    low = (prompt or "").lower()
+    violations = []
+    edits = edits or []
+    # Target mismatch for CSS edits: hero -> .hero, footer -> .site-footer, header/top bar -> .site-header
+    css_edits = [e for e in edits if str(e.get("path", "")).endswith(".css")]
+    for pat, sel in [(r"\bhero\b", ".hero"), (r"\bfooter\b", ".site-footer"),
+                     (r"\bheader\b|top bar", ".site-header")]:
+        if re.search(pat, low) and css_edits and not any(sel in (e.get("find") or "") or sel in (e.get("replace") or "") for e in css_edits):
+            violations.append({"path": css_edits[0].get("path", ""), "find": (css_edits[0].get("find") or "")[:80],
+                               "error": f"target mismatch: the request names {sel} but the edits do not touch it"})
+    for e in edits:
+        rel = str(e.get("path") or "")
+        find = e.get("find") or ""
+        repl = e.get("replace") or ""
+        try:
+            content = (_resolve_in(site, rel) if site != SITE else resolve_src(rel)).read_text(encoding="utf-8")
+        except Exception:
+            continue
+        def bad(msg):
+            violations.append({"path": rel, "find": find[:80], "error": msg})
+        # protected @font-face blocks stay untouched
+        try:
+            start, end, _actual, _flex = locate_find(content, find)
+            for fm in re.finditer(r"@font-face\s*\{[^}]*\}", content):
+                if start < fm.end() and end > fm.start():
+                    bad("edit touches a protected @font-face block")
+                    break
+        except Exception:
+            pass
+        # custom property definitions may change value only when asked; never remove/rename one
+        removed_defs = set(re.findall(r"(--[a-z0-9-]+)\s*:", find)) - set(re.findall(r"(--[a-z0-9-]+)\s*:", repl))
+        if removed_defs:
+            bad(f"removes custom property definition(s) {sorted(removed_defs)}; keep the name and change only the value if asked")
+        # invented hex colours (allowed only if already in the file or named in the request)
+        for hx in re.findall(r"#[0-9a-fA-F]{3,8}\b", repl):
+            if hx.lower() not in content.lower() and hx.lower() not in low:
+                bad(f"invented colour {hx}; use an existing colour or var(--...) from the file, or the exact hex named in the request")
+        # invented font families
+        declared = set()
+        for block in re.findall(r"@font-face\s*\{([^}]*)\}", content):
+            fm = re.search(r"font-family\s*:\s*([^;]+)", block)
+            if fm:
+                declared.add(fm.group(1).strip().strip("\"'").lower())
+        for decl in re.findall(r"font-family\s*:\s*([^;}]+)", repl):
+            for part in decl.split(","):
+                name = part.strip().strip("\"'")
+                lname = name.lower()
+                if not name or lname.startswith("var(") or lname in _GENERIC_FONTS:
+                    continue
+                if lname in declared or lname in content.lower() or lname in low:
+                    continue
+                bad(f"invented font family {name}; use a declared @font-face family or var(--...)")
+    return violations
+
+
+def _proposal_once(messages, file_context, prompt_for_constraints):
+    text = llm_chat(messages, file_context)
+    reply, edits = parse_edits(text)
+    valid, rejected = validate_edits(edits)
+    violations = constraint_violations(prompt_for_constraints, valid)
+    if violations:
+        bad_keys = {(v.get("path"), v.get("find")) for v in violations}
+        valid = [e for e in valid if (e.get("path"), (e.get("find") or "")[:80]) not in bad_keys]
+        rejected = rejected + [{"path": v.get("path", ""), "error": v.get("error", "")} for v in violations]
+    return reply, valid, rejected, text
+
+
+def llm_chat_repaired(messages, file_context):
+    """Local-model proposal with one automatic repair retry when validation fails."""
+    last_user = next((str(m.get("content") or "") for m in reversed(messages or [])
+                      if isinstance(m, dict) and m.get("role") == "user"), "")
+    reply, valid, rejected, text = _proposal_once(messages, file_context, last_user)
+    if not rejected:
+        return reply, valid, rejected
+    problems = "; ".join(f"{r.get('path','')}: {r.get('error','')}" for r in rejected)[:1200]
+    repair = (
+        "Your previous JSON proposal was rejected and must be corrected. Problems: " + problems + "\n"
+        "Reply with ONLY corrected JSON {\"reply\": ..., \"edits\": [...]}. Copy find text character-for-character "
+        "from FILE CONTEXT and preserve line breaks (prefer a snippet within one physical line). Use only selectors, "
+        "colours, fonts and var(--...) values already in the files or named in the request; never invent hex codes, "
+        "font families or file names. Target exactly the selector/element named in the request. "
+        "If you cannot do it correctly, reply with edits=[] and say which file/selector is missing."
+    )
+    retry_messages = list(messages or []) + [{"role": "assistant", "content": text},
+                                             {"role": "user", "content": repair}]
+    reply2, valid2, rejected2, _text2 = _proposal_once(retry_messages, file_context, last_user)
+    if valid2 or len(rejected2) < len(rejected):
+        return reply2, valid2, rejected2
+    return reply, valid, rejected
+
+
+
 def llm_chat(history, file_context):
     payload = {"model": llm_model(), "messages": build_messages(history, file_context),
                "temperature": 0.2, "max_tokens": 1400, "stream": False}
@@ -956,6 +1156,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, {"reply": border["reply"], "edits": valid,
                                             "assets": [], "rejected": rejected})
                 file_context = dict(data.get("fileContext") or {})
+                for rel, excerpt in _selector_file_context(last_user, file_context).items():
+                    file_context.setdefault(rel, excerpt)
                 if "css/style.css" not in file_context:
                     excerpt = _relevant_css_context(last_user)
                     if excerpt:
@@ -963,9 +1165,7 @@ class Handler(BaseHTTPRequestHandler):
                 # When style.css IS in fileContext the full text is kept here;
                 # build_messages/_context_for_file excerpt it by selector
                 # instead of the old flat 5000-char cut that dropped .hero.
-                text = llm_chat(messages, file_context)
-                reply, edits = parse_edits(text)
-                valid, rejected = validate_edits(edits)
+                reply, valid, rejected = llm_chat_repaired(messages, file_context)
                 _log_event("chat", {"source": "llm", "prompt": last_user[:2000],
                                     "reply": reply[:1000],
                                     "edits": [v.get("path") for v in valid], "rejected": rejected})

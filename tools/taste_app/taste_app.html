@@ -53,7 +53,13 @@ h3{margin:18px 0 8px;font-size:13px;font-weight:700;letter-spacing:.04em;text-tr
 .btn.on{background:var(--ok);color:#fff;border-color:transparent}
 .btn.bad{background:var(--bad);color:#fff;border-color:transparent}
 .btn.danger-ghost{background:transparent;color:var(--bad);border-color:var(--bad);box-shadow:none}
-.btn.free.on{background:#38618c} .btn.excl.on{background:var(--bad)}
+.btn.free.on{background:#38618c}
+/* Memory-refusal panel: fixed light surface, so pin dark readable text in both colour schemes. */
+#memPanel{color:#33261a}
+#memPanel .hint{color:#6b5540}
+#memPanel .btn:not(.ghost){background:#7a4a1c;color:#fff;border-color:#7a4a1c}
+#memPanel .btn.ghost{color:#33261a;border-color:#9a7b57;background:rgba(255,255,255,.65)}
+#memPanel .btn.ghost:hover{background:#fff} .btn.excl.on{background:var(--bad)}
 .btn:focus-visible,nav a:focus-visible{outline:3px solid rgba(179,137,0,.55);outline-offset:2px}
 input,select,textarea{font:inherit;font-size:14px;border:1px solid var(--line2);border-radius:11px;
   padding:8px 11px;background:var(--bg);color:var(--ink);transition:border-color .15s,box-shadow .15s}

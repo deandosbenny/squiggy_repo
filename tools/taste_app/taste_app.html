@@ -213,7 +213,7 @@ details.howto li{margin-bottom:6px}
 
 <div class="card" id="generate">
   <p class="eyebrow">Create</p><h2>Generate a candidate</h2>
-  <p class="hint">Describe the scene; the house style above does the rest. Include a cat in your text if you want one — nothing is added automatically. Names of characters or franchises are refused. Runs locally on CPU, one at a time (8 steps is the sweet spot for this model).</p>
+  <p class="hint">Describe the scene; the house style above does the rest. Include a cat in your text if you want one — nothing is added automatically. Names of characters or franchises are refused. Runs locally on the RTX GPU, one at a time (8 steps is the sweet spot for this model).</p>
   <textarea id="gCtx" rows="2" style="width:100%" placeholder="e.g. a cat on a windowsill above a market street, morning light"></textarea>
   <div class="row" style="margin-top:10px">
     <label class="hint">Size <select id="gSize"><option value="384">384 px (fast)</option><option value="512">512 px (sharper)</option></select></label>
@@ -225,6 +225,12 @@ details.howto li{margin-bottom:6px}
   <div id="genBox" style="display:none;margin-top:14px">
     <div class="progress-track"><div id="genBar" class="progress-fill"></div></div>
     <div id="genText" class="hint" style="margin-top:6px"></div>
+  </div>
+  <div id="memPanel" style="display:none;margin-top:12px;border:2px solid #b45a1b;border-radius:10px;padding:10px 12px;background:#fff8ee">
+    <strong>Not enough free memory to start safely</strong>
+    <div id="memMsg" class="hint" style="margin-top:6px"></div>
+    <div id="memActions" class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"></div>
+    <div class="hint" style="margin-top:6px">Stopping a local model server is safe — restart it later from Lenny Hub. Nothing else is closed. If there is nothing to stop, close heavy apps or reboot, then try again.</div>
   </div>
   <div id="gStatus" class="hint" style="margin-top:8px"></div>
   <div class="row" style="margin-top:6px;gap:12px">
@@ -596,10 +602,36 @@ function showProgress(s){const box=$('genBox');const busy=s.state==='running';$(
   box.style.display='block';const p=s.progress||{percent:0,step:0,total:null,eta:null};
   $('genBar').style.width=(p.percent||0)+'%';
   $('genText').textContent=`Generating ${s.run}: step ${p.step} of ${p.total??'?'} (${p.percent||0}%)`+(p.eta?` · about ${p.eta} left`:'')+(s.elapsed!=null?` · ${s.elapsed}s elapsed`:'')+'. The Generate button unlocks when this finishes.'}
-async function generate(){if(genTimer&&$('genBtn').disabled){return}const context=$('gCtx').value.trim();const seed=$('gSeed').value.trim();
-  const r=await api('/api/generate',{context,size:$('gSize').value,steps:parseInt($('gSteps').value,10),include_cat:false,seed:seed||null,pattern:$('gPattern').checked});
+function hideMemPanel(){$('memPanel').style.display='none'}
+function showMemPanel(r,payload){
+  const panel=$('memPanel'); panel.style.display='block'; panel.scrollIntoView({block:'nearest'});
+  $('memMsg').textContent=r.message||'The memory guard refused to start.';
+  const box=$('memActions'); box.innerHTML='';
+  (r.blockers||[]).forEach(b=>{
+    const btn=document.createElement('button'); btn.className='btn';
+    btn.textContent=`Stop ${b.label} (${b.rss_gb} GB) and generate`;
+    btn.onclick=async()=>{
+      btn.disabled=true; btn.textContent='Stopping…';
+      const s2=await api('/api/generate/stop-blocker',{pid:b.pid,start:b.start});
+      if(!s2.ok){alert(s2.message||'Could not stop that server');btn.disabled=false;btn.textContent=`Stop ${b.label} (${b.rss_gb} GB) and generate`;return}
+      hideMemPanel(); await startGeneration(payload);
+    };
+    box.appendChild(btn);
+  });
+  const retry=document.createElement('button'); retry.className='btn ghost'; retry.textContent='Try again';
+  retry.onclick=async()=>{hideMemPanel();await startGeneration(payload)}; box.appendChild(retry);
+  const dismiss=document.createElement('button'); dismiss.className='btn ghost'; dismiss.textContent='Dismiss';
+  dismiss.onclick=hideMemPanel; box.appendChild(dismiss);
+}
+async function startGeneration(payload){
+  const r=await api('/api/generate',payload);
+  if(r.code==='memory_refusal'){showMemPanel(r,payload);return}
   if(!r.ok){alert(r.message||'Could not start');return}
-  pollGen()}
+  hideMemPanel(); pollGen();
+}
+async function generate(){if(genTimer&&$('genBtn').disabled){return}const context=$('gCtx').value.trim();const seed=$('gSeed').value.trim();
+  hideMemPanel();
+  await startGeneration({context,size:$('gSize').value,steps:parseInt($('gSteps').value,10),include_cat:false,seed:seed||null,pattern:$('gPattern').checked});}
 let genTimer=null;
 function pollGen(){clearInterval(genTimer);const tick=async()=>{const s=await get('/api/generate/status');showProgress(s);
   if(s.state!=='running'){clearInterval(genTimer);genTimer=null;await load();api('/api/raw/sync',{})}};tick();genTimer=setInterval(tick,2000)}

@@ -151,6 +151,74 @@ def other_model_processes(exclude_pids=None):
     return found
 
 
+def model_process_start(pid):
+    """Start-time field (clock ticks) identifying one process instance, or None."""
+    try:
+        raw = Path(f"/proc/{pid}/stat").read_text()
+        return int(raw.rsplit(")", 1)[1].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def stoppable_blockers():
+    """Resident local model servers Squiggy can offer to stop (verified, by pid+start)."""
+    out = []
+    for proc in other_model_processes():
+        if proc["kind"] not in ("llama-server", "ollama"):
+            continue
+        parts = _proc_parts(proc["pid"])
+        port = None
+        for i, tok in enumerate(parts):
+            if tok == "--port" and i + 1 < len(parts):
+                try: port = int(parts[i + 1])
+                except ValueError: pass
+            elif tok.startswith("--port="):
+                try: port = int(tok.split("=", 1)[1])
+                except ValueError: pass
+        labels = {8793: "the shared local model server (port 8793)",
+                  8794: "Lenny Local LLM (port 8794)"}
+        out.append({"pid": proc["pid"], "start": model_process_start(proc["pid"]),
+                    "kind": proc["kind"], "port": port, "rss_gb": proc["rss_gb"],
+                    "label": labels.get(port, f"a local model server (pid {proc['pid']})")})
+    return out
+
+
+def stop_model_process(pid, start, grace_s=6.0):
+    """Stop one verified local model server. Raises ValueError when it is not provably that process."""
+    import time as _time
+    if pid == os.getpid() or pid in _ancestor_pids():
+        raise ValueError("refusing to stop this process tree")
+    if model_process_start(pid) is None or model_process_start(pid) != int(start):
+        raise ValueError("that process has changed or already exited; refresh and try again")
+    try:
+        if Path(f"/proc/{pid}").stat().st_uid != os.getuid():
+            raise ValueError("not your process")
+    except OSError:
+        raise ValueError("that process has already exited")
+    if _classify(_proc_parts(pid)) not in ("llama-server", "ollama"):
+        raise ValueError("that is not a local model server")
+    def _gone():
+        if model_process_start(pid) != int(start):
+            return True
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+            return state == "Z"  # zombie: terminated, parent has not reaped it yet
+        except (OSError, IndexError):
+            return True
+    os.kill(pid, 15)
+    deadline = _time.time() + grace_s
+    while _time.time() < deadline:
+        if _gone():
+            return "SIGTERM (clean stop)"
+        _time.sleep(0.25)
+    if not _gone():
+        os.kill(pid, 9)
+        _time.sleep(0.5)
+        return f"SIGKILL after no exit within {grace_s:g}s"
+    return "SIGTERM (clean stop)"
+
+
+
 def order_blocks(order=9, buddyinfo=None):
     """Free blocks of 2**order pages (order 9 = 2 MB) summed over all zones (/proc/buddyinfo)."""
     try:

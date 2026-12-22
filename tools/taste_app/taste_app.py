@@ -292,6 +292,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, result)
             if self.path == "/api/selections/save":
                 return self._json(200, taste.save_selection(data.get("name", "")))
+            if self.path == "/api/generate/stop-blocker":
+                how = generate.memguard.stop_model_process(int(data.get("pid") or 0), int(data.get("start") or 0))
+                return self._json(200, {"ok": True, "how": how, "pid": int(data.get("pid") or 0),
+                                        "blockers": generate.memguard.stoppable_blockers()})
             if self.path == "/api/generate":
                 return self._json(200, generate.start(data.get("context", ""), str(data.get("size", "384")),
                                                       int(data.get("steps", 8)), bool(data.get("include_cat", False)),
@@ -305,6 +309,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/placeholder":
                 return self._json(200, features.placeholder_export(data.get("key", ""), data.get("slot", ""),
                                                                    data.get("name", "")))
+        except generate.memguard.MemoryRefusal as exc:
+            return self._json(409, {"ok": False, "code": "memory_refusal", "message": str(exc),
+                                    "blockers": generate.memguard.stoppable_blockers()})
         except (ValueError, KeyError, FileNotFoundError) as exc:
             return self._json(400, {"ok": False, "message": str(exc)})
         self._json(404, {"ok": False, "message": "not found"})

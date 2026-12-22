@@ -81,8 +81,6 @@ class RunModeTests(unittest.TestCase):
         self.assertTrue(ran)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 
 class GpuSafeguardTests(unittest.TestCase):
@@ -150,3 +148,38 @@ class ClassifyTests(unittest.TestCase):
         import memguard
         self.assertEqual(memguard._classify(["timeout", "900", "/x/sd-cli", "-p", "y"]), "sd-cli")
         self.assertEqual(memguard._classify(["env", "LD_LIBRARY_PATH=/x", "/x/llama-server"]), "llama-server")
+
+
+class StopBlockerTests(unittest.TestCase):
+    def _spawn_fake_server(self):
+        import subprocess, tempfile, textwrap
+        from pathlib import Path
+        d = Path(tempfile.mkdtemp(prefix="fake-llama-"))
+        script = d / "llama-server"
+        shutil = __import__("shutil")
+        shutil.copy(shutil.which("sleep"), script)
+        proc = subprocess.Popen([str(script), "60"])
+        return proc
+
+    def test_stoppable_blocker_lifecycle(self):
+        import memguard
+        proc = self._spawn_fake_server()
+        try:
+            import time as _t
+            _t.sleep(0.5)
+            blockers = [b for b in memguard.stoppable_blockers() if b["pid"] == proc.pid]
+            self.assertEqual(len(blockers), 1, blockers)
+            self.assertIsNone(blockers[0]["port"])  # fake binary has no --port arg
+            with self.assertRaises(ValueError):
+                memguard.stop_model_process(proc.pid, blockers[0]["start"] + 1)
+            self.assertIsNone(proc.poll())
+            how = memguard.stop_model_process(proc.pid, blockers[0]["start"])
+            self.assertIn("SIGTERM", how)
+            proc.wait(timeout=10)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

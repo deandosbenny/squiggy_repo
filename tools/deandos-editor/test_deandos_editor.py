@@ -219,6 +219,101 @@ class SquiggleRemovalTests(unittest.TestCase):
 
 
 
+class HeroBorderTests(unittest.TestCase):
+    """Regression for 2026-12-22: 'black border around the Hero section' was
+    applied to .site-header because the CSS context never contained .hero."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name) / "site"
+        css = self.site / "src" / "css" / "style.css"
+        css.parent.mkdir(parents=True)
+        css.write_text(
+            ":root {\n  --ink: #111111;\n  --hero-bg: url(\"../img/ui/hero-background.webp\") repeat;\n}\n"
+            ".site-header {\n  background: var(--paper);\n  border-bottom: 3px solid var(--ink);\n}\n"
+            ".site-main:has(.hero) {\n  padding-left: 0;\n}\n"
+            ".hero {\n  position: relative;\n  background: var(--hero-bg);\n  border-bottom: 3px solid var(--ink);\n}\n"
+            ".hero-panel {\n  border: 3px solid var(--ink);\n}\n")
+        (self.site / "src" / "index.njk").write_text('<section class="hero" id="home">\n  <div class="hero-panel">x</div>\n</section>\n')
+        self.css = css
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_excerpt_contains_hero_rule_not_just_hero_bg_var(self):
+        excerpt = ed._relevant_css_context("add a black border around the Hero section", site=self.site)
+        self.assertIn(".hero {", excerpt)
+        hero_block = excerpt[excerpt.index(".hero {"):]
+        self.assertIn("border-bottom: 3px solid var(--ink);", hero_block.split("}")[0])
+        self.assertIn(".hero-panel", excerpt)
+
+    def test_plan_adds_border_top_to_hero_only(self):
+        plan = ed.plan_hero_border("add a black border around the Hero section", site=self.site)
+        self.assertIsNotNone(plan)
+        self.assertIn(".hero {", plan["edits"][0]["find"])
+        self.assertIn("border-top: 3px solid var(--ink);", plan["edits"][0]["replace"])
+        res = ed.apply_edits(plan["edits"], site=self.site,
+                             backup_root=Path(self.tmp.name) / "backups", run_build=False)
+        text = self.css.read_text()
+        self.assertIn(".hero {\n  position: relative;\n  background: var(--hero-bg);\n"
+                      "  border-bottom: 3px solid var(--ink);\n  border-top: 3px solid var(--ink);\n}", text)
+        self.assertNotIn("border-top", text.split(".hero {")[0])  # header untouched
+
+    def test_plan_skips_panel_removal_and_other_colours(self):
+        self.assertIsNone(ed.plan_hero_border("add a black border around the hero panel card", site=self.site))
+        self.assertIsNone(ed.plan_hero_border("remove the black border around the hero section", site=self.site))
+        self.assertIsNone(ed.plan_hero_border("add a red border around the hero section", site=self.site))
+        self.assertIsNone(ed.plan_hero_border("add a black border around the header", site=self.site))
+
+    def test_validate_annotates_enclosing_selector_and_line(self):
+        valid, rejected = ed.validate_edits(
+            [{"path": "css/style.css",
+              "find": "background: var(--hero-bg);\n  border-bottom: 3px solid var(--ink);",
+              "replace": "background: var(--hero-bg);\n  border-bottom: 3px solid var(--ink);\n  border-top: 3px solid var(--ink);"}],
+            site=self.site)
+        self.assertEqual(rejected, [])
+        self.assertEqual(valid[0].get("context"), ".hero {")
+        self.assertEqual(valid[0].get("line"), 14)
+
+    def test_long_css_context_keeps_hero_rule(self):
+        # .hero sits past the old 5000-char cut; selector excerpt must keep it.
+        pad = "/* " + ("x" * 12000) + " */\n"
+        long_css = (".site-header {\n  border-bottom: 3px solid var(--ink);\n}\n" + pad
+                    + ".hero {\n  background: var(--hero-bg);\n  border-bottom: 3px solid var(--ink);\n}\n")
+        old_site = ed.SITE
+        try:
+            msgs = ed.build_messages(
+                [{"role": "user", "content": "add a black border around the Hero section"}],
+                {"css/style.css": long_css})
+        finally:
+            ed.SITE = old_site
+        self.assertIn(".hero {", msgs[0]["content"])
+
+    def test_locate_preview_home_hero(self):
+        info = {"page": "/preview/", "tag": "section", "text": "", "alt": "", "src": "",
+                "href": "", "id": "home", "cls": "hero", "css": "section.hero"}
+        res = PL.locate(info, self.site)
+        paths = [c["path"] for c in res["candidates"]]
+        self.assertIn("index.njk", paths)
+        self.assertIn("css/style.css", paths)
+        css_cand = next(c for c in res["candidates"] if c["path"] == "css/style.css")
+        self.assertEqual(css_cand["line"], 12)  # the .hero rule, not :has(.hero) on line 10
+
+    def test_chat_log_event_written(self):
+        old = ed.EDITOR_LOG
+        log = Path(self.tmp.name) / "state" / "chat-log.jsonl"
+        ed.EDITOR_LOG = log
+        try:
+            ed._log_event("chat", {"source": "hero-border", "prompt": "add a black border around the Hero section"})
+        finally:
+            ed.EDITOR_LOG = old
+        import json as _json
+        rec = _json.loads(log.read_text().splitlines()[0])
+        self.assertEqual(rec["event"], "chat")
+        self.assertEqual(rec["source"], "hero-border")
+        self.assertIn("Hero", rec["prompt"])
+
+
 class TokenPersistenceTests(unittest.TestCase):
     def test_token_is_stable_and_private(self):
         import os, stat, tempfile

@@ -76,6 +76,14 @@ def _norm(s):
 
 
 def _line_of(text, needle):
+    # For a class needle (".hero") prefer the line that STARTS the rule
+    # (^.hero followed by space/{/:) over the first substring anywhere --
+    # ".site-main:has(.hero)" contains ".hero" but is not the .hero rule,
+    # and ".hero-panel" must not count as the .hero rule either.
+    if needle.startswith("."):
+        m = re.search(r"(?m)^" + re.escape(needle) + r"(?=[\s:{])", text)
+        if m:
+            return text[:m.start()].count("\n") + 1
     i = text.find(needle)
     return text[:i].count("\n") + 1 if i >= 0 else None
 
@@ -105,6 +113,12 @@ def locate(info, site, max_hits=5):
                 line[rel] = ln
 
     page = (info.get("page") or "/").split("?")[0]
+    # The preview is served under /preview/ on the editor origin, so the
+    # home page arrives as "/preview/" (parts == ["preview"]) and used to
+    # miss the index.njk home-page candidate entirely. Strip the prefix so
+    # locate() sees the real site path.
+    if page == "/preview" or page.startswith("/preview/"):
+        page = "/" + page[len("/preview"):].lstrip("/")
     parts = [x for x in page.strip("/").split("/") if x]
     if not parts:
         add("index.njk", 3, "home page template")

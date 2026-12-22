@@ -48,6 +48,8 @@ PORT = int(os.environ.get("DEANDOS_EDITOR_PORT", "8802"))
 LLM_URL = (os.environ.get("DEANDOS_EDITOR_LLM_URL") or _configured("llm_url")
            or "http://127.0.0.1:8794/v1").rstrip("/")
 BACKUPS = Path(os.environ.get("DEANDOS_EDITOR_BACKUPS", str(Path.home() / "Documents/Deandos/editor-backups")))
+EDITOR_LOG = Path(os.environ.get("DEANDOS_EDITOR_LOG",
+                                  str(Path.home() / ".local/state/deandos-editor/chat-log.jsonl")))
 def _load_or_create_token():
     """Persistent editor write token (mode 600).
 
@@ -76,6 +78,29 @@ def _load_or_create_token():
 
 
 TOKEN = _load_or_create_token()
+
+
+def _log_event(kind, data):
+    """Append one JSON line to the local chat/apply audit log (best effort).
+
+    Before this existed, Editor prompts were unrecoverable after the fact:
+    history lived only in the browser page's memory, request logging was
+    disabled, and the llama.cpp log records no prompt text -- so a wrong-rule
+    edit (2026-12-22 hero border applied to .site-header) could not be
+    traced to the prompt that produced it. Local only, mode 600 when possible.
+    """
+    try:
+        EDITOR_LOG.parent.mkdir(parents=True, exist_ok=True)
+        rec = {"ts": datetime.now().astimezone().isoformat(timespec="seconds"), "event": kind}
+        rec.update(data)
+        with EDITOR_LOG.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        try:
+            os.chmod(EDITOR_LOG, 0o600)
+        except OSError:
+            pass
+    except Exception:
+        pass
 ALLOWED_EXTS = {".md", ".njk", ".css", ".json", ".js", ".html", ".txt"}
 MAX_FILE = 512 * 1024
 PAGE = HERE / "page.html"
@@ -94,7 +119,8 @@ Rules:
 - One edit object per separate location. Keep replace realistic and complete.
 - If the request needs no file change, or you need a file you have not been shown, say so in reply and use edits=[] (ask the owner to open the file in the sidebar, which puts it in FILE CONTEXT).
 - Site conventions: Eleventy + Nunjucks templates in .njk, content markdown with YAML frontmatter (title/date/excerpt/image/imageAlt for recipes and posts; caption/alt/location for photos). Cream #f5f5f2, sage #b8c7b0, blush #e57f7f, brown #563c39. Headings font Patrick Hand, body Raleway. Images are WebP with descriptive alt text. No character or franchise names anywhere. Never ask to edit public/ (build output), AGENTS.md secrets, or anything outside src/.
-- Plain-words map: the "squiggly/wavy line under the header" is the .site-header::after rule in src/css/style.css (background: var(--rule-bg)). "Top bar/nav background" is .site-header in the same file. If the owner selected an element in the LIVE PREVIEW with the Editor's own Select button, that selection is included in the prompt; selecting in the browser DevTools does NOT reach this chat.
+- Plain-words map: the "squiggly/wavy line under the header" is the .site-header::after rule in src/css/style.css (background: var(--rule-bg)). "Top bar/nav background" is .site-header in the same file. "Hero section" (home page only) is <section class="hero"> in src/index.njk, styled by the .hero rule in src/css/style.css: a full-width band with background var(--hero-bg) and an existing border-bottom (3px solid var(--ink)). "Hero panel/card" is .hero-panel INSIDE .hero: a white card that already has border: var(--line-heavy). "Hero background" is the --hero-bg token in :root. If asked for a border around the hero section with no edge named, the missing edge is border-top on .hero (its left/right edges sit at the viewport edges); do NOT put it on .site-header, which is the nav bar ABOVE the hero, unless the owner explicitly says nav/header. Site black is the var(--ink) token (#111111, --line-heavy is 3px solid var(--ink)); prefer the token over a #000 literal unless the owner says pure black.
+- If the owner selected an element in the LIVE PREVIEW with the Editor's own Select button, that selection (including its class/id/CSS path) is included in the prompt; selecting in the browser DevTools does NOT reach this chat. The selected element's styling usually lives in the CSS rule named by its class (e.g. class "hero" -> the .hero rule).
 - Keep reply short. Do not invent file contents you have not seen.
 """
 
@@ -174,6 +200,30 @@ def locate_find(content, find):
     return m.start(), m.end(), content[m.start():m.end()], True
 
 
+def _edit_context(content, start):
+    """Selector line enclosing the match at `start` ('' if none).
+
+    Shown in the approval diff so the owner can see WHICH rule an edit lands
+    in -- a bare declaration line (e.g. a border-bottom inside .site-header)
+    looks identical no matter which rule it belongs to.
+    """
+    nl = content.find("\n", start)
+    first_line = content[start:nl if nl >= 0 else len(content)].strip()
+    if first_line.endswith("{"):
+        return first_line
+    pos = content.rfind("\n", 0, start) + 1  # start of the line containing `start`
+    while pos > 0:
+        prev_end = pos - 1  # the newline ending the previous line
+        prev_start = content.rfind("\n", 0, prev_end) + 1
+        s = content[prev_start:prev_end].strip()
+        if s.endswith("{"):
+            return s
+        if s == "}":
+            break
+        pos = prev_start
+    return ""
+
+
 def validate_edits(edits, site=None):
     """Check each proposed edit against current file contents. Returns (valid, rejected)."""
     site = Path(site) if site else SITE
@@ -190,7 +240,11 @@ def validate_edits(edits, site=None):
             p = resolve_src(rel) if site == SITE else _resolve_in(site, rel)
             content = p.read_text(encoding="utf-8")
             _start, _end, actual_find, flexible = locate_find(content, find)
-            entry = {"path": rel, "find": actual_find, "replace": repl}
+            entry = {"path": rel, "find": actual_find, "replace": repl,
+                     "line": content[:_start].count("\n") + 1}
+            ctx = _edit_context(content, _start)
+            if ctx:
+                entry["context"] = ctx
             if flexible:
                 entry["matched_flexible"] = True
             valid.append(entry)
@@ -493,29 +547,163 @@ def list_backups(backup_root=None):
     return sorted((d.name for d in root.iterdir() if d.is_dir()), reverse=True)
 
 
+def _css_rule_blocks(css_text):
+    """[(selector, block_text)] for each rule in a stylesheet.
+
+    Handles the house style (selector line ending in '{', declarations,
+    closing '}') plus one-line rules, and rules nested in @media wrappers
+    (the wrapper itself is skipped, its inner rules are kept). A `find` for a
+    whole block is therefore always unique and self-describing.
+    """
+    blocks, lines = [], (css_text or "").splitlines()
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        if not stripped or stripped.startswith("@") or stripped.startswith("/*"):
+            i += 1
+            continue
+        one_line = re.match(r"^(.+?)\s*\{.*\}\s*$", stripped)
+        if one_line and not stripped.endswith("{"):
+            blocks.append((one_line.group(1).strip(), lines[i]))
+            i += 1
+            continue
+        if stripped.endswith("{"):
+            selector = stripped[:-1].strip()
+            block = [lines[i]]
+            i += 1
+            while i < len(lines):
+                block.append(lines[i])
+                done = lines[i].strip() == "}"
+                i += 1
+                if done:
+                    break
+            blocks.append((selector, "\n".join(block)))
+            continue
+        i += 1
+    return blocks
+
+
+def _css_blocks_for_prompt(css_text, prompt):
+    """Rule blocks relevant to a prompt, matched by SELECTOR -- not by the
+    first substring hit in the file.
+
+    The previous needle search broke on 'hero': the first line containing
+    that substring is the --hero-bg custom property in :root (line ~49), so
+    the excerpt handed to the model showed .site-header's border but never
+    the .hero rule the owner asked about, and the model edited .site-header.
+    """
+    low = (prompt or "").lower()
+    wanted = []
+
+    def want(sel):
+        if sel not in wanted:
+            wanted.append(sel)
+
+    for cls in re.findall(r"\.([a-z][a-z0-9_-]*)", low):
+        want("." + cls)
+    if "hero" in low:
+        want(".hero")
+        want(".hero-panel")
+    if re.search(r"header|\bnav\b|navigation|menu|top bar", low):
+        want(".site-header")
+        want(".site-nav")
+    if "footer" in low:
+        want(".site-footer")
+    if re.search(r"squigg|wavy|divider|rule-bg|line under", low):
+        want(".site-header::after")
+    if "button" in low:
+        want(".btn")
+    if "background" in low:
+        want(":root")
+    if not wanted:
+        return []
+
+    def matches(selector):
+        for w in wanted:
+            if (selector == w or selector.startswith(w + "::") or selector.startswith(w + " ")
+                    or selector.startswith(w + ",") or selector.startswith(w + "-")
+                    or w in [p.strip() for p in selector.split(",")]):
+                return True
+        return False
+
+    return [(sel, blk) for sel, blk in _css_rule_blocks(css_text) if matches(sel)]
+
+
 def _relevant_css_context(prompt, site=None):
     """CSS excerpt for style-ish prompts, so the model can see the exact rule without the owner hunting files."""
     site = Path(site) if site else SITE
     low = (prompt or "").lower()
-    if not re.search(r"header|footer|nav|hero|background|font|colour|color|spacing|margin|padding|squigg|wavy|rule|divider|line under|menu|button", low):
+    if not re.search(r"header|footer|nav|hero|background|font|colour|color|spacing|margin|padding|squigg|wavy|rule|divider|line under|menu|button|border|outline", low):
         return ""
     css = site / "src" / "css" / "style.css"
     try:
-        lines = css.read_text(encoding="utf-8", errors="ignore").splitlines()
+        css_text = css.read_text(encoding="utf-8", errors="ignore")
     except OSError:
         return ""
-    needles = ["site-header", "site-nav", "site-footer", "hero", "rule-bg", "::after"]
-    picked = []
-    seen_spans = []
-    for needle in needles:
-        for i, line in enumerate(lines):
-            if needle in line:
-                span = (max(0, i - 3), min(len(lines), i + 8))
-                if span not in seen_spans:
-                    seen_spans.append(span)
-                    picked.append((i, "\n".join(lines[span[0]:span[1]])))
-                break
-    return ("\n...\n".join(t for _i, t in sorted(picked)))[:4800]
+    picked = [blk for _sel, blk in _css_blocks_for_prompt(css_text, prompt)]
+    return ("\n...\n".join(picked))[:4800]
+
+
+def plan_hero_border(prompt, site=None):
+    """Deterministic proposal for a border on the home hero BAND (.hero).
+
+    Narrow by design: only a black/site-ink border, only when the prompt says
+    border/outline + hero and does NOT mention the panel/card (a different
+    target) or removal. Anything else returns None and the LLM path decides
+    with the .hero/.hero-panel rules in context. .hero already carries
+    border-bottom, so the missing edge of "around" is border-top; its
+    left/right edges are the viewport edges (full-width band).
+    """
+    site = Path(site) if site else SITE
+    low = (prompt or "").lower()
+    if not re.search(r"border|outline", low) or "hero" not in low:
+        return None
+    if "hero-panel" in low or "panel" in low or "card" in low:
+        return None
+    if re.search(r"remove|delete|no border|without|get rid|hide", low):
+        return None
+    if re.search(r"\b(red|blue|green|white|yellow|pink|purple|orange|brown)\b", low):
+        return None  # non-black colour: let the LLM propose, with .hero in context
+    if re.search(r"thicker|bold", low) and not re.search(r"\d+px", low):
+        return None
+    css_rel = "css/style.css"
+    css_path = site / "src" / css_rel
+    try:
+        content = css_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    m = re.search(r"(?m)^\.hero \{.*?^\}", content, re.S)
+    if not m:
+        return None
+    block = m.group(0)
+    bottom = re.search(r"border-bottom:\s*(\d+(?:\.\d+)?px)\s+solid\s+([^;]+);", block)
+    width_m = re.search(r"(\d+(?:\.\d+)?px)", low)
+    width = width_m.group(1) if width_m else (bottom.group(1) if bottom else "3px")
+    color = "#000" if ("#000" in low or "pure black" in low) else "var(--ink)"
+    named_bottom_only = ("bottom" in low and "top" not in low
+                         and not re.search(r"around|all|full|outline", low))
+    if named_bottom_only:
+        return None  # .hero already has border-bottom; let the LLM word the reply
+    if re.search(rf"border-top:\s*{re.escape(width)}\s+solid\s+{re.escape(color)}\s*;", block):
+        return None  # already exactly as requested
+    new_lines = []
+    inserted = False
+    for ln in block.split("\n"):
+        new_lines.append(ln)
+        if not inserted and bottom and "border-bottom:" in ln:
+            new_lines.append(f"  border-top: {width} solid {color};")
+            inserted = True
+    if not inserted:
+        new_lines.insert(len(new_lines) - 1, f"  border-top: {width} solid {color};")
+    reply = (f"The home hero band is the .hero rule in src/css/style.css (the full-width section in "
+             f"src/index.njk). It already has a bottom border, so this adds the missing top edge: "
+             f"border-top: {width} solid {color} ({'pure black' if color == '#000' else 'site black token var(--ink)'})"
+             f" to .hero, matching its border-bottom. The band's left/right edges are the viewport edges, "
+             f"so no side borders are added. Nothing in .site-header (the nav bar above the hero) is touched. "
+             f"Review the diff, then press Apply.")
+    return {"reply": reply,
+            "edits": [{"path": css_rel, "find": block, "replace": "\n".join(new_lines)}],
+            "assets": [], "rejected": []}
 
 
 def plan_rule_removal(prompt, site=None):
@@ -582,12 +770,34 @@ def llm_status():
     return out
 
 
+def _context_for_file(rel, content, prompt_text):
+    """File content for the LLM prompt, excerpted intelligently when long.
+
+    The old flat [:5000] slice silently cut the .hero rule (offset ~8.1k in a
+    24k style.css) while keeping .site-header (offset ~4.3k) -- so even with
+    the whole stylesheet open, the model could not see the rule it was asked
+    to edit. Long CSS now contributes the rule BLOCKS the prompt/select
+    refers to; other long files keep their head plus an explicit note.
+    """
+    content = str(content)
+    if len(content) <= 9000:
+        return content
+    if rel.endswith(".css"):
+        blocks = _css_blocks_for_prompt(content, prompt_text)
+        if blocks:
+            excerpt = "\n...\n".join(blk for _sel, blk in blocks)[:9000]
+            return excerpt + "\n/* (CSS excerpt: rules relevant to this request; the full file is open in the editor.) */"
+    return content[:9000] + "\n... [truncated for context; the rest is open in the editor] ..."
+
+
 def build_messages(history, file_context):
     files = list_files()
+    last_user = next((str(m.get("content") or "") for m in reversed(history or [])
+                      if isinstance(m, dict) and m.get("role") == "user"), "")
     ctx_parts = []
     for rel, content in (file_context or {}).items():
         try:
-            ctx_parts.append(f"--- FILE: {rel} ---\n{str(content)[:5000]}")
+            ctx_parts.append(f"--- FILE: {rel} ---\n{_context_for_file(rel, content, last_user)}")
         except Exception:
             pass
     agents_note = ""
@@ -724,27 +934,52 @@ class Handler(BaseHTTPRequestHandler):
                 plan = plan_image_replacement(last_user)
                 if plan:
                     valid, rejected = validate_edits(plan["edits"])
+                    _log_event("chat", {"source": "image-replacement", "prompt": last_user[:2000],
+                                        "reply": plan["reply"][:1000],
+                                        "edits": [v.get("path") for v in valid], "rejected": rejected})
                     return self._json(200, {"reply": plan["reply"], "edits": valid,
                                             "assets": plan["assets"], "rejected": rejected})
                 removal = plan_rule_removal(last_user)
                 if removal:
                     valid, rejected = validate_edits(removal["edits"])
+                    _log_event("chat", {"source": "rule-removal", "prompt": last_user[:2000],
+                                        "reply": removal["reply"][:1000],
+                                        "edits": [v.get("path") for v in valid], "rejected": rejected})
                     return self._json(200, {"reply": removal["reply"], "edits": valid,
+                                            "assets": [], "rejected": rejected})
+                border = plan_hero_border(last_user)
+                if border:
+                    valid, rejected = validate_edits(border["edits"])
+                    _log_event("chat", {"source": "hero-border", "prompt": last_user[:2000],
+                                        "reply": border["reply"][:1000],
+                                        "edits": [v.get("path") for v in valid], "rejected": rejected})
+                    return self._json(200, {"reply": border["reply"], "edits": valid,
                                             "assets": [], "rejected": rejected})
                 file_context = dict(data.get("fileContext") or {})
                 if "css/style.css" not in file_context:
                     excerpt = _relevant_css_context(last_user)
                     if excerpt:
                         file_context["css/style.css"] = excerpt
+                # When style.css IS in fileContext the full text is kept here;
+                # build_messages/_context_for_file excerpt it by selector
+                # instead of the old flat 5000-char cut that dropped .hero.
                 text = llm_chat(messages, file_context)
                 reply, edits = parse_edits(text)
                 valid, rejected = validate_edits(edits)
+                _log_event("chat", {"source": "llm", "prompt": last_user[:2000],
+                                    "reply": reply[:1000],
+                                    "edits": [v.get("path") for v in valid], "rejected": rejected})
                 return self._json(200, {"reply": reply, "edits": valid, "assets": [], "rejected": rejected})
             if u.path == "/api/apply":
-                return self._json(200, apply_edits(data.get("edits") or [], assets=data.get("assets") or []))
+                res = apply_edits(data.get("edits") or [], assets=data.get("assets") or [])
+                _log_event("apply", {"applied": res.get("applied"), "assets": res.get("assets"),
+                                     "backup_dir": res.get("backup_dir"),
+                                     "contexts": [e.get("context") for e in (data.get("edits") or [])]})
+                return self._json(200, res)
             if u.path == "/api/restore":
                 res = restore_backup(data.get("dir") or "")
                 res["build"] = build_site()
+                _log_event("restore", {"from": res.get("from"), "restored": res.get("restored")})
                 return self._json(200, res)
             if u.path == "/api/write":
                 rel = data.get("path") or ""
@@ -756,6 +991,7 @@ class Handler(BaseHTTPRequestHandler):
                 backup_dir = _backup_files(SITE, [rel]) if p.exists() else None
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(content, encoding="utf-8")
+                _log_event("write", {"path": rel, "backup_dir": str(backup_dir) if backup_dir else None})
                 return self._json(200, {"ok": True, "path": rel, "backup_dir": str(backup_dir) if backup_dir else None})
             if u.path == "/api/locate":
                 return self._json(200, PL.locate(data.get("info") or {}, SITE))

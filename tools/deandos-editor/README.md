@@ -10,12 +10,18 @@ Desktop + Applications shortcut "Deandos Editor" (`launch.sh`).
   likely source files under `src/` (entry page by slug, image filename, alt,
   visible text, CSS rules). The top file opens in the editor.
 - **Chat** — talk to the local model (Lenny Local LLM on 8794, CUDA, no credits). The
-  selected element and its candidate files are attached automatically. Edits are
-  proposed as exact find/replace pairs, shown as a diff, and applied only after
-  you approve (backup first, then rebuild with the build log). Image/background
-  replacement requests (naming an image file on disk) are handled deterministically:
-  the app proposes copying/converting the image into `src/img/...` and updating the
-  matching CSS background, as one approval step.
+  selected element (class/id/CSS path included) and its candidate files are attached
+  automatically. Edits are proposed as exact find/replace pairs, shown as a diff
+  naming the enclosing CSS selector and line, and applied only after you approve
+  (backup first, then rebuild with the build log). Image/background replacement
+  requests (naming an image file on disk), squiggly-divider removal, and a black
+  border on the home hero band (`.hero`) are handled deterministically: the app
+  finds the exact rule/asset and proposes the change as one approval step.
+  Style requests get selector-matched CSS excerpts (the exact rules the prompt
+  refers to), never just the first 5,000 characters of a stylesheet — that cut
+  once hid the `.hero` rule from the model and put a hero border on `.site-header`
+  instead (2026-12-22). Every chat/apply/write/restore is appended to
+  `~/.local/state/deandos-editor/chat-log.jsonl` (local, mode 600).
 - **Editor** — manual view/save (backed up). Restore last backup in the header.
 
 ## Site and config
@@ -29,8 +35,9 @@ Desktop + Applications shortcut "Deandos Editor" (`launch.sh`).
 - LLM never writes files; every edit is validated (unique exact match, `src/` only).
 
 ## Tests
-`python3 test_deandos_editor.py` (10 tests: parsing, apply/restore, path escape,
-preview injection, traversal, element locating).
+`python3 test_deandos_editor.py` (27 tests: parsing, apply/restore, path escape,
+preview injection, traversal, element locating, image/squiggle/hero-border
+deterministic planners, CSS-context excerpting, chat logging, token persistence).
 
 ## Known limits
 - Interactive select can't be driven headlessly here; the script and message

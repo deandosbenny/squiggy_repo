@@ -193,7 +193,11 @@ function renderPending() {
     const box = document.createElement("div"); box.className = "edit";
     const head = document.createElement("div");
     const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = true; cb.id = "editcb" + i;
-    const lab = document.createElement("label"); lab.htmlFor = "editcb" + i; lab.textContent = " " + e.path;
+    const lab = document.createElement("label"); lab.htmlFor = "editcb" + i;
+    // Name the enclosing selector + line: a changed declaration line alone
+    // does not show WHICH rule it belongs to (the 2026-12-22 hero-border
+    // edit landed in .site-header while looking like a hero change).
+    lab.textContent = " " + e.path + (e.context ? " — in " + e.context + (e.line ? " (line " + e.line + ")" : "") : (e.line ? " (line " + e.line + ")" : ""));
     head.appendChild(cb); head.appendChild(lab);
     const del = document.createElement("pre"); del.className = "del"; del.textContent = "- " + e.find;
     const add = document.createElement("pre"); add.className = "add"; add.textContent = "+ " + e.replace;
@@ -277,7 +281,11 @@ async function applySelected() {
 }
 let selectMode = false, lastSelection = null;
 function describeSel(i) {
-  return '[Selected on the live preview: page ' + i.page + ', <' + i.tag + '>' + (i.alt ? ' alt "' + i.alt + '"' : '') +
+  // Class/id/CSS path MUST be included: they are how the model (and the
+  // server-side CSS excerpt) know which rule styles the selected element.
+  // Dropping them left a bare "<section> text ..." the model had to guess at.
+  return '[Selected on the live preview: page ' + i.page + ', <' + i.tag + '>' + (i.cls ? ' class "' + i.cls + '"' : '') +
+    (i.id ? ' id "' + i.id + '"' : '') + (i.css ? ' CSS path ' + i.css : '') + (i.alt ? ' alt "' + i.alt + '"' : '') +
     (i.src ? ' src ' + i.src : '') + (i.text ? ' text "' + i.text.slice(0, 160) + '"' : '') + ']';
 }
 function setSelectMode(on) {

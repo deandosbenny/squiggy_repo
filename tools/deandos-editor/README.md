@@ -9,15 +9,15 @@ Desktop + Applications shortcut "Deandos Editor" (`launch.sh`).
   reports the element (page, tag, text, alt, image, CSS path) and maps it to
   likely source files under `src/` (entry page by slug, image filename, alt,
   visible text, CSS rules). The top file opens in the editor.
-- **Chat** — talk to the local model (llama-server on 8793, no credits). The
+- **Chat** — talk to the local model (Lenny Local LLM on 8794, CUDA, no credits). The
   selected element and its candidate files are attached automatically. Edits are
   proposed as exact find/replace pairs, shown as a diff, and applied only after
   you approve (backup first, then rebuild with the build log).
 - **Editor** — manual view/save (backed up). Restore last backup in the header.
 
 ## Site and config
-- Site: `~/.config/deandos-editor.json` → `site_path` (default `~/deandos-project`,
-  the live copy on 8080). Point it at `~/deandos-openpeeps` to work on the redesign.
+- Site: `~/.config/deandos-editor.json` → `site_path` (`~/deandos-openpeeps`, the live
+  redesign on 8083) and `llm_url` (`http://127.0.0.1:8794/v1`).
 - Manager (port 8798) stays the publish/Decap side; linked from the header.
 
 ## Safety

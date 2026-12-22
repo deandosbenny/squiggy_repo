@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Deandos Editor: chat with a LOCAL LLM to edit ~/deandos-project safely.
+"""Deandos Editor: chat with a LOCAL LLM to edit the live Deandos site safely.
 
-- Browser UI (page.html) talks to the already-running local llama.cpp server
-  (default http://127.0.0.1:8793/v1, Qwen3-4B) - no credits, nothing leaves
-  the machine.
+- Browser UI (page.html) talks to the local llama.cpp server configured by
+  `llm_url` in ~/.config/deandos-editor.json (default http://127.0.0.1:8794/v1,
+  the CUDA-backed Lenny Local LLM, Qwen3-4B) - no credits, nothing leaves
+  the machine. Override with DEANDOS_EDITOR_LLM_URL.
 - The LLM never writes files. It proposes structured edits
   {path, find, replace}; the UI shows a diff preview and the owner approves.
   Approved edits are validated (exact unique match), backed up with a
@@ -29,18 +30,23 @@ except Exception:
 import preview_locate as PL
 
 
-def _configured_site():
+def _configured(key):
     cfg = Path.home() / ".config/deandos-editor.json"
     try:
-        return json.loads(cfg.read_text(encoding="utf-8")).get("site_path")
+        return json.loads(cfg.read_text(encoding="utf-8")).get(key)
     except Exception:
         return None
+
+
+def _configured_site():
+    return _configured("site_path")
 
 SITE = Path(os.environ.get("DEANDOS_EDITOR_SITE_DIR") or _configured_site()
             or str(Path.home() / "deandos-project")).expanduser().resolve()
 SRC = SITE / "src"
 PORT = int(os.environ.get("DEANDOS_EDITOR_PORT", "8802"))
-LLM_URL = os.environ.get("DEANDOS_EDITOR_LLM_URL", "http://127.0.0.1:8793/v1").rstrip("/")
+LLM_URL = (os.environ.get("DEANDOS_EDITOR_LLM_URL") or _configured("llm_url")
+           or "http://127.0.0.1:8794/v1").rstrip("/")
 BACKUPS = Path(os.environ.get("DEANDOS_EDITOR_BACKUPS", str(Path.home() / "Documents/Deandos/editor-backups")))
 TOKEN = secrets.token_urlsafe(32)
 ALLOWED_EXTS = {".md", ".njk", ".css", ".json", ".js", ".html", ".txt"}
@@ -48,7 +54,9 @@ MAX_FILE = 512 * 1024
 PAGE = HERE / "page.html"
 _model_cache = {}
 
-SYSTEM_TEMPLATE = """You are the editing assistant for the Deandos.com website (Eleventy static site at ~/deandos-project, preview http://127.0.0.1:8080). The owner chats with you to make changes. You never write files directly: you PROPOSE edits in JSON, the owner approves each one in the UI, then the app backs up, applies and rebuilds.
+SYSTEM_TEMPLATE = """You are a LOCAL language model running on this machine through llama.cpp at {LLM_URL}. You are not a cloud model and you are not the OpenCode DEANDOS agent. If asked whether this chat uses the local model, answer truthfully: yes, this reply was generated locally on this machine.
+
+You are the editing assistant for the Deandos.com website (Eleventy static site at {SITE}, preview http://127.0.0.1:8083/). The owner chats with you to make changes. You never write files directly: you PROPOSE edits in JSON, the owner approves each one in the UI, then the app backs up, applies and rebuilds.
 
 Respond with ONLY a JSON object (no markdown fences, no commentary outside it):
 {"reply": "<short friendly explanation of what you would change and why>", "edits": [{"path": "content/recipes/tomato-sauce.md", "find": "<exact text copied from the file>", "replace": "<replacement text>"}]}
@@ -246,7 +254,7 @@ def llm_status():
         out["model"] = llm_model()
         out["ok"] = bool(out["model"])
     except Exception as exc:
-        out["hint"] = f"Local LLM not reachable at {LLM_URL} ({exc}). Start the LIBRARY llama-server (port 8793) first."
+        out["hint"] = f"Local LLM not reachable at {LLM_URL} ({exc}). Start Lenny Local LLM (port 8794) from Lenny Hub first."
     if memguard:
         try:
             st = memguard.check("editor-status")
@@ -270,7 +278,7 @@ def build_messages(history, file_context):
         agents_note = (SITE / "AGENTS.md").read_text(encoding="utf-8")[:5000]
     except Exception:
         pass
-    system = (SYSTEM_TEMPLATE + "\nFILES IN src/ (relative paths):\n" + "\n".join(files[:400])
+    system = (SYSTEM_TEMPLATE.replace("{LLM_URL}", LLM_URL).replace("{SITE}", str(SITE)) + "\nFILES IN src/ (relative paths):\n" + "\n".join(files[:400])
               + ("\n\nPROJECT AGENTS.md (excerpt):\n" + agents_note if agents_note else "")
               + ("\n\nFILE CONTEXT (open in the editor):\n" + "\n\n".join(ctx_parts) if ctx_parts else ""))
     msgs = [{"role": "system", "content": system}]
@@ -420,7 +428,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, build_site())
             self._json(404, {"error": "not found"})
         except urllib.error.URLError as exc:
-            self._json(502, {"error": f"local LLM unreachable ({exc}). Is the 8793 llama-server running?"})
+            self._json(502, {"error": f"local LLM unreachable at {LLM_URL} ({exc}). Start Lenny Local LLM (8794) from Lenny Hub."})
         except Exception as exc:
             self._json(400, {"error": str(exc)})
 

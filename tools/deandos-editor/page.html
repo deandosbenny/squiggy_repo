@@ -88,7 +88,7 @@ textarea#editor{width:100%;height:52vh;font-family:ui-monospace,Menlo,Consolas,m
       <button class="primary" id="sendBtn">Send</button>
       <button id="stopBtn" disabled>Stop</button>
     </div>
-    <p class="small">Runs 100% locally against the llama-server on port 8793. If it says the LLM is unreachable, start the LIBRARY server first.</p>
+    <p class="small">Runs 100% locally against the Lenny Local LLM server on port 8794 (CUDA). If it says the LLM is unreachable, start Lenny Local LLM from Lenny Hub first.</p>
     <details style="margin-top:.6rem"><summary><strong>Build log</strong></summary><pre id="buildLog">No build run yet in this session.</pre></details>
   </section>
   </div>
@@ -134,7 +134,7 @@ async function refreshStatus() {
   try {
     const s = await api("/api/llm-status");
     const llm = document.getElementById("llmPill");
-    llm.textContent = s.ok ? "LLM: local 8793 ✓" : "LLM: not reachable";
+    llm.textContent = s.ok ? "LLM: local 8794 ✓" : "LLM: not reachable";
     llm.className = "pill " + (s.ok ? "good" : "bad");
     const ram = document.getElementById("ramPill");
     ram.textContent = "RAM free: " + (s.free_gb == null ? "?" : s.free_gb.toFixed(1) + " GB") + (s.sd_running ? " · image gen running" : "");
@@ -241,7 +241,7 @@ async function applySelected() {
     logBuild("Applied: " + data.applied.join(", ") + "\nBackup: " + data.backup_dir + "\n\n" +
       (data.build ? ("Build " + (data.build.ok ? "OK" : "FAILED") + " in " + data.build.seconds + "s\n" + data.build.output) : "(no build run)"));
     addMsg("assistant", "Applied " + chosen.length + " edit(s) to: " + data.applied.join(", ") +
-      ". Backup saved. " + (data.build && data.build.ok ? "Site rebuilt OK — refresh the site tab (8080)." : "Build reported a problem — see the build log; you can restore the backup from the header."));
+      ". Backup saved. " + (data.build && data.build.ok ? "Site rebuilt OK — refresh the site tab (8083)." : "Build reported a problem — see the build log; you can restore the backup from the header."));
     pendingEdits = []; renderPending();
     if (currentPath) openFile(currentPath);
   } catch (e) {

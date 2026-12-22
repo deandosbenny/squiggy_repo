@@ -28,6 +28,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -299,6 +300,16 @@ def check(label="generation", gpu=False):
 
 def check_or_raise(label="generation", gpu=False):
     st = check(label, gpu=gpu)
+    if gpu and not st["ok"] and st.get("reasons") and all("2 MB blocks" in r for r in st["reasons"]):
+        # Contiguous-block counts fluctuate within a minute as the kernel compacts after
+        # a model stops. Wait briefly and recheck instead of refusing a likely-safe start.
+        wait_s = float(os.environ.get("DEANDOS_ORDER9_WAIT_S", "30"))
+        deadline = time.time() + wait_s
+        while time.time() < deadline:
+            time.sleep(2)
+            st = check(label, gpu=gpu)
+            if st["ok"] or not all("2 MB blocks" in r for r in st.get("reasons", [])):
+                break
     if not st["ok"]:
         raise MemoryRefusal(
             "Refused to start: " + "; ".join(st["reasons"]) +

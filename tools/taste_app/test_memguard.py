@@ -181,5 +181,38 @@ class StopBlockerTests(unittest.TestCase):
                 proc.kill()
 
 
+
+class Order9WaitTests(unittest.TestCase):
+    def test_waits_for_blocks_to_recover(self):
+        import os, memguard
+        calls = {"n": 0}
+        orig_check, orig_sleep = memguard.check, memguard.time.sleep
+        os.environ["DEANDOS_ORDER9_WAIT_S"] = "10"
+        def fake_check(label="generation", gpu=False):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return {"ok": False, "reasons": ["only 2 free 2 MB blocks in RAM (need >= 16)"]}
+            return {"ok": True, "reasons": []}
+        try:
+            memguard.check = fake_check
+            memguard.time.sleep = lambda _s: None
+            st = memguard.check_or_raise("t", gpu=True)
+            self.assertTrue(st["ok"])
+            self.assertGreaterEqual(calls["n"], 2)
+        finally:
+            memguard.check, memguard.time.sleep = orig_check, orig_sleep
+            os.environ.pop("DEANDOS_ORDER9_WAIT_S", None)
+
+    def test_no_wait_for_other_reasons(self):
+        import memguard
+        orig_check = memguard.check
+        try:
+            memguard.check = lambda label="generation", gpu=False: {"ok": False, "reasons": ["only 1.0 GB VRAM free"]}
+            with self.assertRaises(memguard.MemoryRefusal):
+                memguard.check_or_raise("t", gpu=True)
+        finally:
+            memguard.check = orig_check
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

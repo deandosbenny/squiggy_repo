@@ -236,7 +236,7 @@ details.howto li{margin-bottom:6px}
     <strong>Not enough free memory to start safely</strong>
     <div id="memMsg" class="hint" style="margin-top:6px"></div>
     <div id="memActions" class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"></div>
-    <div class="hint" style="margin-top:6px">Stopping a local model server is safe — restart it later from Lenny Hub. Nothing else is closed. If there is nothing to stop, close heavy apps or reboot, then try again.</div>
+    <div class="hint" style="margin-top:6px">Stopping a local model server is safe — restart it later from Lenny Hub. Nothing else is closed. If there is nothing to stop, close heavy apps or reboot, then try again. The compaction command (owner password in Konsole only) is: sync; echo 1 | sudo tee /proc/sys/vm/compact_memory</div>
   </div>
   <div id="gStatus" class="hint" style="margin-top:8px"></div>
   <div class="row" style="margin-top:6px;gap:12px">
@@ -624,6 +624,11 @@ function showMemPanel(r,payload){
     };
     box.appendChild(btn);
   });
+  if(!(r.blockers||[]).length){
+    const cp=document.createElement('button'); cp.className='btn ghost'; cp.textContent='Copy memory-compaction command';
+    cp.onclick=async()=>{try{await navigator.clipboard.writeText('sync; echo 1 | sudo tee /proc/sys/vm/compact_memory');cp.textContent='Copied — run it in Konsole, then Try again'}catch(e){cp.textContent='Copy failed — command is in the note below'}};
+    box.appendChild(cp);
+  }
   const retry=document.createElement('button'); retry.className='btn ghost'; retry.textContent='Try again';
   retry.onclick=async()=>{hideMemPanel();await startGeneration(payload)}; box.appendChild(retry);
   const dismiss=document.createElement('button'); dismiss.className='btn ghost'; dismiss.textContent='Dismiss';

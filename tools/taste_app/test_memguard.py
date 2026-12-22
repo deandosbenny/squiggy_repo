@@ -188,7 +188,7 @@ class Order9WaitTests(unittest.TestCase):
         calls = {"n": 0}
         orig_check, orig_sleep = memguard.check, memguard.time.sleep
         os.environ["DEANDOS_ORDER9_WAIT_S"] = "10"
-        def fake_check(label="generation", gpu=False):
+        def fake_check(label="generation", gpu=False, min_order9=None):
             calls["n"] += 1
             if calls["n"] == 1:
                 return {"ok": False, "reasons": ["only 2 free 2 MB blocks in RAM (need >= 16)"]}
@@ -207,11 +207,31 @@ class Order9WaitTests(unittest.TestCase):
         import memguard
         orig_check = memguard.check
         try:
-            memguard.check = lambda label="generation", gpu=False: {"ok": False, "reasons": ["only 1.0 GB VRAM free"]}
+            memguard.check = lambda label="generation", gpu=False, min_order9=None: {"ok": False, "reasons": ["only 1.0 GB VRAM free"]}
             with self.assertRaises(memguard.MemoryRefusal):
                 memguard.check_or_raise("t", gpu=True)
         finally:
             memguard.check = orig_check
+
+
+
+
+class MinOrder9Tests(unittest.TestCase):
+    def test_vulkan_floor_allows_low_blocks(self):
+        import memguard
+        orig_blocks, orig_gpu, orig_free = memguard.order_blocks, memguard.gpu_status, memguard.free_ram_gb
+        orig_models = memguard.other_model_processes
+        try:
+            memguard.order_blocks = lambda order=9, buddyinfo=None: 2
+            memguard.gpu_status = lambda smi_output=None: {"vram_total_gb": 6, "vram_free_gb": 5.5, "vram_used_gb": 0.5}
+            memguard.free_ram_gb = lambda meminfo=None: 9.0
+            memguard.other_model_processes = lambda exclude_pids=None: []
+            self.assertTrue(memguard.check("t", gpu=True, min_order9=2)["ok"])
+            self.assertFalse(memguard.check("t", gpu=True)["ok"])          # CUDA default stays strict
+            self.assertFalse(memguard.check("t", gpu=True, min_order9=16)["ok"])
+        finally:
+            memguard.order_blocks, memguard.gpu_status, memguard.free_ram_gb = orig_blocks, orig_gpu, orig_free
+            memguard.other_model_processes = orig_models
 
 
 if __name__ == "__main__":

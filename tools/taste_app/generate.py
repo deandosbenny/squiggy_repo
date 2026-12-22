@@ -38,6 +38,10 @@ BACKEND = os.environ.get("SQUIGGY_SD_BACKEND", "te=cpu,diffusion=vulkan1")
 # Intel-iGPU Vulkan (vulkan0) produced blank frames (2026-12-20) and is never the default.
 # Force CPU with SQUIGGY_SD_BACKEND=te=cpu,diffusion=cpu.
 _GPU_BACKEND = ("vulkan" in BACKEND or "cuda" in BACKEND)
+# The 16-block (32 MB contiguous) floor came from CUDA/UVM driver failures. The Vulkan path was
+# tested 2026-12-22: 4/4 runs succeeded with only 2-4 free blocks, valid non-blank output
+# (~25 s each). Keep a small floor for Vulkan; CUDA keeps the strict default.
+_MIN_ORDER9 = 2 if "vulkan" in BACKEND else None
 
 STYLE_FILE = HOME / "Documents/Deandos/4-Bluesky-reference/taste/house_style.json"
 
@@ -470,7 +474,7 @@ def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: 
     """Worker: generate (CPU backend), score if possible, record benchmark metadata."""
     started = time.time()
     try:
-        with memguard.generation_guard("squiggy-generate", gpu=_GPU_BACKEND):
+        with memguard.generation_guard("squiggy-generate", gpu=_GPU_BACKEND, min_order9=_MIN_ORDER9):
             result = _run_with_blank_guard(run, prompt, size, steps, seed, negative)
     except memguard.MemoryRefusal as exc:
         result = {"ok": False, "message": f"Refused by memory safeguard: {exc}"}
@@ -505,7 +509,7 @@ def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = F
         raise ValueError("size must be 384 or 512")
     if not (4 <= steps <= 20):
         raise ValueError("steps must be between 4 and 20")
-    memguard.check_or_raise("generate", gpu=_GPU_BACKEND)  # memory safeguard: refuse before allocating
+    memguard.check_or_raise("generate", gpu=_GPU_BACKEND, min_order9=_MIN_ORDER9)  # memory safeguard: refuse before allocating
     style = load_style()
     prompt = build_prompt(context, include_cat, style, pattern=pattern)
     _, negative = compose_style(style)

@@ -251,7 +251,7 @@ def gpu_status(smi_output=None):
         return None
 
 
-def check(label="generation", gpu=False):
+def check(label="generation", gpu=False, min_order9=None):
     """Return a status dict; ok=False with reasons when starting would be unsafe.
 
     Policy (revised 2026-12-21 after two pattern batches failed): a resident
@@ -281,10 +281,12 @@ def check(label="generation", gpu=False):
         vram = gpu_status()
         extra = {"order9_blocks": blocks, "min_order9_blocks": MIN_ORDER9_BLOCKS, "gpu": vram,
                  "min_vram_free_gb": MIN_VRAM_FREE_GB}
+        need_blocks = MIN_ORDER9_BLOCKS if min_order9 is None else int(min_order9)
+        extra["min_order9_blocks"] = need_blocks
         if blocks is None:
             reasons.append("cannot read /proc/buddyinfo (refusing a GPU start without it)")
-        elif blocks < MIN_ORDER9_BLOCKS:
-            reasons.append(f"only {blocks} free 2 MB blocks in RAM (need >= {MIN_ORDER9_BLOCKS}): "
+        elif blocks < need_blocks:
+            reasons.append(f"only {blocks} free 2 MB blocks in RAM (need >= {need_blocks}): "
                            "the NVIDIA driver cannot allocate what a CUDA start needs; reboot, or wait for memory to free up")
         if vram is None:
             reasons.append("cannot read the GPU (nvidia-smi)")
@@ -298,8 +300,8 @@ def check(label="generation", gpu=False):
             "allow_parallel_override": ALLOW_PARALLEL, **extra}
 
 
-def check_or_raise(label="generation", gpu=False):
-    st = check(label, gpu=gpu)
+def check_or_raise(label="generation", gpu=False, min_order9=None):
+    st = check(label, gpu=gpu, min_order9=min_order9)
     if gpu and not st["ok"] and st.get("reasons") and all("2 MB blocks" in r for r in st["reasons"]):
         # Contiguous-block counts fluctuate within a minute as the kernel compacts after
         # a model stops. Wait briefly and recheck instead of refusing a likely-safe start.
@@ -307,7 +309,7 @@ def check_or_raise(label="generation", gpu=False):
         deadline = time.time() + wait_s
         while time.time() < deadline:
             time.sleep(2)
-            st = check(label, gpu=gpu)
+            st = check(label, gpu=gpu, min_order9=min_order9)
             if st["ok"] or not all("2 MB blocks" in r for r in st.get("reasons", [])):
                 break
     if not st["ok"]:
@@ -318,9 +320,9 @@ def check_or_raise(label="generation", gpu=False):
 
 
 @contextmanager
-def generation_guard(label="generation", gpu=False):
+def generation_guard(label="generation", gpu=False, min_order9=None):
     """Hold the device-wide single-generation lock for the with-block."""
-    status = check(label, gpu=gpu)
+    status = check(label, gpu=gpu, min_order9=min_order9)
     if not status["ok"]:
         raise MemoryRefusal("; ".join(status["reasons"]))
     LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)

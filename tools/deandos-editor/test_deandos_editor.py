@@ -217,5 +217,28 @@ class SquiggleRemovalTests(unittest.TestCase):
         self.assertEqual(ed._relevant_css_context("what time is lunch", site=self.site), "")
 
 
+
+
+class TokenPersistenceTests(unittest.TestCase):
+    def test_token_is_stable_and_private(self):
+        import os, stat, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "sub" / "token"
+            old = os.environ.get("DEANDOS_EDITOR_TOKEN_FILE")
+            os.environ["DEANDOS_EDITOR_TOKEN_FILE"] = str(f)
+            try:
+                t1 = ed._load_or_create_token()
+                t2 = ed._load_or_create_token()
+            finally:
+                if old is None:
+                    os.environ.pop("DEANDOS_EDITOR_TOKEN_FILE", None)
+                else:
+                    os.environ["DEANDOS_EDITOR_TOKEN_FILE"] = old
+            self.assertEqual(t1, t2)
+            self.assertGreaterEqual(len(t1), 32)
+            self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

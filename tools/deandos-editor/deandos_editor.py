@@ -48,7 +48,34 @@ PORT = int(os.environ.get("DEANDOS_EDITOR_PORT", "8802"))
 LLM_URL = (os.environ.get("DEANDOS_EDITOR_LLM_URL") or _configured("llm_url")
            or "http://127.0.0.1:8794/v1").rstrip("/")
 BACKUPS = Path(os.environ.get("DEANDOS_EDITOR_BACKUPS", str(Path.home() / "Documents/Deandos/editor-backups")))
-TOKEN = secrets.token_urlsafe(32)
+def _load_or_create_token():
+    """Persistent editor write token (mode 600).
+
+    Before 2026-12-22 the token was regenerated on every start, so a browser tab opened
+    before a restart failed every POST with "request not allowed" until refreshed.
+    """
+    token_file = Path(os.environ.get(
+        "DEANDOS_EDITOR_TOKEN_FILE", str(Path.home() / ".local" / "state" / "deandos-editor" / "token")))
+    try:
+        existing = token_file.read_text(encoding="utf-8").strip()
+        if len(existing) >= 32:
+            return existing
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(32)
+    token_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(token_file.parent, 0o700)
+    except OSError:
+        pass
+    tmp = token_file.with_suffix(".tmp")
+    tmp.write_text(token + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, token_file)
+    return token
+
+
+TOKEN = _load_or_create_token()
 ALLOWED_EXTS = {".md", ".njk", ".css", ".json", ".js", ".html", ".txt"}
 MAX_FILE = 512 * 1024
 PAGE = HERE / "page.html"

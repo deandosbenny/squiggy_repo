@@ -101,17 +101,25 @@ textarea#editor{width:100%;height:52vh;font-family:ui-monospace,Menlo,Consolas,m
   </aside>
 </main>
 <script>
-const TOKEN = "__TOKEN__";
+let TOKEN = "__TOKEN__";
 let history = [];
 let currentPath = null;
 let pendingEdits = []; let pendingAssets = [];
 let aborter = null;
 
-async function api(path, opts) {
+async function api(path, opts, _retried) {
   opts = opts || {};
   opts.headers = Object.assign({"X-Editor-Token": TOKEN}, opts.headers || {});
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
+  // Self-heal a stale tab after an Editor restart: fetch a fresh token once and retry.
+  if (!r.ok && r.status === 403 && data.error === "request not allowed" && !_retried) {
+    try {
+      const pageText = await (await fetch("/")).text();
+      const m = pageText.match(/const TOKEN = "([^"]+)"/) || pageText.match(/let TOKEN = "([^"]+)"/);
+      if (m && m[1] && m[1] !== TOKEN) { TOKEN = m[1]; return api(path, opts, true); }
+    } catch (e) { /* fall through to the original error */ }
+  }
   if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
   return data;
 }

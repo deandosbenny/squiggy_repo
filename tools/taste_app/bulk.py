@@ -193,11 +193,14 @@ def _worker(jid):
                     # 30 min per item. Hard refusals after the window fail honestly.
                     busy = any(k in msg for k in ("already running", "Refused to start", "RAM available", "memory safeguard"))
                     if busy and not _active["stop"] and time.time() - t0 <= 1800:
+                        waited = round(time.time() - t0)
+                        m = re.search(r"only (\d+) free 2 MB blocks", msg)
+                        short = f"only {m.group(1)}/16 free 2 MB blocks" if m else msg[:80]
                         if not _wait_logged:
                             _log(jid, f"#{item['n']} waiting for memory/model slot: {msg[:160]}")
-                            _set_item(jid, idx, message="waiting for memory/model slot")
                             _wait_logged = True
-                        time.sleep(20)
+                        _set_item(jid, idx, message=f"waiting for memory/model slot ({waited}s) — {short}")
+                        time.sleep(5)  # memguard itself polls every 2 s for up to 30 s; keep the outer gap small
                         continue
                     _set_item(jid, idx, status="failed", message=msg[:300], seconds=None)
                     _log(jid, f"#{item['n']} refused: {exc}")

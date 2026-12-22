@@ -37,6 +37,16 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(out["restored"], ["content/recipes/test.md"])
         self.assertIn("Hello banana.", self.file.read_text())
 
+    def test_wrapped_line_find_matches_flexibly(self):
+        # Local models often join wrapped lines; the validator must map to the exact span.
+        self.file.write_text("Intro line one\ncontinued here.\n")
+        valid, rejected = ed.validate_edits(
+            [{"path": "content/recipes/test.md", "find": "Intro line one continued here.", "replace": "Short."}],
+            site=self.site)
+        self.assertEqual(rejected, [])
+        self.assertEqual(len(valid), 1)
+        self.assertIn("\n", valid[0]["find"])
+
     def test_nonunique_find_rejected(self):
         self.file.write_text("dup\ndup\n")
         valid, rejected = ed.validate_edits(

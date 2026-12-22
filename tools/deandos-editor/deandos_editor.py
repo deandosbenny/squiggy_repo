@@ -63,7 +63,7 @@ Respond with ONLY a JSON object (no markdown fences, no commentary outside it):
 
 Rules:
 - path is relative to the src/ folder. Only edit files listed below or shown in FILE CONTEXT.
-- find MUST be copied exactly from the provided file content and must occur exactly once in that file. Use the smallest unique snippet (a line or two, including surrounding context if needed to be unique).
+- find MUST be copied exactly from the provided file content and must occur exactly once in that file. Use the smallest unique snippet (a line or two, including surrounding context if needed to be unique). Preserve line breaks exactly as shown; prefer a snippet contained within a single physical line. Do not join wrapped lines into one line.
 - One edit object per separate location. Keep replace realistic and complete.
 - If the request needs no file change, or you need a file you have not been shown, say so in reply and use edits=[] (ask the owner to open the file in the sidebar, which puts it in FILE CONTEXT).
 - Site conventions: Eleventy + Nunjucks templates in .njk, content markdown with YAML frontmatter (title/date/excerpt/image/imageAlt for recipes and posts; caption/alt/location for photos). Cream #f5f5f2, sage #b8c7b0, blush #e57f7f, brown #563c39. Headings font Patrick Hand, body Raleway. Images are WebP with descriptive alt text. No character or franchise names anywhere. Never ask to edit public/ (build output), AGENTS.md secrets, or anything outside src/.
@@ -121,6 +121,31 @@ def parse_edits(text):
     return text.strip(), []
 
 
+def locate_find(content, find):
+    """Locate a proposed snippet uniquely. Exact match preferred.
+
+    Local models often join a wrapped paragraph into one line. If there is no exact
+    match, fall back to a whitespace-flexible match (any run of whitespace counts as
+    one separator) and return the ACTUAL span from the file, so apply/diff stay exact.
+    Ambiguous (0 or >1 matches) is still a rejection.
+    """
+    n_exact = content.count(find)
+    if n_exact == 1:
+        i = content.index(find)
+        return i, i + len(find), find, False
+    if n_exact > 1:
+        raise ValueError(f'"find" occurs {n_exact} times (need exactly 1)')
+    tokens = find.split()
+    if not tokens:
+        raise ValueError('"find" occurs 0 times (need exactly 1)')
+    pattern = r"\s+".join(re.escape(t) for t in tokens)
+    matches = list(re.finditer(pattern, content))
+    if len(matches) != 1:
+        raise ValueError(f'"find" occurs 0 times (need exactly 1)')
+    m = matches[0]
+    return m.start(), m.end(), content[m.start():m.end()], True
+
+
 def validate_edits(edits, site=None):
     """Check each proposed edit against current file contents. Returns (valid, rejected)."""
     site = Path(site) if site else SITE
@@ -136,10 +161,11 @@ def validate_edits(edits, site=None):
                 raise ValueError("bad replace text")
             p = resolve_src(rel) if site == SITE else _resolve_in(site, rel)
             content = p.read_text(encoding="utf-8")
-            n = content.count(find)
-            if n != 1:
-                raise ValueError(f'"find" occurs {n} times (need exactly 1)')
-            valid.append({"path": rel, "find": find, "replace": repl})
+            _start, _end, actual_find, flexible = locate_find(content, find)
+            entry = {"path": rel, "find": actual_find, "replace": repl}
+            if flexible:
+                entry["matched_flexible"] = True
+            valid.append(entry)
         except Exception as exc:
             rejected.append({"path": rel, "error": str(exc)})
     return valid, rejected

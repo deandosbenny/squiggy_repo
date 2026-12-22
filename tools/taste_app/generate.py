@@ -31,7 +31,11 @@ LLM = HOME / "Documents/LIBRARY/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 CANDS = HOME / "Documents/Deandos/benchmark"
 ANALYSIS_PY = HOME / ".local/share/deandos-analysis/bin/python"
 RANKER_PY = Path(__file__).resolve().parent.parent / "reference_pipeline" / "ranker.py"
-BACKEND = "te=cpu,diffusion=cpu"  # CPU backend (Vulkan causes blank images with Z-Image Turbo)
+BACKEND = os.environ.get("SQUIGGY_SD_BACKEND", "te=cpu,diffusion=cpu")
+# CPU backend is the proven-safe default: Intel-iGPU Vulkan produced blank frames with
+# Z-Image Turbo (2026-12-20). The RTX 4050 is available as Vulkan1; enable it only after
+# a post-reboot benchmark proves non-blank output (SQUIGGY_SD_BACKEND=te=cpu,diffusion=vulkan1).
+_GPU_BACKEND = ("vulkan" in BACKEND or "cuda" in BACKEND)
 
 STYLE_FILE = HOME / "Documents/Deandos/4-Bluesky-reference/taste/house_style.json"
 
@@ -460,7 +464,7 @@ def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: 
     """Worker: generate (CPU backend), score if possible, record benchmark metadata."""
     started = time.time()
     try:
-        with memguard.generation_guard("squiggy-generate"):
+        with memguard.generation_guard("squiggy-generate", gpu=_GPU_BACKEND):
             result = _run_with_blank_guard(run, prompt, size, steps, seed, negative)
     except memguard.MemoryRefusal as exc:
         result = {"ok": False, "message": f"Refused by memory safeguard: {exc}"}
@@ -495,7 +499,7 @@ def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = F
         raise ValueError("size must be 384 or 512")
     if not (4 <= steps <= 20):
         raise ValueError("steps must be between 4 and 20")
-    memguard.check_or_raise("generate")  # memory safeguard: refuse before allocating
+    memguard.check_or_raise("generate", gpu=_GPU_BACKEND)  # memory safeguard: refuse before allocating
     style = load_style()
     prompt = build_prompt(context, include_cat, style, pattern=pattern)
     _, negative = compose_style(style)

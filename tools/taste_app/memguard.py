@@ -174,8 +174,8 @@ def check(label="generation", gpu=False):
             "allow_parallel_override": ALLOW_PARALLEL, **extra}
 
 
-def check_or_raise(label="generation"):
-    st = check(label)
+def check_or_raise(label="generation", gpu=False):
+    st = check(label, gpu=gpu)
     if not st["ok"]:
         raise MemoryRefusal(
             "Refused to start: " + "; ".join(st["reasons"]) +
@@ -184,9 +184,11 @@ def check_or_raise(label="generation"):
 
 
 @contextmanager
-def generation_guard(label="generation"):
+def generation_guard(label="generation", gpu=False):
     """Hold the device-wide single-generation lock for the with-block."""
-    check_or_raise(label)
+    status = check(label, gpu=gpu)
+    if not status["ok"]:
+        raise MemoryRefusal("; ".join(status["reasons"]))
     LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o644)
     try:
@@ -216,15 +218,16 @@ def run_mode(argv):
     started) when unsafe. Intended for any heavy launcher on this device:
     sd-cli, inpaint, training, rembg, model servers, big ffmpeg jobs, ...
     """
+    gpu = "--gpu" in argv
     if "--" not in argv:
-        print("usage: memguard run -- <command...>", file=sys.stderr)
+        print("usage: memguard run [--gpu] -- <command...>", file=sys.stderr)
         return 2
     cmd = argv[argv.index("--") + 1:]
     if not cmd:
         print("memguard run: no command given", file=sys.stderr)
         return 2
     try:
-        with generation_guard("cli:" + cmd[0]):
+        with generation_guard("cli:" + cmd[0], gpu=gpu):
             return subprocess.run(cmd).returncode
     except MemoryRefusal as exc:
         print(f"REFUSED by memguard: {exc}", file=sys.stderr)

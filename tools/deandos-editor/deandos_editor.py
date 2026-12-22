@@ -386,6 +386,12 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         try:
             data = self._body()
+            if u.path == "/api/open-agent":
+                # Fixed command only: the browser sends no argument, so nothing can be injected.
+                launcher = str(Path.home() / ".local" / "bin" / "deandos-workspace")
+                subprocess.Popen(["konsole", "--title", "Deandos Workspace", "-e", launcher],
+                                 start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self._json(200, {"ok": True})
             if u.path == "/api/chat":
                 text = llm_chat(data.get("messages") or [], data.get("fileContext") or {})
                 reply, edits = parse_edits(text)

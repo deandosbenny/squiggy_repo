@@ -49,7 +49,8 @@ textarea#editor{width:100%;height:52vh;font-family:ui-monospace,Menlo,Consolas,m
   <h1>Deandos Editor</h1>
   <span class="pill" id="llmPill">LLM: checking…</span>
   <span class="pill" id="ramPill">RAM: …</span>
-  <span class="pill"><a href="http://127.0.0.1:8080/" target="_blank" rel="noopener">Open site (8080) ↗</a></span>
+  <span class="pill"><a href="http://127.0.0.1:8083/" target="_blank" rel="noopener">Open site (8083) ↗</a></span>
+  <button id="agentBtn" title="Open OpenCode in the site folder with the DEANDOS agent (fixed command, no input)">Open DEANDOS agent</button>
   <span class="pill"><a href="http://127.0.0.1:8798/" target="_blank" rel="noopener">Manager: publish ↗</a></span>
   <button id="rebuildBtn">Rebuild site</button>
   <button id="restoreBtn">Restore last backup</button>
@@ -316,6 +317,10 @@ document.getElementById("saveBtn").onclick = async () => {
       body: JSON.stringify({path: currentPath, content: document.getElementById("editor").value})});
     addMsg("assistant", "Saved " + currentPath + " (backup: " + (data.backup_dir || "new file") + "). Press “Rebuild site” to publish it to the preview.");
   } catch (e) { addMsg("assistant", "Save failed: " + e.message); }
+};
+document.getElementById("agentBtn").onclick = async () => {
+  try { await api("/api/open-agent", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"}); }
+  catch (e) { alert("Could not open the DEANDOS agent: " + e.message); }
 };
 document.getElementById("rebuildBtn").onclick = async () => {
   logBuild("Building…");

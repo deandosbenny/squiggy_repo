@@ -67,6 +67,7 @@ Rules:
 - One edit object per separate location. Keep replace realistic and complete.
 - If the request needs no file change, or you need a file you have not been shown, say so in reply and use edits=[] (ask the owner to open the file in the sidebar, which puts it in FILE CONTEXT).
 - Site conventions: Eleventy + Nunjucks templates in .njk, content markdown with YAML frontmatter (title/date/excerpt/image/imageAlt for recipes and posts; caption/alt/location for photos). Cream #f5f5f2, sage #b8c7b0, blush #e57f7f, brown #563c39. Headings font Patrick Hand, body Raleway. Images are WebP with descriptive alt text. No character or franchise names anywhere. Never ask to edit public/ (build output), AGENTS.md secrets, or anything outside src/.
+- Plain-words map: the "squiggly/wavy line under the header" is the .site-header::after rule in src/css/style.css (background: var(--rule-bg)). "Top bar/nav background" is .site-header in the same file. If the owner selected an element in the LIVE PREVIEW with the Editor's own Select button, that selection is included in the prompt; selecting in the browser DevTools does NOT reach this chat.
 - Keep reply short. Do not invent file contents you have not seen.
 """
 
@@ -465,6 +466,65 @@ def list_backups(backup_root=None):
     return sorted((d.name for d in root.iterdir() if d.is_dir()), reverse=True)
 
 
+def _relevant_css_context(prompt, site=None):
+    """CSS excerpt for style-ish prompts, so the model can see the exact rule without the owner hunting files."""
+    site = Path(site) if site else SITE
+    low = (prompt or "").lower()
+    if not re.search(r"header|footer|nav|hero|background|font|colour|color|spacing|margin|padding|squigg|wavy|rule|divider|line under|menu|button", low):
+        return ""
+    css = site / "src" / "css" / "style.css"
+    try:
+        lines = css.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return ""
+    needles = ["site-header", "site-nav", "site-footer", "hero", "rule-bg", "::after"]
+    picked = []
+    seen_spans = []
+    for needle in needles:
+        for i, line in enumerate(lines):
+            if needle in line:
+                span = (max(0, i - 3), min(len(lines), i + 8))
+                if span not in seen_spans:
+                    seen_spans.append(span)
+                    picked.append((i, "\n".join(lines[span[0]:span[1]])))
+                break
+    return ("\n...\n".join(t for _i, t in sorted(picked)))[:4800]
+
+
+def plan_rule_removal(prompt, site=None):
+    """Deterministic proposal for removing the squiggly header divider (.site-header::after)."""
+    site = Path(site) if site else SITE
+    low = (prompt or "").lower()
+    if not re.search(r"remove|delete|hide|get rid", low):
+        return None
+    if not re.search(r"squigg|wavy|rule|divider|line", low):
+        return None
+    if not re.search(r"header|nav|top", low):
+        return None
+    css_rel = "css/style.css"
+    css_path = site / "src" / css_rel
+    try:
+        content = css_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    edits = []
+    main = re.search(r"\.site-header::after \{[^}]*\}", content, re.S)
+    if main:
+        edits.append({"path": css_rel, "find": main.group(0),
+                      "replace": "/* Squiggly header divider removed by owner request (2026-12-22). */"})
+    media = re.search(r"(?m)^  \.site-header::after \{\s*bottom: -10px;\s*\}\n", content)
+    if media:
+        edits.append({"path": css_rel, "find": media.group(0), "replace": ""})
+    if not edits:
+        return None
+    return {"reply": ("I located that line: it is the .site-header::after rule in src/css/style.css "
+                      "(background: var(--rule-bg)), not an element in base.njk. Proposed: remove that rule "
+                      "(and its small-screen override). The image asset itself is kept; only the divider styling goes. "
+                      "Review the diff, then press Apply."),
+            "edits": edits, "assets": [], "rejected": []}
+
+
+
 def llm_model():
     if "id" in _model_cache:
         return _model_cache["id"]
@@ -639,7 +699,17 @@ class Handler(BaseHTTPRequestHandler):
                     valid, rejected = validate_edits(plan["edits"])
                     return self._json(200, {"reply": plan["reply"], "edits": valid,
                                             "assets": plan["assets"], "rejected": rejected})
-                text = llm_chat(messages, data.get("fileContext") or {})
+                removal = plan_rule_removal(last_user)
+                if removal:
+                    valid, rejected = validate_edits(removal["edits"])
+                    return self._json(200, {"reply": removal["reply"], "edits": valid,
+                                            "assets": [], "rejected": rejected})
+                file_context = dict(data.get("fileContext") or {})
+                if "css/style.css" not in file_context:
+                    excerpt = _relevant_css_context(last_user)
+                    if excerpt:
+                        file_context["css/style.css"] = excerpt
+                text = llm_chat(messages, file_context)
                 reply, edits = parse_edits(text)
                 valid, rejected = validate_edits(edits)
                 return self._json(200, {"reply": reply, "edits": valid, "assets": [], "rejected": rejected})

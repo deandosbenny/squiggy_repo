@@ -121,8 +121,6 @@ class PreviewTests(unittest.TestCase):
         self.assertIn("candidates", res)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 
 class AssetReplaceTests(unittest.TestCase):
@@ -178,3 +176,46 @@ class AssetReplaceTests(unittest.TestCase):
 
     def test_no_image_no_plan(self):
         self.assertIsNone(ed.plan_image_replacement("make the footer links larger", site=self.site))
+
+
+class SquiggleRemovalTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.site = Path(self.tmp.name) / "site"
+        css = self.site / "src" / "css" / "style.css"
+        css.parent.mkdir(parents=True)
+        css.write_text(
+            ":root { --rule-bg: url(\"../img/ui/patterns/rule.webp\") repeat-x; }\n"
+            ".site-header { background: var(--paper); }\n"
+            ".site-header::after {\n  content: \"\";\n  background: var(--rule-bg);\n}\n"
+            "@media (max-width: 850px) {\n  .site-header::after {\n    bottom: -10px;\n  }\n}\n")
+        self.css = css
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_plan_recognises_squiggle_phrasing(self):
+        plan = ed.plan_rule_removal("can you please remove this squiggly line under the header?", site=self.site)
+        self.assertIsNotNone(plan)
+        self.assertEqual(len(plan["edits"]), 2)
+        self.assertIn(".site-header::after", plan["edits"][0]["find"])
+
+    def test_apply_removes_both_rules(self):
+        plan = ed.plan_rule_removal("remove the wavy divider line at the top", site=self.site)
+        res = ed.apply_edits(plan["edits"], site=self.site, backup_root=Path(self.tmp.name) / "backups", run_build=False)
+        text = self.css.read_text()
+        self.assertNotIn("background: var(--rule-bg)", text)
+        self.assertNotIn("bottom: -10px", text)
+        self.assertTrue(Path(res["backup_dir"]).exists())
+
+    def test_unrelated_removal_is_none(self):
+        self.assertIsNone(ed.plan_rule_removal("remove the footer email link", site=self.site))
+
+    def test_relevant_css_context_includes_header_rule(self):
+        excerpt = ed._relevant_css_context("make the header nav bigger", site=self.site)
+        self.assertIn(".site-header", excerpt)
+        self.assertEqual(ed._relevant_css_context("what time is lunch", site=self.site), "")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

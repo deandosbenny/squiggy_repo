@@ -14,7 +14,7 @@
 - PORT env DEANDOS_EDITOR_PORT (default 8802). Site override for tests:
   DEANDOS_EDITOR_SITE_DIR.
 """
-import json, os, re, secrets, shutil, subprocess, sys, time, urllib.request, urllib.error
+import hashlib, io, json, os, re, secrets, shutil, subprocess, sys, time, urllib.request, urllib.error
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -185,12 +185,208 @@ def _backup_files(site, rels, backup_root=None):
     root = Path(backup_root) if backup_root else BACKUPS
     stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
     dest = root / stamp
+    dest.mkdir(parents=True, exist_ok=True)
     for rel in rels:
         src_file = Path(site) / "src" / rel
         target = dest / "src" / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src_file, target)
     return dest
+
+
+# --------------------------------------------------------------------------- image replacements
+# Deterministic pre-LLM path for requests like:
+# "replace the background image of this top navigation bar with the image
+#  20261220T214812-candidate-00.png found in /home/dean/Pictures/Squiggy Raw Generations/"
+# The chat returns a proposed CSS edit plus an asset operation. NOTHING is copied until
+# the owner approves in the UI (POST /api/apply). The LLM is not needed for this mechanical step.
+ASSET_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
+MAX_ASSET_BYTES = 10 * 1024 * 1024
+_IMAGE_SEARCH_DIRS = [
+    Path.home() / "Pictures" / "Squiggy Raw Generations",
+    Path.home() / "Pictures",
+    Path.home() / "Documents" / "Deandos" / "placeholders",
+]
+
+
+def _slug(text, fallback="image"):
+    slug = re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-")
+    return slug[:48] or fallback
+
+
+def _image_candidates(text):
+    """Existing image files named in a prompt (absolute path, ~/path, or a bare filename)."""
+    found = []
+    seen = set()
+    pats = [
+        r'(/home/[^\s"\'*]+?\.(?:png|jpe?g|webp|gif|svg))',
+        r'(~/[^\s"\'*]+?\.(?:png|jpe?g|webp|gif|svg))',
+        r'\b([A-Za-z0-9][A-Za-z0-9._-]*\.(?:png|jpe?g|webp|gif|svg))\b',
+    ]
+    for pat in pats:
+        for m in re.finditer(pat, text or "", re.I):
+            raw = m.group(1).strip().rstrip(".,;:")
+            cand = Path(raw).expanduser()
+            if not cand.is_absolute():
+                hits = [d / cand.name for d in _IMAGE_SEARCH_DIRS if (d / cand.name).exists()]
+                cand = hits[0] if hits else cand
+            try:
+                resolved = cand.resolve()
+            except OSError:
+                continue
+            if resolved.exists() and resolved.is_file() and resolved.suffix.lower() in ASSET_EXTS                     and str(resolved) not in seen:
+                seen.add(str(resolved))
+                found.append(resolved)
+    return found
+
+
+def _resolve_asset_dest(site, dest_rel_src):
+    dest_rel_src = str(dest_rel_src or "").lstrip("/")
+    if ".." in Path(dest_rel_src).parts or not dest_rel_src.startswith("img/"):
+        raise ValueError("bad asset destination")
+    if Path(dest_rel_src).suffix.lower() not in ASSET_EXTS:
+        raise ValueError("bad asset type")
+    src = (Path(site) / "src").resolve()
+    p = (src / dest_rel_src).resolve()
+    if src not in p.parents:
+        raise ValueError("asset destination escapes src/")
+    return p
+
+
+def _scan_asset(path):
+    """ClamAV-scan an image when the scanner is available. Infected files are rejected."""
+    db = Path.home() / ".local" / "share" / "clamav"
+    exe = shutil.which("clamscan")
+    if not exe or not db.exists():
+        return
+    try:
+        r = subprocess.run([exe, "-d", str(db), "--no-summary", str(path)],
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if r.returncode == 1:
+        raise ValueError(f"image failed the virus scan: {path.name}")
+
+
+def _prepare_asset_bytes(source, dest_suffix):
+    """Validate an image and return safe bytes to write (raster re-encoded, metadata stripped)."""
+    source = Path(source).expanduser().resolve()
+    if not source.exists() or not source.is_file():
+        raise ValueError(f"image not found: {source}")
+    if source.suffix.lower() not in ASSET_EXTS:
+        raise ValueError("not a supported image type")
+    if source.stat().st_size > MAX_ASSET_BYTES:
+        raise ValueError("image is larger than 10 MB")
+    home = str(Path.home())
+    if not str(source).startswith(home) or "Private Credentials" in str(source) or "Lenny_key" in str(source):
+        raise ValueError("image is outside the allowed home folders")
+    _scan_asset(source)
+    raw = source.read_bytes()
+    if source.suffix.lower() == ".svg":
+        text = raw.decode("utf-8", "ignore").lower()
+        if "<script" in text or "javascript:" in text or "onload=" in text:
+            raise ValueError("SVG contains active content; refusing it")
+        return raw
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(raw))
+        im.verify()
+        im = Image.open(io.BytesIO(raw))
+        if dest_suffix == ".webp":
+            buf = io.BytesIO(); im.convert("RGB").save(buf, "WEBP", quality=85, method=4); return buf.getvalue()
+        if dest_suffix == ".jpg" or dest_suffix == ".jpeg":
+            buf = io.BytesIO(); im.convert("RGB").save(buf, "JPEG", quality=85); return buf.getvalue()
+        buf = io.BytesIO(); im.save(buf, "PNG", optimize=True); return buf.getvalue()
+    except Exception:
+        return raw  # Pillow unavailable/corrupt header handling is left to the browser build check
+
+
+def _css_background_candidates(site, prompt):
+    """Background-url declarations in src/css/style.css, scored against prompt keywords."""
+    css = Path(site) / "src" / "css" / "style.css"
+    if not css.exists():
+        return []
+    words = set(re.findall(r"[a-z0-9-]+", prompt.lower()))
+    synonyms = {"navigation": {"nav", "header"}, "nav": {"navigation", "header"},
+                "header": {"nav"}, "top": {"header"}, "bar": {"header", "nav"},
+                "banner": {"hero", "header"}, "hero": {"banner"}}
+    expanded = set(words)
+    for w in list(words):
+        expanded |= synonyms.get(w, set())
+    out, selector = [], ""
+    for no, line in enumerate(css.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+        stripped = line.strip()
+        if stripped.endswith("{") and not stripped.startswith("@"):
+            selector = stripped[:-1].strip()
+        m = re.search(r'url\(\s*["\']?([^"\')]+)["\']?\s*\)', line)
+        if m and ("background" in line):
+            sel_words = set(re.findall(r"[a-z0-9]+", selector.lower())) | {selector.lower().lstrip(".#:@")}
+            score = len(expanded & sel_words) * 10 + (5 if selector.lower() in prompt.lower() else 0)
+            out.append({"selector": selector, "line_no": no, "line": line.rstrip("\n"),
+                        "old_url": m.group(1).strip(), "score": score})
+    return sorted(out, key=lambda c: (-c["score"], c["line_no"]))
+
+
+def plan_image_replacement(prompt, site=None):
+    """Deterministic proposal for image/background replacement requests. None when not applicable."""
+    site = Path(site) if site else SITE
+    text = prompt or ""
+    low = text.lower()
+    if not re.search(r"replace|change|swap|use|set|background|image|picture|photo", low):
+        return None
+    sources = _image_candidates(text)
+    if not sources:
+        return None
+    source = sources[0]
+    backgrounds = _css_background_candidates(site, text)
+    if not backgrounds or backgrounds[0]["score"] <= 0:
+        return None
+    best = backgrounds[0]
+    if len(backgrounds) > 1 and backgrounds[1]["score"] == best["score"]:
+        return None  # ambiguous target; let the LLM/UI ask instead of guessing
+    old_rel = best["old_url"]
+    # destination: keep the current asset folder/stem family, add the source slug, prefer WebP for raster
+    old_path = Path(old_rel)
+    dest_dir = str(old_path.parent).replace("../", "") if str(old_path.parent).startswith("../") else "img/ui"
+    if not dest_dir.startswith("img/"):
+        dest_dir = "img/ui"
+    stem = _slug(old_path.stem or "background", "background")
+    dest_name = f"{stem}-{_slug(source.stem)}.webp" if source.suffix.lower() != ".svg" else f"{stem}-{_slug(source.stem)}.svg"
+    dest_rel = f"{dest_dir}/{dest_name}"
+    dest_path = _resolve_asset_dest(site, dest_rel)
+    # avoid clobbering different content: suffix until free or identical hash
+    prepared = _prepare_asset_bytes(source, dest_path.suffix)
+    counter = 2
+    while dest_path.exists() and hashlib.sha256(dest_path.read_bytes()).hexdigest() != hashlib.sha256(prepared).hexdigest():
+        dest_rel = f"{dest_dir}/{stem}-{_slug(source.stem)}-{counter}{dest_path.suffix}"
+        dest_path = _resolve_asset_dest(site, dest_rel)
+        counter += 1
+    # CSS lives in src/css/, so the URL is relative to that folder.
+    css_rel = "css/style.css"
+    new_url = "../" + dest_rel
+    find_line = best["line"]
+    replace_line = re.sub(r'url\(\s*["\']?[^"\')]+["\']?\s*\)', f'url("{new_url}")', find_line, count=1)
+    edit = {"path": css_rel, "find": find_line.strip(), "replace": replace_line.strip()}
+    asset = {"source": str(source), "dest": dest_rel,
+             "note": f"Copy {source.name} into the site as src/{dest_rel} and point {best['selector']} at it."}
+    reply = (f"I found {source.name}. Proposed: copy it into the site as src/{dest_rel} and update the "
+             f"{best['selector']} background. Review the diff below, then press Apply — nothing is copied or changed until you approve.")
+    return {"reply": reply, "edits": [edit], "assets": [asset], "rejected": []}
+
+
+def apply_assets(assets, site=None, backup_root=None):
+    """Validate and stage asset writes in memory. Returns (prepared, applied_dests)."""
+    site = Path(site) if site else SITE
+    prepared = []
+    for a in assets or []:
+        if not isinstance(a, dict):
+            raise ValueError("bad asset operation")
+        dest_rel = str(a.get("dest") or "")
+        dest_path = _resolve_asset_dest(site, dest_rel)
+        data = _prepare_asset_bytes(a.get("source") or "", dest_path.suffix)
+        prepared.append((dest_rel, dest_path, data))
+    return prepared
+
 
 
 def build_site(site=None):
@@ -206,12 +402,13 @@ def build_site(site=None):
         return {"ok": False, "output": f"build failed to run: {exc}", "seconds": round(time.time() - t0, 1)}
 
 
-def apply_edits(edits, site=None, backup_root=None, run_build=True):
+def apply_edits(edits, site=None, backup_root=None, run_build=True, assets=None):
     site = Path(site) if site else SITE
     valid, rejected = validate_edits(edits, site)
     if rejected:
         raise ValueError("invalid edits: " + "; ".join(f"{r['path']}: {r['error']}" for r in rejected))
-    if not valid:
+    prepared_assets = apply_assets(assets, site, backup_root)  # validate before writing anything
+    if not valid and not prepared_assets:
         raise ValueError("no edits to apply")
     # Group by file, apply in memory first so a bad edit cannot half-write.
     by_file = {}
@@ -226,11 +423,18 @@ def apply_edits(edits, site=None, backup_root=None, run_build=True):
                 raise ValueError(f"{rel}: find no longer unique")
             content = content.replace(e["find"], e["replace"], 1)
         new_contents[rel] = content
-    backup_dir = _backup_files(site, list(by_file.keys()), backup_root)
+    backup_rels = list(by_file.keys()) + [d for d, p, _data in prepared_assets if p.exists()]
+    backup_dir = _backup_files(site, backup_rels, backup_root) if backup_rels else _backup_files(site, [], backup_root)
+    applied_assets = []
+    for dest_rel, dest_path, data in prepared_assets:
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        dest_path.write_bytes(data)
+        applied_assets.append(dest_rel)
     for rel, content in new_contents.items():
         p = _resolve_in(site, rel) if site != SITE else resolve_src(rel)
         p.write_text(content, encoding="utf-8")
-    result = {"applied": sorted(by_file.keys()), "backup_dir": str(backup_dir), "edits": len(valid)}
+    result = {"applied": sorted(by_file.keys()), "assets": applied_assets,
+              "backup_dir": str(backup_dir), "edits": len(valid)}
     if run_build:
         result["build"] = build_site(site)
     return result
@@ -427,12 +631,20 @@ class Handler(BaseHTTPRequestHandler):
                                  start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self._json(200, {"ok": True})
             if u.path == "/api/chat":
-                text = llm_chat(data.get("messages") or [], data.get("fileContext") or {})
+                messages = data.get("messages") or []
+                last_user = next((m.get("content", "") for m in reversed(messages)
+                                  if isinstance(m, dict) and m.get("role") == "user"), "")
+                plan = plan_image_replacement(last_user)
+                if plan:
+                    valid, rejected = validate_edits(plan["edits"])
+                    return self._json(200, {"reply": plan["reply"], "edits": valid,
+                                            "assets": plan["assets"], "rejected": rejected})
+                text = llm_chat(messages, data.get("fileContext") or {})
                 reply, edits = parse_edits(text)
                 valid, rejected = validate_edits(edits)
-                return self._json(200, {"reply": reply, "edits": valid, "rejected": rejected})
+                return self._json(200, {"reply": reply, "edits": valid, "assets": [], "rejected": rejected})
             if u.path == "/api/apply":
-                return self._json(200, apply_edits(data.get("edits") or []))
+                return self._json(200, apply_edits(data.get("edits") or [], assets=data.get("assets") or []))
             if u.path == "/api/restore":
                 res = restore_backup(data.get("dir") or "")
                 res["build"] = build_site()

@@ -104,7 +104,7 @@ textarea#editor{width:100%;height:52vh;font-family:ui-monospace,Menlo,Consolas,m
 const TOKEN = "__TOKEN__";
 let history = [];
 let currentPath = null;
-let pendingEdits = [];
+let pendingEdits = []; let pendingAssets = [];
 let aborter = null;
 
 async function api(path, opts) {
@@ -167,8 +167,20 @@ function renderPending() {
   const panel = document.getElementById("pendingPanel");
   const list = document.getElementById("editList");
   list.innerHTML = "";
-  if (!pendingEdits.length) { panel.style.display = "none"; return; }
+  if (!pendingEdits.length && !pendingAssets.length) { panel.style.display = "none"; return; }
   panel.style.display = "block";
+  (pendingAssets || []).forEach((a, i) => {
+    const box = document.createElement("div"); box.className = "edit";
+    const head = document.createElement("div");
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = true; cb.id = "assetcb" + i;
+    const lab = document.createElement("label"); lab.htmlFor = "assetcb" + i;
+    lab.textContent = " New image: " + (a.note || (a.source + " -> src/" + a.dest));
+    head.appendChild(cb); head.appendChild(lab);
+    const pre = document.createElement("pre"); pre.className = "add";
+    pre.textContent = "+ copy " + a.source + "  ->  src/" + a.dest;
+    box.appendChild(head); box.appendChild(pre);
+    list.appendChild(box);
+  });
   pendingEdits.forEach((e, i) => {
     const box = document.createElement("div"); box.className = "edit";
     const head = document.createElement("div");
@@ -214,6 +226,7 @@ async function sendChat() {
     statusBody.textContent = data.reply || "(no reply text)";
     history.push({role: "assistant", content: data.reply || ""});
     pendingEdits = data.edits || [];
+    pendingAssets = data.assets || [];
     const note = document.getElementById("rejectedNote");
     note.textContent = (data.rejected && data.rejected.length)
       ? "Some proposed edits were rejected by safety checks: " + data.rejected.map(r => r.path + " — " + r.error).join("; ")
@@ -230,19 +243,23 @@ async function applySelected() {
     const cb = document.getElementById("editcb" + i);
     return cb && cb.checked;
   });
-  if (!chosen.length) { addMsg("assistant", "No edits selected."); return; }
+  const chosenAssets = (pendingAssets || []).filter((a, i) => {
+    const cb = document.getElementById("assetcb" + i);
+    return cb && cb.checked;
+  });
+  if (!chosen.length && !chosenAssets.length) { addMsg("assistant", "No edits selected."); return; }
   const btn = document.getElementById("approveBtn");
   btn.disabled = true; btn.textContent = "Applying + rebuilding…";
   try {
     const data = await api("/api/apply", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({edits: chosen})
+      body: JSON.stringify({edits: chosen, assets: chosenAssets})
     });
-    logBuild("Applied: " + data.applied.join(", ") + "\nBackup: " + data.backup_dir + "\n\n" +
+    logBuild("Applied: " + data.applied.join(", ") + (data.assets && data.assets.length ? "\nImages copied: " + data.assets.join(", ") : "") + "\nBackup: " + data.backup_dir + "\n\n" +
       (data.build ? ("Build " + (data.build.ok ? "OK" : "FAILED") + " in " + data.build.seconds + "s\n" + data.build.output) : "(no build run)"));
-    addMsg("assistant", "Applied " + chosen.length + " edit(s) to: " + data.applied.join(", ") +
+    addMsg("assistant", "Applied " + chosen.length + " edit(s)" + (data.assets && data.assets.length ? " and " + data.assets.length + " image(s)" : "") + " to: " + (data.applied || []).join(", ") + (data.assets && data.assets.length ? " + " + data.assets.join(", ") : "") +
       ". Backup saved. " + (data.build && data.build.ok ? "Site rebuilt OK — refresh the site tab (8083)." : "Build reported a problem — see the build log; you can restore the backup from the header."));
-    pendingEdits = []; renderPending();
+    pendingEdits = []; pendingAssets = []; renderPending();
     if (currentPath) openFile(currentPath);
   } catch (e) {
     addMsg("assistant", "Apply failed: " + e.message + " — nothing was written if validation failed; check the file and try again.");
@@ -308,7 +325,7 @@ document.getElementById("sendBtn").onclick = sendChat;
 document.getElementById("chatInput").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) sendChat(); });
 document.getElementById("stopBtn").onclick = () => { if (aborter) aborter.abort(); };
 document.getElementById("approveBtn").onclick = applySelected;
-document.getElementById("rejectAllBtn").onclick = () => { pendingEdits = []; renderPending(); };
+document.getElementById("rejectAllBtn").onclick = () => { pendingEdits = []; pendingAssets = []; renderPending(); };
 document.getElementById("fileFilter").addEventListener("input", loadFiles);
 document.getElementById("saveBtn").onclick = async () => {
   if (!currentPath) return;

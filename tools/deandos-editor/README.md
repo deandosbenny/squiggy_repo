@@ -12,7 +12,10 @@ Desktop + Applications shortcut "Deandos Editor" (`launch.sh`).
 - **Chat** — talk to the local model (Lenny Local LLM on 8794, CUDA, no credits). The
   selected element and its candidate files are attached automatically. Edits are
   proposed as exact find/replace pairs, shown as a diff, and applied only after
-  you approve (backup first, then rebuild with the build log).
+  you approve (backup first, then rebuild with the build log). Image/background
+  replacement requests (naming an image file on disk) are handled deterministically:
+  the app proposes copying/converting the image into `src/img/...` and updating the
+  matching CSS background, as one approval step.
 - **Editor** — manual view/save (backed up). Restore last backup in the header.
 
 ## Site and config

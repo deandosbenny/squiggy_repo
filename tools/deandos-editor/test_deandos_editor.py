@@ -123,3 +123,58 @@ class PreviewTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class AssetReplaceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.site = root / "site"
+        css = self.site / "src" / "css" / "style.css"
+        css.parent.mkdir(parents=True)
+        css.write_text('.site-header {\n  background: url("../img/ui/top-nav-bar.png") repeat, var(--paper);\n}\n')
+        (self.site / "src" / "img" / "ui").mkdir(parents=True)
+        (self.site / "src" / "img" / "ui" / "top-nav-bar.png").write_bytes(b"old")
+        self.source = root / "20261220T214812-candidate-00.png"
+        try:
+            from PIL import Image
+            Image.new("RGB", (8, 8), "white").save(self.source)
+        except Exception:
+            self.source.write_bytes(b"fake")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_plan_for_nav_background(self):
+        plan = ed.plan_image_replacement(
+            f"Can we please replace the background image of this top navigation bar with the image {self.source} found in /home/dean/Pictures/Squiggy Raw Generations/",
+            site=self.site)
+        self.assertIsNotNone(plan, "expected an asset plan")
+        self.assertEqual(plan["edits"][0]["path"], "css/style.css")
+        self.assertIn("top-nav-bar.png", plan["edits"][0]["find"])
+        self.assertTrue(plan["assets"][0]["dest"].endswith(".webp"))
+        self.assertIn("top-nav-bar", plan["assets"][0]["dest"])
+
+    def test_apply_copies_asset_and_updates_css(self):
+        plan = ed.plan_image_replacement(
+            f"replace the background image of this top navigation bar with {self.source}",
+            site=self.site)
+        self.assertIsNotNone(plan)
+        res = ed.apply_edits(plan["edits"], site=self.site, backup_root=Path(self.tmp.name) / "backups",
+                             run_build=False, assets=plan["assets"])
+        dest = self.site / "src" / plan["assets"][0]["dest"]
+        self.assertTrue(dest.exists())
+        self.assertIn(plan["assets"][0]["dest"].split("/")[-1], (self.site / "src" / "css" / "style.css").read_text())
+        self.assertTrue(Path(res["backup_dir"]).exists())
+
+    def test_bare_filename_found_in_search_dir(self):
+        old = ed._IMAGE_SEARCH_DIRS
+        try:
+            ed._IMAGE_SEARCH_DIRS = [Path(self.tmp.name)]
+            found = ed._image_candidates(f"use the image {self.source.name} for the nav")
+            self.assertEqual([f.name for f in found], [self.source.name])
+        finally:
+            ed._IMAGE_SEARCH_DIRS = old
+
+    def test_no_image_no_plan(self):
+        self.assertIsNone(ed.plan_image_replacement("make the footer links larger", site=self.site))

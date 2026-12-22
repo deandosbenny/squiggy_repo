@@ -26,6 +26,7 @@ CLI:  python3 memguard.py            -> JSON status, exit 0 = safe, 1 = refuse
 import fcntl
 import json
 import os
+import re
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -73,9 +74,70 @@ def _proc_rss_gb(pid):
     return 0.0
 
 
+def _proc_parts(pid):
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return []
+    return [t.decode(errors="ignore") for t in raw.split(b"\0") if t]
+
+
+def _ancestor_pids():
+    """Our own process ancestry (memguard run -- sd-cli must not detect itself)."""
+    out, pid = set(), os.getpid()
+    for _ in range(32):
+        try:
+            ppid = None
+            for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+                if line.startswith("PPid:"):
+                    ppid = int(line.split()[1]); break
+        except (OSError, ValueError, IndexError):
+            break
+        if not ppid or ppid in out:
+            break
+        out.add(ppid)
+        pid = ppid
+    return out
+
+
+_MODEL_CMDS = {"sd-cli", "ollama", "llama-server"}
+
+
+def _classify(parts):
+    """Model kind from the effective program name (argv0), never from argument text.
+
+    Substring matching false-positived on this guard's own `memguard run -- .../sd-cli`
+    parent process and on any shell whose command merely mentioned sd-cli.
+    """
+    if not parts:
+        return None
+    i = 0
+    # skip simple launch wrappers: env [VAR=val...] prog, setsid/nohup prog, timeout [opts] DUR prog
+    while i < len(parts):
+        base = os.path.basename(parts[i])
+        if base == "env":
+            i += 1
+            while i < len(parts) and ("=" in parts[i] and not parts[i].startswith("-")):
+                i += 1
+            continue
+        if base in ("setsid", "nohup", "stdbuf"):
+            i += 1
+            continue
+        if base == "timeout":
+            i += 1
+            while i < len(parts) and (parts[i].startswith("-") or re.fullmatch(r"[0-9.]+[smhd]?", parts[i] or "")):
+                i += 1
+            continue
+        break
+    if i >= len(parts):
+        return None
+    base = os.path.basename(parts[i])
+    return base if base in _MODEL_CMDS else None
+
+
 def other_model_processes(exclude_pids=None):
     """sd-cli / ollama / llama-server processes other than our own tree."""
-    exclude = set(exclude_pids or ()) | {os.getpid()}
+    exclude = set(exclude_pids or ()) | {os.getpid()} | _ancestor_pids()
     found = []
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
@@ -83,14 +145,7 @@ def other_model_processes(exclude_pids=None):
         pid = int(entry.name)
         if pid in exclude:
             continue
-        cmd = _proc_cmdline(pid)
-        kind = None
-        if "sd-cli" in cmd:
-            kind = "sd-cli"
-        elif "ollama" in cmd:
-            kind = "ollama"
-        elif "llama-server" in cmd:
-            kind = "llama-server"
+        kind = _classify(_proc_parts(pid))
         if kind:
             found.append({"pid": pid, "kind": kind, "rss_gb": round(_proc_rss_gb(pid), 2)})
     return found

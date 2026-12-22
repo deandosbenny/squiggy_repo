@@ -38,7 +38,29 @@ PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
 ASSETS = Path(__file__).with_name("assets")
 ASSET_NAME = re.compile(r"^[a-z0-9-]+\.(png|webp|jpg)$")
-TOKEN = secrets.token_urlsafe(32)
+def _load_or_create_token():
+    """Persistent Squiggy write token (mode 600), so restarts do not strand open tabs."""
+    token_file = Path(os.environ.get("SQUIGGY_TOKEN_FILE", str(Path.home() / ".local" / "state" / "taste-app" / "token")))
+    try:
+        existing = token_file.read_text(encoding="utf-8").strip()
+        if len(existing) >= 32:
+            return existing
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(32)
+    token_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(token_file.parent, 0o700)
+    except OSError:
+        pass
+    tmp = token_file.with_suffix(".tmp")
+    tmp.write_text(token + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, token_file)
+    return token
+
+
+TOKEN = _load_or_create_token()
 
 
 class Handler(BaseHTTPRequestHandler):

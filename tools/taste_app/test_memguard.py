@@ -131,3 +131,22 @@ class GpuSafeguardTests(unittest.TestCase):
         import memguard
         st = memguard.check("t", gpu=False)
         self.assertNotIn("order9_blocks", st)
+
+
+class ClassifyTests(unittest.TestCase):
+    def test_real_programs_classify(self):
+        import memguard
+        self.assertEqual(memguard._classify(["/home/dean/.local/share/sd-cpp/bin/sd-cli", "-p", "x"]), "sd-cli")
+        self.assertEqual(memguard._classify(["/usr/bin/llama-server", "-m", "x.gguf"]), "llama-server")
+        self.assertEqual(memguard._classify(["ollama", "serve"]), "ollama")
+
+    def test_wrappers_and_mentions_do_not_classify(self):
+        import memguard
+        self.assertIsNone(memguard._classify(["python3", "memguard.py", "run", "--", "/x/sd-cli"]))
+        self.assertIsNone(memguard._classify(["/bin/bash", "-c", "echo sd-cli"]))
+        self.assertIsNone(memguard._classify(["python3", "taste_app.py", "serve"]))
+
+    def test_timeout_and_env_wrappers_classify(self):
+        import memguard
+        self.assertEqual(memguard._classify(["timeout", "900", "/x/sd-cli", "-p", "y"]), "sd-cli")
+        self.assertEqual(memguard._classify(["env", "LD_LIBRARY_PATH=/x", "/x/llama-server"]), "llama-server")

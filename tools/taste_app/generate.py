@@ -31,10 +31,12 @@ LLM = HOME / "Documents/LIBRARY/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 CANDS = HOME / "Documents/Deandos/benchmark"
 ANALYSIS_PY = HOME / ".local/share/deandos-analysis/bin/python"
 RANKER_PY = Path(__file__).resolve().parent.parent / "reference_pipeline" / "ranker.py"
-BACKEND = os.environ.get("SQUIGGY_SD_BACKEND", "te=cpu,diffusion=cpu")
-# CPU backend is the proven-safe default: Intel-iGPU Vulkan produced blank frames with
-# Z-Image Turbo (2026-12-20). The RTX 4050 is available as Vulkan1; enable it only after
-# a post-reboot benchmark proves non-blank output (SQUIGGY_SD_BACKEND=te=cpu,diffusion=vulkan1).
+BACKEND = os.environ.get("SQUIGGY_SD_BACKEND", "te=cpu,diffusion=vulkan1")
+# RTX 4050 via Vulkan1 proven 2026-12-22: sampling 22.7s vs 81.3s CPU (identical settings,
+# valid non-blank output). Note: sd-cli may abort during teardown AFTER saving a valid image
+# (heap message in the log); the blank guard verifies the file, and a failed image retries on CPU.
+# Intel-iGPU Vulkan (vulkan0) produced blank frames (2026-12-20) and is never the default.
+# Force CPU with SQUIGGY_SD_BACKEND=te=cpu,diffusion=cpu.
 _GPU_BACKEND = ("vulkan" in BACKEND or "cuda" in BACKEND)
 
 STYLE_FILE = HOME / "Documents/Deandos/4-Bluesky-reference/taste/house_style.json"
@@ -216,6 +218,10 @@ def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
         # Replace seed
         seed_idx = retry_cmd.index("--seed") + 1
         retry_cmd[seed_idx] = str(new_seed)
+        if _GPU_BACKEND:
+            # A failed GPU image retries on the proven CPU backend, not the same GPU path.
+            b_idx = retry_cmd.index("--backend") + 1
+            retry_cmd[b_idx] = "te=cpu,diffusion=cpu"
         # Optionally add Vulkan scaling flags on retry (Gemini-recommended troubleshooting flags)
         # retry_cmd.extend(["--linear-scale", "0.0078125", "--attn-scale", "0.0078125"])
 
@@ -518,7 +524,7 @@ def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = F
              "cfg_scale": 1.0, "sampler": "euler", "house_style": style,
              "seed": seed, "backend": BACKEND, "include_cat": include_cat, "pattern": pattern}, indent=2), encoding="utf-8")
         _state.update(state="running", run=run.name, started=time.time(),
-                      message="Generating on CPU (Vulkan disabled: blank-image bug)…")
+                      message="Generating on the RTX GPU (Vulkan1); falls back to CPU if the image is unreadable…")
     threading.Thread(target=_finish, args=(run, prompt, size, steps, seed, negative), daemon=True).start()
     return {"ok": True, "run": run.name, "prompt": prompt}
 

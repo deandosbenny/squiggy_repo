@@ -36,6 +36,10 @@ MIN_FREE_GB = float(os.environ.get("DEANDOS_MIN_FREE_GB", "5.0"))
 BIG_MODEL_RSS_GB = 1.5
 BIG_MODEL_FREE_GB = 6.5  # headroom required when a big LLM server is resident
 ALLOW_PARALLEL = os.environ.get("DEANDOS_ALLOW_PARALLEL_MODELS") == "1"
+# GPU safeguards (added 2026-12-22). The NVIDIA driver's out-of-memory errors are host-memory
+# allocations that need contiguous 2 MB blocks (buddy order 9) when a CUDA process starts.
+MIN_ORDER9_BLOCKS = int(os.environ.get("DEANDOS_MIN_ORDER9_BLOCKS", "16"))  # 16 x 2 MB = 32 MB
+MIN_VRAM_FREE_GB = float(os.environ.get("DEANDOS_MIN_VRAM_FREE_GB", "3.5"))
 
 
 class MemoryRefusal(ValueError):
@@ -92,7 +96,38 @@ def other_model_processes(exclude_pids=None):
     return found
 
 
-def check(label="generation"):
+def order_blocks(order=9, buddyinfo=None):
+    """Free blocks of 2**order pages (order 9 = 2 MB) summed over all zones (/proc/buddyinfo)."""
+    try:
+        text = buddyinfo if buddyinfo is not None else Path("/proc/buddyinfo").read_text()
+    except OSError:
+        return None
+    total, zones = 0, 0
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) > 4 + order and parts[0] == "Node":
+            try:
+                total += int(parts[4 + order])
+                zones += 1
+            except ValueError:
+                return None
+    return total if zones else None
+
+
+def gpu_status(smi_output=None):
+    """Free and total VRAM (GB) from nvidia-smi, or None when the GPU cannot be read."""
+    try:
+        out = smi_output if smi_output is not None else subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.total,memory.free,memory.used", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=10).stdout
+        total, free, used = (float(x) for x in out.strip().splitlines()[0].split(","))
+        return {"vram_total_gb": round(total / 1024, 2), "vram_free_gb": round(free / 1024, 2),
+                "vram_used_gb": round(used / 1024, 2)}
+    except Exception:
+        return None
+
+
+def check(label="generation", gpu=False):
     """Return a status dict; ok=False with reasons when starting would be unsafe.
 
     Policy (revised 2026-12-21 after two pattern batches failed): a resident
@@ -116,12 +151,27 @@ def check(label="generation"):
     for p in procs:
         if p["kind"] == "sd-cli":
             reasons.append(f"another sd-cli generation is already running (pid {p['pid']})")
+    extra = {}
+    if gpu:
+        blocks = order_blocks(9)
+        vram = gpu_status()
+        extra = {"order9_blocks": blocks, "min_order9_blocks": MIN_ORDER9_BLOCKS, "gpu": vram,
+                 "min_vram_free_gb": MIN_VRAM_FREE_GB}
+        if blocks is None:
+            reasons.append("cannot read /proc/buddyinfo (refusing a GPU start without it)")
+        elif blocks < MIN_ORDER9_BLOCKS:
+            reasons.append(f"only {blocks} free 2 MB blocks in RAM (need >= {MIN_ORDER9_BLOCKS}): "
+                           "the NVIDIA driver cannot allocate what a CUDA start needs; reboot, or wait for memory to free up")
+        if vram is None:
+            reasons.append("cannot read the GPU (nvidia-smi)")
+        elif vram["vram_free_gb"] < MIN_VRAM_FREE_GB:
+            reasons.append(f"only {vram['vram_free_gb']} GB VRAM free (need >= {MIN_VRAM_FREE_GB} GB)")
     if ALLOW_PARALLEL:
         reasons = []
     return {"ok": not reasons, "label": label, "free_gb": round(free, 2),
             "min_free_gb": MIN_FREE_GB, "required_free_gb": required,
             "processes": procs, "big_residents": big, "reasons": reasons,
-            "allow_parallel_override": ALLOW_PARALLEL}
+            "allow_parallel_override": ALLOW_PARALLEL, **extra}
 
 
 def check_or_raise(label="generation"):
@@ -188,7 +238,7 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["run"]:
         return run_mode(argv[1:])
-    st = check("preflight")
+    st = check("preflight", gpu="--gpu" in argv)
     if "--check" in argv:
         print("SAFE " + json.dumps(st) if st["ok"] else "REFUSE " + "; ".join(st["reasons"]))
     else:

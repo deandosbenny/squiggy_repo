@@ -83,3 +83,51 @@ class RunModeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class GpuSafeguardTests(unittest.TestCase):
+    SAMPLE = ("Node 0, zone      DMA      0      0      0      0      0      0      0      0      1      2      2\n"
+              "Node 0, zone    DMA32   3741   2334   1845   1862   1154    777      0      0      0      0      0\n"
+              "Node 0, zone   Normal    306   3174  42663  18723   3974   1930      0      0      5      0      0\n")
+
+    def test_order9_sums_all_zones(self):
+        import memguard
+        self.assertEqual(memguard.order_blocks(9, self.SAMPLE), 2 + 0 + 0)  # DMA order-9=2, DMA32 0, Normal 0
+
+    def test_order9_unreadable_is_none(self):
+        import memguard
+        self.assertIsNone(memguard.order_blocks(9, "garbage line\n"))
+
+    def test_gpu_status_parses_nvidia_smi(self):
+        import memguard
+        g = memguard.gpu_status("6141, 5614, 527\n")
+        self.assertAlmostEqual(g["vram_free_gb"], 5.48, places=2)
+        self.assertEqual(g["vram_total_gb"], 6.0)
+
+    def test_check_gpu_refuses_when_no_contiguous_blocks(self):
+        import memguard
+        orig_blocks, orig_gpu = memguard.order_blocks, memguard.gpu_status
+        try:
+            memguard.order_blocks = lambda order=9, buddyinfo=None: 0
+            memguard.gpu_status = lambda smi_output=None: {"vram_total_gb": 6, "vram_free_gb": 5, "vram_used_gb": 1}
+            st = memguard.check("t", gpu=True)
+            self.assertFalse(st["ok"])
+            self.assertTrue(any("2 MB blocks" in r for r in st["reasons"]))
+        finally:
+            memguard.order_blocks, memguard.gpu_status = orig_blocks, orig_gpu
+
+    def test_check_gpu_refuses_low_vram(self):
+        import memguard
+        orig_blocks, orig_gpu = memguard.order_blocks, memguard.gpu_status
+        try:
+            memguard.order_blocks = lambda order=9, buddyinfo=None: 500
+            memguard.gpu_status = lambda smi_output=None: {"vram_total_gb": 6, "vram_free_gb": 1.0, "vram_used_gb": 5}
+            st = memguard.check("t", gpu=True)
+            self.assertTrue(any("VRAM" in r for r in st["reasons"]))
+        finally:
+            memguard.order_blocks, memguard.gpu_status = orig_blocks, orig_gpu
+
+    def test_cpu_check_unchanged_by_gpu_code(self):
+        import memguard
+        st = memguard.check("t", gpu=False)
+        self.assertNotIn("order9_blocks", st)

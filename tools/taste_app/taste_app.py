@@ -35,6 +35,7 @@ import transparent  # noqa: E402
 import headshot_status  # noqa: E402
 import style_thumbs  # noqa: E402
 import app_settings  # noqa: E402
+import backup  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -65,6 +66,19 @@ def _load_or_create_token():
 
 
 TOKEN = _load_or_create_token()
+
+
+def rotate_token() -> dict:
+    """New write token. Open pages must reload to pick it up."""
+    global TOKEN
+    token_file = Path(os.environ.get("SQUIGGY_TOKEN_FILE", str(Path.home() / ".local" / "state" / "taste-app" / "token")))
+    new = secrets.token_urlsafe(32)
+    tmp = token_file.with_suffix(".tmp")
+    tmp.write_text(new + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, token_file)
+    TOKEN = new
+    return {"ok": True, "message": "New token saved. Reload this page to continue."}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -212,6 +226,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"runs": generate.history()})
         elif url.path == "/api/settings":
             self._json(200, app_settings.get())
+        elif url.path == "/api/backup/status":
+            self._json(200, {"status": backup.status(), "latest": backup.latest_snapshot(), "drive": backup.drive_info(), "taste": str(taste.TASTE), "raw": str(Path.home() / "Pictures/Squiggy Raw Generations")})
         elif url.path == "/api/thumbs":
             self._json(200, style_thumbs.overview())
         elif url.path == "/api/feedback":
@@ -248,7 +264,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/taste/policy":
                 return self._json(200, taste.set_policy(data.get("key", ""), data.get("policy", "unset")))
             if self.path == "/api/settings":
-                return self._json(200, app_settings.set_theme(data.get("theme", "")))
+                return self._json(200, app_settings.update(data))
+            if self.path == "/api/backup/start":
+                return self._json(200, backup.start(generate._state.get("state") == "running"))
+            if self.path == "/api/token/rotate":
+                return self._json(200, rotate_token())
             if self.path == "/api/thumbs":
                 return self._json(200, style_thumbs.set_thumb(data.get("slug", ""), data.get("key", "")))
             if self.path == "/api/thumbs/latest":

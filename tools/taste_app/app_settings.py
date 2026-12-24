@@ -1,6 +1,6 @@
 """App-wide settings kept on the server, so every page and every browser shows the same choice.
 
-Stored as taste/app_settings.json (the save root). Only small display settings live here.
+Stored as taste/app_settings.json (the save root). Only small display and checklist settings live here.
 """
 import json
 
@@ -8,26 +8,49 @@ from deandos_manager import taste
 
 STORE = taste.TASTE / "app_settings.json"
 THEMES = ("light", "dark")
-DEFAULTS = {"theme": "light"}
+DEFAULT_CHECKS = ["Subject", "Line weight", "Shading", "Composition", "Mood", "Too busy",
+                  "Anatomy", "Looks like ink", "Unwanted border"]
+DEFAULTS = {"theme": "light", "blank_after": True, "feedback_checks": list(DEFAULT_CHECKS)}
 
 
 def get() -> dict:
-    data = dict(DEFAULTS)
+    data = json.loads(json.dumps(DEFAULTS))
     if STORE.exists():
         try:
             stored = json.loads(STORE.read_text(encoding="utf-8"))
-            if stored.get("theme") in THEMES:
-                data["theme"] = stored["theme"]
         except (ValueError, OSError):
-            pass
+            stored = {}
+        if stored.get("theme") in THEMES:
+            data["theme"] = stored["theme"]
+        if isinstance(stored.get("blank_after"), bool):
+            data["blank_after"] = stored["blank_after"]
+        if isinstance(stored.get("feedback_checks"), list):
+            data["feedback_checks"] = [c for c in stored["feedback_checks"] if isinstance(c, str) and c.strip()][:20]
     return data
 
 
-def set_theme(theme: str) -> dict:
-    if theme not in THEMES:
-        raise ValueError("theme must be light or dark")
+def update(changes: dict) -> dict:
+    """Apply only the keys given. Each value is checked before it is stored."""
     data = get()
-    data["theme"] = theme
+    if "theme" in changes:
+        if changes["theme"] not in THEMES:
+            raise ValueError("theme must be light or dark")
+        data["theme"] = changes["theme"]
+    if "blank_after" in changes:
+        if not isinstance(changes["blank_after"], bool):
+            raise ValueError("blank_after must be true or false")
+        data["blank_after"] = changes["blank_after"]
+    if "feedback_checks" in changes:
+        items = [str(c).strip()[:40] for c in changes["feedback_checks"] if str(c).strip()]
+        if not items or len(items) > 20:
+            raise ValueError("keep between 1 and 20 checklist items")
+        data["feedback_checks"] = list(dict.fromkeys(items))
     STORE.parent.mkdir(parents=True, exist_ok=True)
     STORE.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    return {"ok": True, "message": f"{theme.capitalize()} mode is on everywhere.", "settings": data}
+    return {"ok": True, "message": "Saved.", "settings": data}
+
+
+def set_theme(theme: str) -> dict:
+    result = update({"theme": theme})
+    result["message"] = f"{theme.capitalize()} mode is on everywhere."
+    return result

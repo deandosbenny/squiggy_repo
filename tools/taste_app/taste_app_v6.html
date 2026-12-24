@@ -65,6 +65,11 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 .trow img{width:120px;height:120px;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:var(--field)}
 .picker{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:var(--s1)}
 .picker img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:6px;border:1px solid var(--line);cursor:pointer;background:var(--field)}
+.kvg{display:grid;grid-template-columns:170px 1fr;gap:6px 12px;font-size:13px;align-items:center}
+.kvg div:nth-child(odd){color:var(--muted)}
+.val{font-family:ui-monospace,Menlo,monospace;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:2px 6px;word-break:break-all}
+.tag{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;background:var(--bg);display:inline-flex;align-items:center;gap:6px}
+.tag button{border:0;background:none;color:var(--muted);cursor:pointer;padding:0;font-size:13px}
 .style-base{font-size:12px;color:var(--muted);margin-top:4px;max-height:90px;overflow:hidden}
 </style></head>
 <body>
@@ -144,13 +149,13 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
       <div class="err" id="genErr"></div>
     </div>
 </div>
-<div id="settingsView" class="hidden" style="width:100%;display:flex;justify-content:center">
-<div class="thumbs card" style="max-width:760px">
+<div id="settingsView" class="hidden" style="width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2);align-items:start;max-width:1200px">
+<div class="thumbs card" style="margin-top:0">
   <h2>House style thumbnails</h2>
   <p class="note">Each house style shows one example image on the Generate page. Replacing a thumbnail never changes the style text or any generation.</p>
   <div id="thumbRows"></div>
 </div>
-<div class="thumbs card" style="max-width:760px;margin-top:var(--s2)">
+<div class="thumbs card" style="margin-top:0">
   <h2>Appearance</h2>
   <p class="note">Light is the paper workbench. Dark reverses the colours for night work; text switches with it. Saved on the server, so every page and browser shows the same choice.</p>
   <div class="btns" style="margin-top:var(--s1)">
@@ -158,6 +163,42 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <button class="btn" id="themeDark">Dark (night)</button>
   </div>
   <div class="note" id="themeNote"></div>
+</div>
+<div class="thumbs card" style="margin-top:0">
+  <h2>Data, storage and backups</h2>
+  <p class="note">Where your work lives, and proof that it is backed up. Backups copy only: nothing is deleted or overwritten.</p>
+  <div class="kvg" style="margin-top:var(--s1)">
+    <div>Save root</div><div><span class="val" id="bkTaste"></span></div>
+    <div>Raw archive</div><div><span class="val" id="bkRaw"></span></div>
+    <div>M.2 drive</div><div id="bkDrive"></div>
+    <div>Last backup</div><div id="bkLast"></div>
+    <div>Status</div><div id="bkStatus"></div>
+  </div>
+  <div class="btns" style="margin-top:var(--s2)">
+    <button class="btn on" id="bkStart">Back up now to M.2</button>
+  </div>
+  <p class="note">Restore: copy the files from the snapshot folder back to their original locations. Git checkpoint: squiggy-pre-ui-2026-12-23.</p>
+  <div class="lbl">Access token</div>
+  <div class="btns"><button class="btn" id="tokRotate">Rotate token</button><button class="btn hidden" id="tokReload" onclick="location.reload()">Reload this page</button></div>
+  <div class="note" id="tokNote">Rotating signs out open pages. You will need to reload.</div>
+</div>
+<div class="thumbs card" style="margin-top:0">
+  <h2>Prompt and style rules</h2>
+  <p class="note">Rules that shape every prompt. Changing them affects new generations only.</p>
+  <div class="lbl">Words removed from scene text</div>
+  <div class="tags" id="wordTags"></div>
+  <div class="btns" style="margin-top:var(--s1)"><input id="wordAdd" class="box" placeholder="add word" style="width:180px;padding:6px"><button class="btn" id="wordAddBtn">Add</button><button class="btn on" id="wordSave">Save words</button></div>
+  <p class="note">Removed from your text only. The house style text is never changed by this list.</p>
+  <div class="lbl">Block character and franchise names</div>
+  <div class="note">Required: always on. Names are never allowed in prompts.</div>
+  <div class="lbl">Block run IDs as scene text</div>
+  <div class="note">Required: always on. A run ID is never a scene.</div>
+  <div class="lbl">Feedback checklist (under each image)</div>
+  <div class="tags" id="checkTags"></div>
+  <div class="btns" style="margin-top:var(--s1)"><input id="checkAdd" class="box" placeholder="add item" style="width:180px;padding:6px"><button class="btn" id="checkAddBtn">Add</button><button class="btn on" id="checkSave">Save checklist</button></div>
+  <div class="lbl">Return to a blank prompt after each new image</div>
+  <div class="btns"><button class="btn" id="blankOn">On</button><button class="btn" id="blankOff">Off</button></div>
+  <div class="note" id="ruleNote"></div>
 </div>
 </div>
   </div>
@@ -207,8 +248,9 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 </aside>
 
 <script>
-const TOKEN="__TOKEN__";
-const CHECKS=["Subject","Line weight","Shading","Composition","Mood","Too busy","Anatomy","Looks like ink","Unwanted border"];
+let TOKEN="__TOKEN__";
+let CHECKS=["Subject","Line weight","Shading","Composition","Mood","Too busy","Anatomy","Looks like ink","Unwanted border"];
+let SETTINGS={theme:'light',blank_after:true,feedback_checks:CHECKS};
 let currentRun=null, timer=null, lastState="", lastStep=-1, aspect="384";
 
 const $=id=>document.getElementById(id);
@@ -268,6 +310,7 @@ async function poll(){
   $('genBtn').disabled=false;
   if(s.state==='done' && currentRun){
     logLine('done · '+(s.message||''));
+    if(SETTINGS.blank_after){ $('context').value=''; }
     $('pBar').style.width='100%';
     setPill('Done');
     await loadResult(currentRun);
@@ -334,6 +377,7 @@ async function loadStyle(){
 }
 
 async function boot(){
+  await loadSettings();
   await loadStyle();
   const s=await api('/api/generate/status');
   if(s.state==='running'){
@@ -408,9 +452,76 @@ function route(){
   show('genView',!settings); show('settingsView',settings);
   $('navGen').classList.toggle('on',!settings); $('navSettings').classList.toggle('on',settings);
   $('topTitle').textContent = settings ? 'Settings' : 'Generate';
-  if(settings) loadThumbs(); else { loadStyle(); loadThumbs(); loadStyles(); }
+  if(settings){ loadThumbs(); loadSettingsCards(); } else { loadStyle(); loadThumbs(); loadStyles(); }
 }
 window.addEventListener('hashchange',route);
+function tagList(host,items,onRemove){
+  host.innerHTML='';
+  items.forEach((t,i)=>{const sp=document.createElement('span'); sp.className='tag'; sp.textContent=t;
+    const x=document.createElement('button'); x.textContent='×'; x.title='remove'; x.addEventListener('click',()=>onRemove(i)); sp.appendChild(x); host.appendChild(sp);});
+}
+let WORDS=[], STYLE_OBJ=null;
+async function loadSettingsCards(){
+  await loadSettings();
+  // Card 2
+  const b=await api('/api/backup/status');
+  $('bkTaste').textContent=b.taste; $('bkRaw').textContent=b.raw;
+  $('bkDrive').textContent=b.drive.mounted ? (b.drive.free_gb+' GB free') : 'Not mounted';
+  $('bkLast').textContent=b.latest ? (b.latest.stamp+' · '+b.latest.files+' files in manifest') : 'None yet';
+  renderBackupStatus(b.status);
+  // Card 3
+  STYLE_OBJ=(await api('/api/style')).style||{};
+  WORDS=(STYLE_OBJ.avoid_words||[]).slice();
+  renderWords();
+  renderChecks();
+  $('blankOn').classList.toggle('on',SETTINGS.blank_after); $('blankOff').classList.toggle('on',!SETTINGS.blank_after);
+}
+function renderWords(){ tagList($('wordTags'),WORDS,i=>{WORDS.splice(i,1); renderWords();}); }
+let CHECK_EDIT=null;
+function renderChecks(){ CHECK_EDIT=(SETTINGS.feedback_checks||CHECKS).slice(); tagList($('checkTags'),CHECK_EDIT,i=>{CHECK_EDIT.splice(i,1); renderChecks();}); }
+function renderBackupStatus(st){
+  const map={idle:'Idle',running:'Copying…',done:'Done',failed:'Failed'};
+  $('bkStatus').textContent=(map[st.state]||st.state)+' · '+(st.message||'');
+  $('bkStart').disabled = st.state==='running';
+}
+let bkTimer=null;
+async function pollBackup(){
+  clearTimeout(bkTimer);
+  const b=await api('/api/backup/status');
+  renderBackupStatus(b.status);
+  if(b.status.state==='running'){ bkTimer=setTimeout(pollBackup,2000); }
+  else { const l=b.latest; $('bkLast').textContent=l?(l.stamp+' · '+l.files+' files in manifest'):'None yet'; }
+}
+$('bkStart').addEventListener('click',async()=>{
+  const r=await api('/api/backup/start',{});
+  if(!r.ok){ $('bkStatus').textContent=r.message||'Could not start.'; return; }
+  pollBackup();
+});
+$('tokRotate').addEventListener('click',async()=>{
+  const r=await api('/api/token/rotate',{});
+  $('tokNote').textContent=r.message||'Could not rotate.';
+  if(r.ok){ $('tokReload').classList.remove('hidden'); }
+});
+$('wordAddBtn').addEventListener('click',()=>{ const w=$('wordAdd').value.trim().toLowerCase(); if(w && !WORDS.includes(w)){WORDS.push(w); renderWords();} $('wordAdd').value=''; });
+$('wordSave').addEventListener('click',async()=>{
+  const style=Object.assign({},STYLE_OBJ,{avoid_words:WORDS});
+  const r=await api('/api/style',style);
+  $('ruleNote').textContent = r.ok ? 'Saved: words removed from scene text.' : 'Could not save words.';
+  if(r.ok) STYLE_OBJ=style;
+});
+$('checkAddBtn').addEventListener('click',()=>{ const c=$('checkAdd').value.trim(); if(c && !CHECK_EDIT.includes(c)){CHECK_EDIT.push(c); renderChecks();} $('checkAdd').value=''; });
+$('checkSave').addEventListener('click',async()=>{
+  const r=await api('/api/settings',{feedback_checks:CHECK_EDIT});
+  $('ruleNote').textContent = r.ok ? 'Saved: feedback checklist.' : (r.message||'Could not save.');
+  if(r.ok){ await loadSettings(); }
+});
+async function setBlank(on){
+  const r=await api('/api/settings',{blank_after:on});
+  $('ruleNote').textContent = r.ok ? ('Blank prompt after each image: '+(on?'on':'off')+'.') : (r.message||'Could not save.');
+  await loadSettings(); $('blankOn').classList.toggle('on',on); $('blankOff').classList.toggle('on',!on);
+}
+$('blankOn').addEventListener('click',()=>setBlank(true));
+$('blankOff').addEventListener('click',()=>setBlank(false));
 function showTheme(t){
   if(t==='dark'){document.documentElement.setAttribute('data-theme','dark');} else {document.documentElement.removeAttribute('data-theme');}
   $('themeLight').classList.toggle('on',t!=='dark'); $('themeDark').classList.toggle('on',t==='dark');
@@ -440,5 +551,6 @@ $('styleUse').addEventListener('click',async()=>{
 });
 showTheme(document.documentElement.dataset.theme==='dark'?'dark':'light');
 boot().then(route);
+async function loadSettings(){ SETTINGS=await api('/api/settings'); CHECKS=SETTINGS.feedback_checks||CHECKS; }
 </script>
 </body></html>

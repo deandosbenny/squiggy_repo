@@ -521,6 +521,11 @@ FEEDBACK_CHECKS = ("Subject", "Line weight", "Shading", "Composition", "Mood", "
                    "Anatomy", "Looks like ink", "Unwanted border")
 
 
+def _allowed_checks():
+    import app_settings
+    return app_settings.get()["feedback_checks"]
+
+
 def save_feedback(run: str, thoughts: str = "", checks=None, suggestion: str = "") -> dict:
     """Your notes on one run, stored beside its prompt.json. Never sent anywhere."""
     if not re.fullmatch(r"\d{8}T\d{6}", str(run or "")):
@@ -530,7 +535,7 @@ def save_feedback(run: str, thoughts: str = "", checks=None, suggestion: str = "
         raise ValueError("unknown run")
     data = {"saved": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
             "thoughts": str(thoughts or "").strip()[:1000],
-            "checks": [c for c in (checks or []) if c in FEEDBACK_CHECKS],
+            "checks": [c for c in (checks or []) if c in _allowed_checks()],
             "suggestion": str(suggestion or "").strip()[:500]}
     (folder / "feedback.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     return {"ok": True, "message": "Feedback saved with this run.", "feedback": data}

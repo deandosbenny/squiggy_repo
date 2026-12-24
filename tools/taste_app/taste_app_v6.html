@@ -94,6 +94,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <a href="#curate">Curate</a>
     <a href="#gallery">Gallery</a>
     <a href="#isolated">Isolated Images</a>
+    <a href="#patterns">Patterns</a>
     <a href="#bulk">Bulk</a>
     <a href="#refs">References</a>
     <a href="#export">Export</a>
@@ -544,7 +545,7 @@ async function fillPicker(pick,slug){
     pick.appendChild(im);
   });
 }
-const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],isolated:['isolated','Isolated Images'],bulk:['bulk','Bulk'],refs:['refs','References'],export:['export','Export'],style:['style','Style'],ranker:['ranker-card','Ranker'],mymodel:['ownmodel','My model'],refine:['refine','Refine']};
+const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],isolated:['isolated','Isolated Images'],patterns:['studio','Pattern Studio'],bulk:['bulk','Bulk'],refs:['refs','References'],export:['export','Export'],style:['style','Style'],ranker:['ranker-card','Ranker'],mymodel:['ownmodel','My model'],refine:['refine','Refine']};
 function route(){
   const h=(location.hash||'#generate').slice(1);
   const settings=h==='settings';

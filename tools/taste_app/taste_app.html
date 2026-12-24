@@ -1398,6 +1398,7 @@ get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showP
     document.body.classList.add('embed');
     var target=document.getElementById(only);
     if(!target){return;}
+    target.style.display='';
     var node=target;
     while(node.parentElement && node!==document.body){
       var parent=node.parentElement;

@@ -46,13 +46,14 @@ CHECKLIST = [
 # Narrower questions (checklist_v3): each asks about one visible thing, and a yes/no answer is only a reading of that thing.
 CHECKLIST_V3 = [
     ("no_colour", "Is any part of the picture coloured, with a tint of blue, red, yellow, green or brown?", "no"),
-    ("cat_present", "Is there a cat in the picture: an animal with pointed ears, whiskers and a tail?", "yes"),
     ("houses_present", "Are there houses or buildings drawn in the picture?", "yes"),
     ("no_border", "Is the drawing enclosed by a rectangular border, box or frame, or is there a speech bubble?", "no"),
     ("no_famous_character", "Is any figure a famous cartoon or comic character that people would recognise by name?", "no"),
     ("ink_lines", "Are the outlines drawn as lines of ink, not a photograph or a 3D render?", "yes"),
 ]
 METHODS = ("holistic_v1", "holistic_v2", "checklist_v2", "checklist_v3")
+# The flag shown on tiles checks rule breaks only (no cat is required in a generation).
+RULE_FLAG_METHOD = "checklist_v3"
 
 
 def describe(image: Path, prompt: str, max_tokens: int = 120, timeout: int = 300) -> str:

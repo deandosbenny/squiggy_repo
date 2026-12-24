@@ -52,9 +52,9 @@ class JudgeTests(unittest.TestCase):
 class NarrowChecklistTests(unittest.TestCase):
     def test_checklist_v3_uses_its_own_questions(self):
         names = [n for n, _, _ in critic.CHECKLIST_V3]
-        self.assertEqual(len(names), 6)
-        self.assertEqual(len(set(names)), 6)
-        good = {"no_colour": "NO", "cat_present": "YES", "houses_present": "YES",
+        self.assertEqual(len(names), 5)
+        self.assertEqual(len(set(names)), 5)
+        good = {"no_colour": "NO", "houses_present": "YES",
                 "no_border": "NO", "no_famous_character": "NO", "ink_lines": "YES"}
         answers = {q: good[n] for n, q, _ in critic.CHECKLIST_V3}
         with mock.patch("critic.describe", side_effect=lambda image, prompt, max_tokens=120, timeout=300:
@@ -95,9 +95,9 @@ class FlagTests(unittest.TestCase):
         self.assertFalse(critic_flags.FLAGS.exists())
 
     def test_default_method_follows_calibration_choice(self):
-        self.assertEqual(critic_flags.default_method(), "checklist_v2")
+        self.assertEqual(critic_flags.default_method(), "checklist_v3")
         (taste.TASTE / "critic_calibration.json").write_text(json.dumps({"chosen_on_B": "holistic_v2"}), encoding="utf-8")
-        self.assertEqual(critic_flags.default_method(), "holistic_v2")
+        self.assertEqual(critic_flags.default_method(), "checklist_v3")
 
     def test_attach_adds_stored_flag_only(self):
         critic_flags.FLAGS.write_text(json.dumps({self.key: {"verdict": "REJECT", "reasons": ["no cat"]}}), encoding="utf-8")

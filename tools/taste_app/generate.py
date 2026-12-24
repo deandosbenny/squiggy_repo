@@ -53,7 +53,7 @@ RUN_ID = re.compile(r"\b\d{8}T\d{6}\b")
 
 # Curated defaults (Gemini handoff): lean base, streamlined negative, 3 looks ON.
 DEFAULT_STYLE = {
-    "base": ('black-and-white ink drawing on warm cream paper, neighbourhood feel, one small interaction, a cat in the scene, crude wobbly outlines with visible strokes and slight wobble, solid shading blocks with sparse hatching, exaggerated mismatched proportions, goofy asymmetrical faces, simple shapes, one small subject on lots of empty paper, loose unfinished background with stray sketch lines, human mistakes, no panels, no frames, no text'),
+    "base": ('black-and-white ink drawing on warm cream paper, neighbourhood feel, one small interaction, crude wobbly outlines with visible strokes and slight wobble, solid shading blocks with sparse hatching, exaggerated mismatched proportions, goofy asymmetrical faces, simple shapes, one small subject on lots of empty paper, loose unfinished background with stray sketch lines, human mistakes, no panels, no frames, no text'),
     "negative": ('color, sepia, saturated, neon, 3d render, CGI, photorealistic, plastic, airbrushed, watermark, signature, text, border, frame, panel, speech bubble, franchise characters, cartoon characters from franchises'),
     "looks": {
         "Hand-drawn pen": {"on": True, "prompt": "uneven ink pressure, retraced wobbly strokes, crude sketchy lines",
@@ -75,7 +75,7 @@ DEFAULT_STYLE = {
                              "negative": "identical faces, copy-pasted characters, kawaii faces"},
     },
     "avoid_words": ["cute", "kawaii", "adorable", "chibi", "sparkles", "hearts", "polished", "realistic", "photorealistic"],
-    "cat_default": True,
+    "cat_default": False,
     "hand_finish": True,
 }
 

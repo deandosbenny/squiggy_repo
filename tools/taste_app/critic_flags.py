@@ -15,22 +15,17 @@ from deandos_manager import taste
 FLAGS = taste.TASTE / "critic_flags.json"
 MEMGUARD = Path.home() / ".local/bin/memguard"
 LABELS = {
-    "black_and_white": "not black-and-white",
-    "cat": "no cat",
-    "neighbourhood": "no neighbourhood setting",
-    "no_panel_frame": "has a panel, frame or border",
-    "no_franchise": "looks like a franchise character",
-    "hand_drawn_ink": "does not look like a hand-drawn ink sketch",
+    "no_colour": "has colour",
+    "houses_present": "no houses or buildings",
+    "no_border": "has a border, frame or speech bubble",
+    "no_famous_character": "looks like a famous character",
+    "ink_lines": "not drawn in ink lines",
 }
 
 
 def default_method() -> str:
-    """The method that scored best on the fresh sample B in calibration; checklist_v2 until calibration is run."""
-    try:
-        chosen = json.loads((taste.TASTE / "critic_calibration.json").read_text(encoding="utf-8")).get("chosen_on_B")
-    except (OSError, ValueError):
-        chosen = None
-    return chosen if chosen in critic.METHODS else "checklist_v2"
+    """The rule-break check used for flags. Calibration does not change it: flags stay rule-break only."""
+    return critic.RULE_FLAG_METHOD
 
 
 def flags() -> dict:

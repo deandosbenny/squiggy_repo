@@ -19,7 +19,7 @@ from sklearn.cluster import KMeans
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import cross_val_score
 
-REF = Path.home() / "Documents/Deandos/4-Bluesky-reference"
+REF = Path.home() / "Pictures/Kyron Repost History"
 TASTE = REF / "taste"
 CANDS = Path.home() / "Documents/Deandos/benchmark"
 EMB = TASTE / "embeddings.npy"

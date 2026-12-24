@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-ROOT = Path.home() / "Documents/Deandos/4-Bluesky-reference"
+ROOT = Path.home() / "Pictures/Kyron Repost History"
 THUMBS = ROOT / "thumbs"
 OUT = ROOT / "style" / "stats.jsonl"
 

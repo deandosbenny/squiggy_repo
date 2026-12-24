@@ -6,7 +6,7 @@ Commands
   thumbs   download the small thumbnail for each resolved image (resumable)
   report   print counts and projected sizes
 
-Data lives OUTSIDE any git repository:  ~/Documents/Deandos/4-Bluesky-reference/
+Data lives OUTSIDE any git repository:  ~/Pictures/Kyron Repost History/
   census/   own_posts.jsonl, reposts.jsonl, likes.jsonl, profile.json
   resolved/ posts.jsonl (one line per resolved subject post)
   thumbs/   thumbnail images named by content hash
@@ -26,8 +26,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from car_reader import read_car, load_records  # noqa: E402
 
-CAR = Path.home() / "Documents/REFERENCE/bluesky.car"
-ROOT = Path.home() / "Documents/Deandos/4-Bluesky-reference"
+CAR = Path.home() / "Pictures/Kyron Repost History/bluesky.car"
+ROOT = Path.home() / "Pictures/Kyron Repost History"
 API = "https://public.api.bsky.app/xrpc"
 UA = "deandos-reference-archive/0.1 (local personal research; contact: booktoad.com)"
 

@@ -16,7 +16,7 @@ import torch
 from PIL import Image, ImageDraw
 from sklearn.cluster import KMeans
 
-REF = Path.home() / "Documents/Deandos/4-Bluesky-reference"
+REF = Path.home() / "Pictures/Kyron Repost History"
 TASTE = REF / "taste"
 THUMBS = REF / "thumbs"
 

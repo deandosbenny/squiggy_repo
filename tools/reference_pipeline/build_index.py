@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-REF = Path.home() / "Documents/Deandos/4-Bluesky-reference"
+REF = Path.home() / "Pictures/Kyron Repost History"
 OWNER_DID = "did:plc:r2qxikzbjjh624j365jycpwf"
 # Comic terms are kept in the private archive, not in this repository.
 _terms = json.loads((REF / "taste/comic_terms.json").read_text(encoding="utf-8"))

@@ -12,7 +12,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-REF = Path.home() / "Documents/Deandos/4-Bluesky-reference"
+REF = Path.home() / "Pictures/Kyron Repost History"
 TASTE = REF / "taste"
 THUMBS = REF / "thumbs"
 CANDS = Path.home() / "Documents/Deandos/benchmark"

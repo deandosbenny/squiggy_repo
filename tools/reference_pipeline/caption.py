@@ -17,7 +17,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-REF = Path.home() / "Documents/Deandos/4-Bluesky-reference"
+REF = Path.home() / "Pictures/Kyron Repost History"
 TASTE = REF / "taste"
 THUMBS = REF / "thumbs"
 OLLAMA = "http://127.0.0.1:11434/api/generate"

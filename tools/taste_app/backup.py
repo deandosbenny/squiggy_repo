@@ -14,7 +14,7 @@ HOME = Path.home()
 M2_ROOT = Path("/run/media/dean/M2-Drive/Squiggy-Backup")
 MIN_FREE_GB = 6
 SOURCES = {
-    "reference": HOME / "Documents/Deandos/4-Bluesky-reference",
+    "reference": HOME / "Pictures/Kyron Repost History",
     "raw": HOME / "Pictures/Squiggy Raw Generations",
     "benchmark": HOME / "Documents/Deandos/benchmark",
     "placeholders": HOME / "Documents/Deandos/placeholders",

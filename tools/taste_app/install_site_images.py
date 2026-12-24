@@ -16,7 +16,7 @@ from PIL import Image
 HOME = Path.home()
 SITE = HOME / "deandos-project"
 MANIFEST = HOME / "Documents/Deandos/placeholders/site-batch-manifest.jsonl"
-RATINGS = HOME / "Documents/Deandos/4-Bluesky-reference/taste/ratings.json"
+RATINGS = HOME / "Pictures/Kyron Repost History/taste/ratings.json"
 BENCH = HOME / "Documents/Deandos/benchmark"
 FRONTMATTER_IMG = re.compile(r"^image:.*$", re.M)
 FRONTMATTER_ALT = re.compile(r"^(imageAlt|alt):.*$", re.M)

@@ -13,7 +13,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-REF = Path.home() / "Documents/Deandos/4-Bluesky-reference"
+REF = Path.home() / "Pictures/Kyron Repost History"
 TASTE = REF / "taste"
 PARAMS = Path(__file__).with_name("profile_params.json")
 STOP_WORDS = {"black", "white", "background", "neutral", "image", "figure", "figures", "scene", "mood"}

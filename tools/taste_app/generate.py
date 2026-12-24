@@ -48,7 +48,7 @@ _MIN_ORDER9 = 2 if "vulkan" in BACKEND else None
 if _GPU_BACKEND:
     os.environ.setdefault("GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM", "1")
 
-STYLE_FILE = HOME / "Documents/Deandos/4-Bluesky-reference/taste/house_style.json"
+STYLE_FILE = HOME / "Pictures/Kyron Repost History/taste/house_style.json"
 RUN_ID = re.compile(r"\b\d{8}T\d{6}\b")
 
 # Curated defaults (Gemini handoff): lean base, streamlined negative, 3 looks ON.

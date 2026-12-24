@@ -198,6 +198,9 @@ body.embed{background-image:none}
 .tag.provided{background:#e3efe9;color:#24553c}
 [data-theme="dark"] .tag.provided{background:#1d3328;color:#b7e3c8}
 .hidden{display:none !important}
+.pair-ok{color:#2f7d4f;font-weight:600}
+[data-theme="dark"] .pair-ok{color:#7fd19a}
+.pair-wait{opacity:.7}
 </style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -227,7 +230,7 @@ body.embed{background-image:none}
   </div>
   <div class="row"><button class="btn" onclick="judge('left')">1 · Left better</button><button class="btn" onclick="judge('right')">2 · Right better</button><button class="btn" onclick="judge('tie')">3 · Tie</button><button class="btn" onclick="judge('both_bad')">4 · Both bad</button><button class="btn ghost" onclick="nextPair()">S · Skip</button></div>
   <div class="row" style="margin-top:10px"><button class="btn" onclick="fitPairs()">Refit scores</button><span id="status" class="hint"></span></div>
-  <p id="ranker" class="hint" style="margin-top:8px"></p>
+  <p id="pairStatus" class="hint" style="margin-top:8px"></p>
 </div>
 
 <div class="card" id="style">
@@ -578,8 +581,8 @@ async function api(path,body){const opts=body?{method:'POST',headers:{'Content-T
   const r=await fetch(path,opts);return r.json()}
 const get=p=>fetch(p).then(r=>r.json());
 function pairNote(c){
-  if(c.pair_score!=null)return ` · pair score ${c.pair_score.toFixed(2)} (${c.pair_comparisons} comparisons)`;
-  return ` · not enough comparisons yet (${c.pair_comparisons||0} of 3)`;
+  if(c.pair_score!=null)return ` · <span class="pair-ok">✓ enough comparisons: score ${c.pair_score.toFixed(2)} (${c.pair_comparisons})</span>`;
+  return ` · <span class="pair-wait">not enough comparisons yet (${c.pair_comparisons||0} of 3)</span>`;
 }
 function sortCands(list,mode){
   if(!mode||mode==='newest')return list;
@@ -595,7 +598,6 @@ async function load(){S=await get('/api/taste');loadExportBatches();SRC={};(S.ru
   const cl=$('fCluster'); if(!cl.dataset.ready){cl.innerHTML='<option value="">all</option>'+S.clusters.map(c=>`<option value="${c.id}">Cluster ${c.id} (${c.size})</option>`).join('');cl.dataset.ready=1}
   if(!$('xSlot').dataset.ready){LEDGER=await get('/api/ledger');$('xSlot').innerHTML=Object.keys(LEDGER.slots).map(s=>`<option>${s}</option>`).join('');$('xSlot').dataset.ready=1}
   $('counts').textContent=`${S.counts.free} free · ${S.counts.exclude} excluded · ${S.references.length} references`;
-  const r=S.ranker; $('ranker').innerHTML=`<span class="${r.ok?'':'hint'}">${esc(r.message||'')}${r.cv_accuracy!=null?' (cross-check '+Math.round(r.cv_accuracy*100)+'%)':''}</span>`;
   const unsaved=CANDS_ALL.filter(c=>c.dirty).map(c=>[c.key,c.note]);
   CANDS_ALL=S.runs.flatMap(run=>run.files.map(f=>({...f,run:run.run,context:run.context||'',elapsed_s:run.elapsed_s})));
   unsaved.forEach(([k,n])=>{const c=CANDS_ALL.find(x=>x.key===k);if(c){c.note=n;c.dirty=true}});
@@ -1270,7 +1272,7 @@ async function fitPairs(){ $('status').textContent='Fitting…'; const r=await a
 async function loadPairStatus(){
   const s=await get('/api/pairs/status');
   const w=s.winners||{};
-  $('ranker').textContent = s.comparisons+' comparisons · left '+(w.left||0)+' · right '+(w.right||0)+' · tie '+(w.tie||0)+' · both bad '+(w.both_bad||0)
+  $('pairStatus').textContent = s.comparisons+' comparisons · left '+(w.left||0)+' · right '+(w.right||0)+' · tie '+(w.tie||0)+' · both bad '+(w.both_bad||0)
     + (s.last_fit ? ' · last fit: held-out agreement '+(s.last_fit.held_out_agreement_pct==null?'not shown yet ('+(s.last_fit.held_out_decisive||0)+' of 20 held-out pairs)':s.last_fit.held_out_agreement_pct+'%') : '');
 }
 document.addEventListener('keydown',function(e){

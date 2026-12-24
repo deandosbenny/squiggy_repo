@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Squiggy · Generate (v6)</title>
+<style>
+@font-face{font-family:'Architects Daughter';src:url('/static/fonts/ArchitectsDaughter-Regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
+:root{--bg:#EEEDE9;--surface:#FBFAF7;--ink:#1F1E1C;--muted:#6E6A63;--line:rgba(31,30,28,.12);--dark:#1F1E1C;--accent:#7A2E2A;--r-card:14px;--r-btn:10px;--s1:8px;--s2:16px;--s3:24px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif;height:100vh;display:grid;grid-template-columns:220px 1fr 300px;overflow:hidden}
+aside.rail{background:var(--surface);border-right:1px solid var(--line);padding:var(--s2);display:flex;flex-direction:column;gap:2px;overflow:auto}
+.brand{font:400 22px/1.2 'Architects Daughter',Georgia,serif;margin:0 0 var(--s2)}
+.brand small{display:block;font:12px system-ui,sans-serif;color:var(--muted)}
+.nav a{display:block;padding:7px 10px;border-radius:var(--r-btn);color:var(--muted);text-decoration:none;font-size:14px}
+.nav a.on{background:var(--bg);color:var(--ink);font-weight:600}
+.nav .sep{height:1px;background:var(--line);margin:8px 0}
+.nav .later{opacity:.55;pointer-events:none}
+.rail .foot{margin-top:auto;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:var(--s1)}
+section.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.topbar{display:flex;justify-content:space-between;align-items:center;padding:var(--s2) var(--s3);border-bottom:1px solid var(--line)}
+.topbar h1{font:400 20px/1.2 'Architects Daughter',Georgia,serif;margin:0}
+.pill{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;color:var(--muted);background:var(--surface)}
+.stage{flex:1;overflow:auto;padding:var(--s2) var(--s3);display:flex;flex-direction:column;align-items:center;gap:var(--s2)}
+.card{width:100%;max-width:640px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:var(--s2)}
+.card h2{font:400 16px/1.3 'Architects Daughter',Georgia,serif;margin:0 0 var(--s1)}
+.hidden{display:none !important}
+.img{background:#fff;border:1px solid var(--line);border-radius:6px;height:420px;display:flex;align-items:center;justify-content:center}
+.img img{max-height:404px;max-width:100%;display:block}
+.meta{font-size:12px;color:var(--muted);margin-top:var(--s1)}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:var(--s1)}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:var(--r-btn);padding:6px 10px;font-size:13px;cursor:pointer;font-family:inherit;color:var(--ink)}
+.btn.on{background:var(--dark);color:#FBFAF7;border-color:var(--dark)}
+.btn:disabled{color:var(--muted);cursor:default;opacity:.6}
+.btn.newbtn{border:1px dashed var(--accent);color:var(--accent);font-weight:600}
+.lbl{font-size:12px;color:var(--muted);margin:var(--s1) 0 4px}
+.box{width:100%;border:1px solid var(--line);border-radius:var(--r-btn);background:#fff;padding:8px;color:var(--ink);font:13px/1.4 system-ui,sans-serif;resize:vertical}
+.checks{display:flex;flex-wrap:wrap;gap:6px}
+.checks button{border:1px solid var(--line);border-radius:var(--r-btn);padding:4px 8px;font-size:12px;background:var(--bg);cursor:pointer;font-family:inherit;color:var(--ink)}
+.checks button.on{background:var(--dark);color:#FBFAF7;border-color:var(--dark)}
+.note{font-size:12px;color:var(--muted);margin-top:var(--s1)}
+.composer textarea{width:100%;min-height:96px;border:0;background:transparent;font:16px/1.5 system-ui,sans-serif;color:var(--ink);resize:none;outline:none}
+.composer .row{display:flex;align-items:center;justify-content:space-between;gap:var(--s1);margin-top:var(--s1);flex-wrap:wrap}
+.gen{background:var(--dark);color:#FBFAF7;border:0;border-radius:var(--r-btn);padding:10px 20px;font-weight:600;cursor:pointer;font-family:inherit}
+.gen:disabled{background:#9A958C;cursor:default}
+.bar{height:10px;background:var(--bg);border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:var(--s1) 0}
+.bar div{height:100%;width:0;background:var(--accent);transition:width .3s}
+.ptext{display:flex;justify-content:space-between;font-size:13px}
+.term{background:#1F1E1C;color:#E9E4D8;border-radius:var(--r-btn);padding:10px 12px;font:12px/1.6 ui-monospace,Menlo,monospace;margin-top:var(--s1);height:130px;overflow:auto;white-space:pre}
+.err{color:var(--accent);font-size:13px;margin-top:var(--s1)}
+aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:var(--s2);overflow:auto}
+.panel h2{font:400 16px/1.3 'Architects Daughter',Georgia,serif;margin:0 0 var(--s1)}
+.panel section+section{margin-top:var(--s2)}
+.ratios{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s1)}
+.ratios button{border:1px solid var(--line);border-radius:var(--r-btn);padding:6px;text-align:center;font-size:12px;background:var(--bg);cursor:pointer;font-family:inherit;color:var(--ink)}
+.ratios button.on{border-color:var(--accent);color:var(--accent)}
+.custom{display:flex;gap:6px;align-items:center;margin-top:var(--s1);font-size:12px;color:var(--muted)}
+.custom input{width:72px;border:1px solid var(--line);border-radius:var(--r-btn);padding:5px;background:#fff;font:13px system-ui}
+.adv{border-top:1px solid var(--line);padding:9px 0;font-size:13px;display:flex;justify-content:space-between}
+.model{margin-top:var(--s2);border:1px solid var(--line);border-radius:var(--r-btn);padding:var(--s1);background:var(--bg);font-size:12px}
+.model b{display:block;font-size:13px;margin-bottom:2px}
+.style-base{font-size:12px;color:var(--muted);margin-top:4px;max-height:90px;overflow:hidden}
+</style></head>
+<body>
+<aside class="rail">
+  <h2 class="brand">Squiggy<small>local image studio</small></h2>
+  <nav class="nav">
+    <a class="on" href="/v6">Generate</a>
+    <a href="/#curate">Curate</a>
+    <a href="/#gallery">Gallery</a>
+    <a href="/#bulk">Bulk</a>
+    <a href="/#refs">References</a>
+    <a href="/#export">Export</a>
+    <div class="sep"></div>
+    <a href="/#style">Style</a>
+    <a href="/#ranker-card">Ranker</a>
+    <a href="/">Settings (current page)</a>
+    <div class="sep"></div>
+    <a class="later">Refine (later)</a>
+    <a class="later">My model (later)</a>
+  </nav>
+  <div class="foot">GPU ready · one job at a time<br>Local only · nothing uploaded</div>
+</aside>
+
+<section class="main">
+  <div class="topbar">
+    <h1>Generate</h1>
+    <span class="pill" id="pill">Idle</span>
+  </div>
+  <div class="stage">
+
+    <div class="card hidden" id="resultCard">
+      <div class="img"><img id="resultImg" alt=""></div>
+      <div class="meta" id="resultMeta"></div>
+      <div class="btns">
+        <button class="btn" id="likeBtn">👍 like</button>
+        <button class="btn" id="dislikeBtn">👎 dislike</button>
+        <button class="btn" id="useBtn">Use these settings</button>
+        <button class="btn" disabled>Keep for References (later)</button>
+        <button class="btn" disabled>Refine (later)</button>
+      </div>
+      <div class="note" id="rateNote"></div>
+    </div>
+
+    <div class="card hidden" id="feedbackCard">
+      <h2>Your feedback on this image</h2>
+      <div class="lbl">What I think and feel about it</div>
+      <textarea class="box" id="fbThoughts" rows="2" placeholder="e.g. the eye works, but the lamplighter is too large for the street"></textarea>
+      <div class="lbl">What to adjust next (pick any)</div>
+      <div class="checks" id="fbChecks"></div>
+      <div class="lbl">Suggested change for the next image (optional)</div>
+      <textarea class="box" id="fbSuggest" rows="2" placeholder="e.g. keep the eye, smaller figure, lighter hatching on the rooftops"></textarea>
+      <p class="note">Saved when you press Save feedback. Stored with this image's run and settings, and never sent anywhere.</p>
+      <button class="btn on" id="fbSave">Save feedback</button>
+      <div class="note" id="fbNote"></div>
+    </div>
+
+    <div class="card hidden" id="progressCard">
+      <div class="ptext"><b id="pText">Starting…</b><span id="pTime"></span></div>
+      <div class="bar"><div id="pBar"></div></div>
+      <div class="term" id="pLog"></div>
+      <p class="note">Progress is counted per sampling step. Cancel is not available yet (later).</p>
+      <button class="btn" disabled>Cancel (later)</button>
+    </div>
+
+    <div class="hidden" id="newRow" style="width:100%;max-width:640px">
+      <button class="btn newbtn" id="newBtn">+ Generate New Image</button>
+      <p class="note">Clears the prompt for a new scene. The current image stays in Gallery.</p>
+    </div>
+
+    <div class="card composer">
+      <textarea id="context" placeholder="Describe one scene for the next image, in plain words"></textarea>
+      <div class="row">
+        <span class="note">Names of characters or franchises are refused. Run IDs are refused.</span>
+        <button class="gen" id="genBtn">Generate 1 image</button>
+      </div>
+      <div class="err" id="genErr"></div>
+    </div>
+  </div>
+</section>
+
+<aside class="panel">
+  <section>
+    <h2>Style (house style)</h2>
+    <div class="model" style="background:var(--surface)">
+      <b id="styleName">loading…</b>
+      <div class="style-base" id="styleBase"></div>
+    </div>
+    <p class="note">Thumbnails and style choice come with S9a-thumb and S9b (pending).</p>
+  </section>
+
+  <section>
+    <h2>Aspect ratio</h2>
+    <div class="ratios" id="ratios">
+      <button data-size="384" class="on">1:1 · 384</button>
+      <button data-size="576x384">3:2 · hero</button>
+      <button data-size="384x480">4:5 · portrait</button>
+      <button data-size="688x384">16:9 · banner</button>
+      <button data-size="256x384">2:3 · card</button>
+      <button data-size="custom">Custom</button>
+    </div>
+    <div class="custom">Exact size: <input id="cw" type="number" min="64" max="1024" value="567"> × <input id="ch" type="number" min="64" max="1024" value="987"> px</div>
+    <p class="note" id="sizeNote">Generated at the next multiple of 16, then cropped to the exact size.</p>
+  </section>
+
+  <section>
+    <h2>Advanced options</h2>
+    <div class="adv"><span>Images per request</span><span>1 (more: later)</span></div>
+    <div class="adv"><span>Steps</span><span>8 (fixed for Turbo)</span></div>
+    <div class="adv"><span>Seed</span><span><input id="seed" placeholder="new" style="width:90px;border:1px solid var(--line);border-radius:6px;padding:2px 4px;font:13px system-ui"></span></div>
+    <div class="adv"><span>Pattern mode</span><span>off (later)</span></div>
+    <div class="adv"><span>Guidance scale</span><span>1.0 (fixed)</span></div>
+    <p class="note">One image runs in about 20–26 s on this machine.</p>
+  </section>
+
+  <div class="model"><b>Model</b>Engine: Z-Image Turbo (local). Unchanged by Squiggy.<br>Your model: v0 not started. Training needs a decision first.</div>
+</aside>
+
+<script>
+const TOKEN="__TOKEN__";
+const CHECKS=["Subject","Line weight","Shading","Composition","Mood","Too busy","Anatomy","Looks like ink","Unwanted border"];
+let currentRun=null, timer=null, lastState="", lastStep=-1, aspect="384";
+
+const $=id=>document.getElementById(id);
+function show(id,on){$(id).classList.toggle('hidden',!on);}
+function stamp(){return new Date().toTimeString().slice(0,8);}
+function logLine(text){const el=$('pLog'); el.textContent += (el.textContent?"\n":"") + stamp()+"  "+text; el.scrollTop=el.scrollHeight;}
+async function api(path,body){
+  const opts = body ? {method:'POST',headers:{'Content-Type':'application/json','X-Taste-Token':TOKEN},body:JSON.stringify(body)} : {};
+  const r = await fetch(path,opts);
+  return r.json();
+}
+function setPill(text){$('pill').textContent=text;}
+
+function sizeValue(){
+  if(aspect!=='custom') return aspect;
+  const w=parseInt($('cw').value,10), h=parseInt($('ch').value,10);
+  if(!(w>=64&&w<=1024&&h>=64&&h<=1024)) throw new Error('Width and height must be 64 to 1024 pixels.');
+  return w+'x'+h;
+}
+document.querySelectorAll('#ratios button').forEach(b=>b.addEventListener('click',()=>{
+  aspect=b.dataset.size;
+  document.querySelectorAll('#ratios button').forEach(x=>x.classList.toggle('on',x===b));
+  $('sizeNote').textContent = aspect==='custom' ? 'Exact size: generated at the next multiple of 16, then cropped.' : 'Preset size.';
+}));
+
+async function generate(){
+  $('genErr').textContent='';
+  const context=$('context').value.trim();
+  if(!context){$('genErr').textContent='Describe one scene first.';return;}
+  let size; try{size=sizeValue();}catch(e){$('genErr').textContent=e.message;return;}
+  const seedRaw=$('seed').value.trim();
+  const body={context,size,steps:8,include_cat:false};
+  if(seedRaw){const s=parseInt(seedRaw,10); if(isNaN(s)){$('genErr').textContent='Seed must be a number, or empty for a new seed.';return;} body.seed=s;}
+  $('genBtn').disabled=true;
+  const res=await api('/api/generate',body);
+  if(!res.ok){$('genErr').textContent=res.message||'Could not start.'; $('genBtn').disabled=false; return;}
+  currentRun=res.run;
+  show('resultCard',false); show('feedbackCard',false); show('newRow',false);
+  show('progressCard',true); $('pLog').textContent=''; $('pBar').style.width='0%';
+  logLine('job accepted · run '+res.run+' · size '+size+' · 8 steps');
+  lastState=''; lastStep=-1; setPill('Running');
+  poll();
+}
+
+async function poll(){
+  clearTimeout(timer);
+  const s=await api('/api/generate/status');
+  if(s.state==='running'){
+    const p=s.progress||{step:0,total:8,percent:0,phase:'loading model'};
+    $('pText').textContent='Generating 1 image · '+(p.phase==='sampling'?'step '+p.step+' of '+p.total:p.phase);
+    $('pTime').textContent=(s.elapsed!=null?s.elapsed+' s elapsed':'');
+    $('pBar').style.width=(p.percent||0)+'%';
+    if(p.phase!==lastState){logLine('phase: '+p.phase); lastState=p.phase;}
+    if(p.phase==='sampling' && p.step!==lastStep){logLine('sampling step '+p.step+' of '+p.total); lastStep=p.step;}
+    timer=setTimeout(poll,1000); return;
+  }
+  $('genBtn').disabled=false;
+  if(s.state==='done' && currentRun){
+    logLine('done · '+(s.message||''));
+    $('pBar').style.width='100%';
+    setPill('Done');
+    await loadResult(currentRun);
+  } else if(s.state==='failed'){
+    logLine('failed · '+(s.message||''));
+    setPill('Failed');
+    $('genErr').textContent=s.message||'Generation failed.';
+  } else {
+    setPill('Idle');
+  }
+}
+
+async function loadResult(run){
+  const rows=(await api('/api/history')).runs||[];
+  const row=rows.find(r=>r.run===run);
+  if(!row){return;}
+  const key=run+'/candidate-00.png';
+  $('resultImg').src='/api/taste/image?kind=cand&key='+encodeURIComponent(key);
+  $('resultMeta').textContent='Done · '+(row.size||'')+' · seed '+(row.seed??'')+' · '+(row.steps||8)+' steps · run '+run;
+  $('rateNote').textContent='';
+  show('resultCard',true); show('feedbackCard',true); show('newRow',true);
+  show('progressCard',false);
+  loadFeedback(run);
+}
+
+async function loadFeedback(run){
+  $('fbNote').textContent=''; $('fbThoughts').value=''; $('fbSuggest').value='';
+  $('fbChecks').innerHTML='';
+  CHECKS.forEach(c=>{const b=document.createElement('button'); b.textContent=c; b.dataset.on='0';
+    b.addEventListener('click',()=>{b.dataset.on = b.dataset.on==='1'?'0':'1'; b.classList.toggle('on',b.dataset.on==='1');});
+    $('fbChecks').appendChild(b);});
+}
+
+async function saveFeedback(){
+  if(!currentRun){return;}
+  const checks=[...document.querySelectorAll('#fbChecks button')].filter(b=>b.dataset.on==='1').map(b=>b.textContent);
+  const res=await api('/api/feedback',{run:currentRun,thoughts:$('fbThoughts').value,checks,suggestion:$('fbSuggest').value});
+  $('fbNote').textContent = res.ok ? res.message : (res.message||'Could not save.');
+}
+
+async function rate(value){
+  if(!currentRun){return;}
+  const res=await api('/api/taste/rate',{kind:'cand',key:currentRun+'/candidate-00.png',value});
+  $('rateNote').textContent = res.ok===false ? (res.message||'Could not save the mark.') : (value>0?'Marked 👍':'Marked 👎');
+}
+
+function newImage(){
+  currentRun=null;
+  show('resultCard',false); show('feedbackCard',false); show('progressCard',false); show('newRow',false);
+  $('context').value=''; $('genErr').textContent='';
+  $('context').focus();
+  setPill('Idle');
+}
+
+async function loadStyle(){
+  const res=await api('/api/style');
+  const st=(res.style)||{};
+  $('styleName').textContent=st.style_name||'(no name)';
+  $('styleBase').textContent=st.base||'';
+}
+
+async function boot(){
+  await loadStyle();
+  const s=await api('/api/generate/status');
+  if(s.state==='running'){
+    currentRun=s.run; show('progressCard',true); $('pLog').textContent=''; logLine('reattached to running job · run '+s.run);
+    lastState=''; lastStep=-1; setPill('Running'); poll();
+    return;
+  }
+  const rows=(await api('/api/history')).runs||[];
+  if(rows.length){currentRun=rows[0].run; await loadResult(currentRun);}
+  setPill('Idle');
+}
+
+$('genBtn').addEventListener('click',generate);
+$('context').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){generate();}});
+$('newBtn').addEventListener('click',newImage);
+$('fbSave').addEventListener('click',saveFeedback);
+$('likeBtn').addEventListener('click',()=>rate(1));
+$('dislikeBtn').addEventListener('click',()=>rate(-1));
+$('useBtn').addEventListener('click',async()=>{
+  const rows=(await api('/api/history')).runs||[];
+  const row=rows.find(r=>r.run===currentRun);
+  if(row){$('context').value=row.context||''; $('seed').value=''; $('context').focus();}
+});
+boot();
+</script>
+</body></html>

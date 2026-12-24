@@ -193,6 +193,39 @@ def _enforce_bw_postprocess(image_path: Path) -> dict:
         return {"ok": False, "message": str(e)}
 
 
+WH_RE = re.compile(r"^(\d{3,4})x(\d{3,4})$")
+
+
+def _target_dims(size: str):
+    """Exact output size: a preset key, or WxH such as 567x987 (64-1024 px each)."""
+    if size in SIZES:
+        return SIZES[size]
+    m = WH_RE.match(size or "")
+    if not m:
+        raise ValueError("size must be a preset (384, 512, ...) or WxH such as 567x987")
+    w, h = int(m.group(1)), int(m.group(2))
+    if not (64 <= w <= 1024 and 64 <= h <= 1024):
+        raise ValueError("width and height must be between 64 and 1024 pixels")
+    return w, h
+
+
+def _gen_dims(size: str):
+    """Generate at the next multiple of 16 (the runner snaps to 8); crop afterwards."""
+    w, h = _target_dims(size)
+    return -(-w // 16) * 16, -(-h // 16) * 16
+
+
+def _crop_exact(path: Path, size: str):
+    if size in SIZES:
+        return
+    w, h = _target_dims(size)
+    im = Image.open(path).convert("RGB")
+    if im.size == (w, h):
+        return
+    left, top = (im.width - w) // 2, (im.height - h) // 2
+    im.crop((left, top, left + w, top + h)).save(path)
+
+
 def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
                           seed: int, negative: str) -> dict:
     """Run sd-cli generation with blank-image auto-retry logic.
@@ -202,7 +235,7 @@ def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
     - On retry, optionally apply --linear-scale 0.0078125 --attn-scale 0.0078125
     - After successful generation, apply post-process BW conversion
     """
-    w, h = SIZES[size]
+    w, h = _gen_dims(size)
     out = run / "candidate-00.png"
 
     # Build the base command (CFG 1.0 as recommended by Gemini;
@@ -212,6 +245,10 @@ def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
                 "-p", prompt, "-n", negative, "--cfg-scale", "1.0",
                 "--steps", str(steps), "-W", str(w), "-H", str(h),
                 "--seed", str(seed), "--backend", BACKEND, "-o", str(out)]
+    steps_dir = run / "steps"
+    steps_dir.mkdir(parents=True, exist_ok=True)
+    cmd_base += ["--preview", "proj", "--preview-interval", "1",
+                 "--preview-path", str(steps_dir / "step-%03d.png")]
 
     # First run
     with (run / "log.txt").open("w", encoding="utf-8") as log:
@@ -406,12 +443,21 @@ def _progress(run):
     log = CANDS / run / "log.txt"
     if not log.exists():
         return None
-    tail = log.read_text(encoding="utf-8", errors="ignore")[-4000:]
-    hits = PROGRESS.findall(tail)
-    if not hits:
-        return {"step": 0, "total": None, "percent": 0, "eta": None}
-    step, total, _, eta = hits[-1]
-    return {"step": int(step), "total": int(total), "percent": round(100 * int(step) / int(total)), "eta": eta}
+    total = 8
+    prompt_file = CANDS / run / "prompt.json"
+    if prompt_file.exists():
+        try:
+            total = int(json.loads(prompt_file.read_text(encoding="utf-8")).get("steps", 8))
+        except (ValueError, TypeError):
+            total = 8
+    done = len(list((CANDS / run / "steps").glob("step-*.png"))) if (CANDS / run / "steps").exists() else 0
+    done = min(done, total)
+    text = log.read_text(encoding="utf-8", errors="ignore")
+    phase = "sampling" if "sampling started" in text else "loading model"
+    if phase == "sampling" and done >= total:
+        phase = "finishing"
+    return {"step": done, "total": total, "percent": round(100 * done / total) if total else 0,
+            "phase": phase, "eta": None}
 
 
 def status():
@@ -462,6 +508,25 @@ def archive_blank_runs():
         return {"ok": True, "moved": len(moved), "archive": str(dest)}
 
 
+FEEDBACK_CHECKS = ("Subject", "Line weight", "Shading", "Composition", "Mood", "Too busy",
+                   "Anatomy", "Looks like ink", "Unwanted border")
+
+
+def save_feedback(run: str, thoughts: str = "", checks=None, suggestion: str = "") -> dict:
+    """Your notes on one run, stored beside its prompt.json. Never sent anywhere."""
+    if not re.fullmatch(r"\d{8}T\d{6}", str(run or "")):
+        raise ValueError("unknown run")
+    folder = CANDS / run
+    if not (folder / "prompt.json").exists():
+        raise ValueError("unknown run")
+    data = {"saved": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "thoughts": str(thoughts or "").strip()[:1000],
+            "checks": [c for c in (checks or []) if c in FEEDBACK_CHECKS],
+            "suggestion": str(suggestion or "").strip()[:500]}
+    (folder / "feedback.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, "message": "Feedback saved with this run.", "feedback": data}
+
+
 def history(limit: int = 40):
     """Past runs, newest first, with the prompt and seed so any result can be reused."""
     rows = []
@@ -473,7 +538,8 @@ def history(limit: int = 40):
             data = json.loads(meta.read_text(encoding="utf-8"))
             rows.append({"run": folder.name, "context": data.get("context", ""), "size": data.get("size"),
                          "steps": data.get("steps"), "seed": data.get("seed"),
-                         "images": sorted(p.name for p in folder.glob("*.png"))})
+                         "images": sorted(p.name for p in folder.glob("*.png")),
+                         "feedback": (folder / "feedback.json").exists()})
         if len(rows) >= limit:
             break
     return rows
@@ -489,6 +555,11 @@ def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: 
         result = {"ok": False, "message": f"Refused by memory safeguard: {exc}"}
     except Exception as exc:  # keep the UI state honest on unexpected errors
         result = {"ok": False, "message": f"Generation error: {exc}"}
+    if result.get("ok"):
+        try:
+            _crop_exact(run / "candidate-00.png", size)
+        except (OSError, ValueError) as exc:
+            result = {"ok": False, "message": f"Crop to {size} failed: {exc}"}
     elapsed = round(time.time() - started, 1)
     message = result.get("message", "Generated." if result.get("ok") else "Generation failed.")
     if result.get("ok"):
@@ -514,8 +585,7 @@ def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: 
 
 
 def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = False, seed=None, pattern: bool = False) -> dict:
-    if size not in SIZES:
-        raise ValueError("size must be 384 or 512")
+    _target_dims(size)  # raises ValueError for an invalid size
     if not (4 <= steps <= 20):
         raise ValueError("steps must be between 4 and 20")
     memguard.check_or_raise("generate", gpu=_GPU_BACKEND, min_order9=_MIN_ORDER9)  # memory safeguard: refuse before allocating

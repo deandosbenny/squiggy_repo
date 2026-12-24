@@ -36,8 +36,10 @@ import headshot_status  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
+PAGE_V6 = Path(__file__).with_name("taste_app_v6.html")
 ASSETS = Path(__file__).with_name("assets")
 ASSET_NAME = re.compile(r"^[a-z0-9-]+\.(png|webp|jpg)$")
+STATIC_FONTS = Path(__file__).with_name("static") / "fonts"
 def _load_or_create_token():
     """Persistent Squiggy write token (mode 600), so restarts do not strand open tabs."""
     token_file = Path(os.environ.get("SQUIGGY_TOKEN_FILE", str(Path.home() / ".local" / "state" / "taste-app" / "token")))
@@ -93,11 +95,24 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._json(403, {"ok": False, "message": "bad host"})
         url = urlparse(self.path)
-        if url.path == "/":
-            page = PAGE.read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
+        if url.path in ("/", "/v6"):
+            page_file = PAGE_V6 if url.path == "/v6" else PAGE
+            page = page_file.read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
             body = page.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif url.path.startswith("/static/fonts/"):
+            name = url.path[len("/static/fonts/"):]
+            path = STATIC_FONTS / name
+            if not re.match(r"^[A-Za-z0-9._-]+\.(ttf|woff2|txt)$", name) or not path.is_file():
+                return self._json(404, {"ok": False, "message": "not found"})
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "font/ttf" if name.endswith(".ttf") else ("font/woff2" if name.endswith(".woff2") else "text/plain; charset=utf-8"))
+            self.send_header("Cache-Control", "max-age=86400")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -220,6 +235,9 @@ class Handler(BaseHTTPRequestHandler):
             data = self._body()
             if self.path == "/api/taste/policy":
                 return self._json(200, taste.set_policy(data.get("key", ""), data.get("policy", "unset")))
+            if self.path == "/api/feedback":
+                return self._json(200, generate.save_feedback(data.get("run", ""), data.get("thoughts", ""),
+                                                              data.get("checks", []), data.get("suggestion", "")))
             if self.path == "/api/taste/rate":
                 return self._json(200, taste.rate(data.get("kind", ""), data.get("key", ""), int(data.get("value", 0))))
             if self.path == "/api/taste/fit":

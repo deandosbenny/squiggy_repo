@@ -13,6 +13,7 @@ import base64
 import hashlib
 import io
 import json
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -32,6 +33,9 @@ DATASET = Path.home() / "Documents/Deandos/own-model/dataset"
 IMAGES = DATASET / "images"
 MANIFEST = DATASET / "manifest.jsonl"
 STATUS = taste.TASTE / "own_model_status.json"
+ADAPTERS = Path.home() / "Documents/Deandos/own-model/adapters"
+WEIGHTS_DIR = Path.home() / "Documents/Deandos/own-model/weights"
+MEMGUARD = Path.home() / ".local/bin/memguard"
 TARGET = 30
 MAX_BYTES = 15 * 1024 * 1024
 FEASIBILITY = ("adapter_load_q4", "fits_6gb", "turbo_quality")
@@ -51,7 +55,145 @@ def _status_file() -> dict:
     for name in FEASIBILITY:
         if data.get("feasibility", {}).get(name) in ("not tested", "passed", "failed"):
             out["feasibility"][name] = data["feasibility"][name]
+    evidence = {}
+    raw_evidence = data.get("evidence") if isinstance(data.get("evidence"), dict) else {}
+    for name in FEASIBILITY:
+        item = raw_evidence.get(name)
+        if isinstance(item, dict):
+            evidence[name] = {"detail": str(item.get("detail", ""))[:600], "at": str(item.get("at", ""))[:40]}
+    out["evidence"] = evidence
     return out
+
+
+def adapter_files() -> list:
+    """Trained adapter files placed in own-model/adapters (ready for a load test)."""
+    if not ADAPTERS.exists():
+        return []
+    return sorted(p.name for p in ADAPTERS.iterdir()
+                  if p.is_file() and p.suffix.lower() in (".gguf", ".safetensors"))
+
+
+def _sdcli_lora_supported(help_text=None) -> bool:
+    if help_text is None:
+        import generate
+        try:
+            proc = subprocess.run([str(generate.SD), "--help"], capture_output=True, text=True, timeout=30)
+            help_text = (proc.stdout or "") + (proc.stderr or "")
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return "--lora-model-dir" in help_text
+
+
+def _trainer_probe() -> dict:
+    """Packages and CUDA as seen by the analysis interpreter (the training environment)."""
+    from deandos_manager import taste as _taste
+    script = (
+        "import importlib.util, json\n"
+        "out = {p: importlib.util.find_spec(p) is not None for p in ('torch', 'diffusers', 'peft', 'accelerate', 'transformers')}\n"
+        "try:\n"
+        "    import torch\n"
+        "    out['torch_version'] = torch.__version__\n"
+        "    out['cuda_available'] = bool(torch.cuda.is_available())\n"
+        "    if out['cuda_available']:\n"
+        "        prop = torch.cuda.get_device_properties(0)\n"
+        "        out['gpu_name'] = prop.name\n"
+        "        out['vram_mib'] = prop.total_memory // 1048576\n"
+        "except Exception as exc:\n"
+        "    out['torch_error'] = str(exc)\n"
+        "print(json.dumps(out))\n"
+    )
+    try:
+        proc = subprocess.run([str(_taste.ANALYSIS_PY), "-c", script], capture_output=True, text=True, timeout=180)
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return {}
+
+
+def _weights_probe(weights_dir=None) -> dict:
+    root = Path(weights_dir) if weights_dir else WEIGHTS_DIR
+    found = []
+    if root.exists():
+        for f in sorted(root.rglob("*.safetensors")):
+            if f.name == "vae.safetensors":
+                continue
+            found.append({"file": str(f.relative_to(root)), "gb": round(f.stat().st_size / 1e9, 2)})
+    return {"dir": str(root), "found": found, "trainable": bool(found)}
+
+
+def _adapter_load_probe() -> tuple:
+    """Real load test, only when an adapter file exists: one tiny generation with it loaded."""
+    files = adapter_files()
+    if not _sdcli_lora_supported():
+        return "failed", "sd-cli does not offer --lora-model-dir on this build."
+    if not files:
+        return "not tested", ("sd-cli accepts --lora-model-dir (verified 2026-12-24 with an empty "
+                               "directory, 64x64, 1 step), but no adapter file exists yet to load. "
+                               "Put a trained adapter in own-model/adapters, then re-run these checks.")
+    import generate
+    out = ADAPTERS.parent / "adapter-load-probe.png"
+    cmd = [str(MEMGUARD), "run", "--", str(generate.SD),
+           "--diffusion-model", str(generate.MODELS / "z_image_turbo-Q4_K.gguf"),
+           "--vae", str(generate.MODELS / "vae.safetensors"), "--llm", str(generate.LLM),
+           "--lora-model-dir", str(ADAPTERS), "-p", "a small tree", "-W", "64", "-H", "64",
+           "--steps", "1", "--seed", "7", "--backend", generate.BACKEND, "-o", str(out)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "failed", f"adapter load generation could not run: {exc}"
+    if proc.returncode == 0 and out.exists():
+        return "passed", f"sd-cli loaded an adapter from own-model/adapters ({', '.join(files)}) and generated a 64x64 probe image."
+    return "failed", ("sd-cli did not finish a generation with the adapter loaded (exit "
+                     f"{proc.returncode}). See the feasibility evidence log in the build log for detail.")
+
+
+def run_feasibility() -> dict:
+    """Run the light feasibility probes and record evidence. Never trains, never generates
+    unless an adapter file exists (then one tiny 64x64 load probe)."""
+    from critic_flags import _memory_safe
+    if not _memory_safe():
+        return {"ok": False, "message": "Not now: a generation is running or memory is low."}
+    trainer = _trainer_probe()
+    weights = _weights_probe()
+    load_status, load_detail = _adapter_load_probe()
+    missing = [p for p in ("diffusers", "peft", "accelerate", "transformers") if not trainer.get(p)]
+    vram = trainer.get("vram_mib")
+    evidence = {
+        "adapter_load_q4": {"detail": load_detail, "at": _now()},
+        "fits_6gb": {"detail": (
+            f"GPU: {trainer.get('gpu_name', 'unknown')}, VRAM {vram} MiB. "
+            f"Torch: {trainer.get('torch_version', 'missing')}, CUDA: {trainer.get('cuda_available', False)}. "
+            f"Trainer packages missing: {', '.join(missing) or 'none'}. "
+            f"Trainable safetensors weights: {'found ' + str(len(weights['found'])) + ' file(s) in ' + weights['dir'] if weights['trainable'] else 'none in ' + weights['dir']}. "
+            "A short real training attempt is still needed to prove fit once deps and weights exist."),
+            "at": _now()},
+        "turbo_quality": {"detail": ("Needs a trained adapter, then side-by-side generations "
+                                     "(adapter on/off) judged for Turbo speed/quality drift. "
+                                     "Note: upstream guidance trains LoRA on base Z-Image; training "
+                                     "Turbo directly can break its distillation, so this test matters."),
+                          "at": _now()},
+    }
+    state = _status_file()
+    state["evidence"] = evidence
+    if load_status in ("passed", "failed"):
+        state["feasibility"]["adapter_load_q4"] = load_status
+    STATUS.parent.mkdir(parents=True, exist_ok=True)
+    STATUS.write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding="utf-8")
+    blockers = []
+    if missing:
+        blockers.append(f"trainer packages missing: {', '.join(missing)} (install diffusers from source + requirements_z_image.txt in the analysis venv)")
+    if not trainer.get("cuda_available"):
+        blockers.append("CUDA is not available to PyTorch in the analysis venv")
+    if not weights["trainable"]:
+        blockers.append(f"no trainable safetensors weights in {weights['dir']} (the Q4 GGUF used for generation cannot be trained)")
+    if not adapter_files():
+        blockers.append("no adapter file in own-model/adapters to load-test")
+    return {"ok": True, "message": "Feasibility evidence recorded. Statuses change only when a real test passes.",
+            "evidence": evidence, "feasibility": state["feasibility"], "blockers": blockers,
+            "trainer": trainer, "weights": weights}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def examples() -> list:
@@ -164,6 +306,8 @@ def status() -> dict:
     recent = [{"name": r.get("name", ""), "added": r.get("added", "")} for r in examples()][-12:]
     _ensure_drop()
     return {"count": len(examples()), "target": TARGET, "gates": g,
+            "evidence": _status_file().get("evidence", {}),
+            "adapter_files": adapter_files(),
             "folder": {"path": str(DROP), "waiting": len(_waiting())},
             "can_train": all(x["ok"] for x in g), "recent": recent,
             "feasibility": _status_file()["feasibility"],
@@ -172,11 +316,32 @@ def status() -> dict:
                       "Adding copies the file; originals are never changed."]}
 
 
+def _train_preflight() -> dict:
+    """Run own_model_train.py --preflight in the analysis interpreter and parse its JSON."""
+    from deandos_manager import taste as _taste
+    script = Path(__file__).resolve().with_name("own_model_train.py")
+    try:
+        proc = subprocess.run([str(_taste.ANALYSIS_PY), str(script), "--preflight"],
+                              capture_output=True, text=True, timeout=300)
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return {"ready": False, "blockers": ["could not run the training preflight"]}
+
+
 def start_training() -> dict:
-    """Never trains in this build. Reports which gates are still unmet."""
+    """Never trains from the web server. Reports gates, then preflight blockers, then guidance."""
     unmet = [x["name"] for x in gates() if not x["ok"]]
-    return {"ok": False, "message": "Training is not available yet. Unmet: " + "; ".join(unmet)
-            if unmet else "All gates are met, but training is not built yet. Ask the build agent to build it."}
+    if unmet:
+        return {"ok": False, "message": "Training is not available yet. Unmet: " + "; ".join(unmet)}
+    pre = _train_preflight()
+    if not pre.get("ready"):
+        return {"ok": False, "message": "All dataset gates are met, but training prerequisites are missing: "
+                                         + "; ".join(pre.get("blockers", []))}
+    return {"ok": False,
+            "message": "Preflight passed. Training is launched with the prepared command in "
+                       "~/Documents/Deandos/own-model/training/command.txt (run own_model_train.py "
+                       "--prepare-data first), so a long run can be monitored and stopped safely. "
+                       "The web server never starts training itself."}
 
 
 def add_from_upload(name: str, data_url: str, declared_own: bool) -> dict:

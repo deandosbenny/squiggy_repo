@@ -330,6 +330,11 @@ body.embed{background-image:none}
   <ul id="omRecent" class="hint" style="padding-left:18px"></ul>
   <h3>Feasibility tests</h3>
   <ul id="omFeas" class="hint" style="padding-left:18px"></ul>
+  <ul id="omEvidence" class="hint" style="padding-left:18px"></ul>
+  <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+    <button class="btn ghost" id="omFeasBtn" onclick="runFeasibility()">Run feasibility checks</button>
+    <span class="hint" id="omFeasMsg">Light probes only (no training, no generation unless an adapter file exists).</span>
+  </div>
   <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">
     <button class="btn" id="omStart" disabled onclick="startOwnTraining()">Start training</button>
     <span class="hint" id="omStartMsg">Training stays off until every gate above is met.</span>
@@ -1466,6 +1471,7 @@ async function loadOwnModel(){
   $('omGates').innerHTML=s.gates.map(g=>`<li>${g.ok?'✓':'○'} ${esc(g.name)} <span class="hint">· ${esc(g.detail)}</span></li>`).join('');
   $('omRecent').innerHTML=s.recent.length?s.recent.map(r=>`<li>${esc(r.name)} · ${esc(r.added)}</li>`).join(''):'<li>None yet.</li>';
   $('omFeas').innerHTML=Object.entries(s.feasibility).map(([k,v])=>`<li>${esc(k)}: ${esc(v)}</li>`).join('');
+  $('omEvidence').innerHTML=Object.entries(s.evidence||{}).map(([k,v])=>`<li><b>${esc(k)}</b> (${esc(v.at||'no run yet')}): ${esc(v.detail)}</li>`).join('')||'<li>No feasibility evidence yet — press “Run feasibility checks”.</li>';
   $('omStart').disabled=!s.can_train;
   $('omFolder').textContent=s.folder.path;
   $('omWaiting').textContent=s.folder.waiting+' waiting to import';
@@ -1490,6 +1496,12 @@ async function addOwnFile(input){
   reader.readAsDataURL(f);
 }
 async function startOwnTraining(){ const r=await api('/api/own-model/start',{}); $('omStartMsg').textContent=r.message||''; }
+async function runFeasibility(){
+  $('omFeasMsg').textContent='Running checks…';
+  const r=await api('/api/own-model/feasibility',{});
+  $('omFeasMsg').textContent=r.message||'';
+  await loadOwnModel();
+}
 if($('ownmodel')) loadOwnModel();
 </script>
 <script>

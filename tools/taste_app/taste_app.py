@@ -360,6 +360,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, own_model.scan_folder(data.get("declared_own") is True))
                 except ValueError as exc:
                     return self._json(200, {"ok": False, "message": str(exc)})
+            if self.path == "/api/own-model/feasibility":
+                return self._json(200, own_model.run_feasibility())
             if self.path == "/api/own-model/start":
                 return self._json(200, own_model.start_training())
             if self.path == "/api/upscale/export":

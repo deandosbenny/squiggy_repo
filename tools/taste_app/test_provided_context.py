@@ -53,6 +53,7 @@ class ProvidedContextTests(unittest.TestCase):
     def test_archive_add_back_copies_and_keeps_original(self):
         key = "0123456789abcdef.webp"
         (taste.THUMBS / key).write_bytes(_png_bytes())
+        (taste.TASTE / "embed_files.json").write_text(f'["{key}"]', encoding="utf-8")
         taste.add_from_archive(key)
         self.assertTrue((taste.THUMBS / key).exists(), "archive copy must stay")
         row = taste.references()[0]

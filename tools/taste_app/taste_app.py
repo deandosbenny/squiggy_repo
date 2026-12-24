@@ -39,6 +39,7 @@ import backup  # noqa: E402
 import export_batch  # noqa: E402
 import source_tags  # noqa: E402
 import pairs  # noqa: E402
+import critic_flags  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -156,6 +157,7 @@ class Handler(BaseHTTPRequestHandler):
                 run_row["source"] = tag["source"]
                 run_row["batch"] = tag["batch"]
                 pairs.attach_scores(run_row.get("files", []), pscores)
+                critic_flags.attach(run_row.get("files", []))
             self._json(200, snap)
         elif url.path == "/api/generate/status":
             self._json(200, generate.status())
@@ -308,6 +310,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.add_upload(data.get("name", "image"), raw))
             if self.path == "/api/references/from-archive":
                 return self._json(200, taste.add_from_archive(data.get("key", "")))
+            if self.path == "/api/critic/flag":
+                return self._json(200, critic_flags.check(str(data.get("key", "")), str(data.get("method", "") or "")))
             if self.path == "/api/pairs":
                 return self._json(200, pairs.record(data.get("left", ""), data.get("right", ""), data.get("winner", "")))
             if self.path == "/api/pairs/fit":

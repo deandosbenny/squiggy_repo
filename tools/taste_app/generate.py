@@ -53,15 +53,10 @@ RUN_ID = re.compile(r"\b\d{8}T\d{6}\b")
 
 # Curated defaults (Gemini handoff): lean base, streamlined negative, 3 looks ON.
 DEFAULT_STYLE = {
-    "base": ("black-and-white ink drawing, soft graphite pencil on warm cream sketch paper, neighbourhood feel, "
-             "one small interaction, crude wobbly uneven outlines with visible ink strokes and slight wobble, "
-             "distinct solid shading blocks with sparse hatching, exaggerated mismatched proportions, goofy asymmetrical "
-             "faces, simple shapes, one small simple subject on lots of empty paper, loose unfinished background with "
-             "stray sketch lines, human mistakes, no panels, no frames, no text"),
-    "negative": ("color, sepia, saturated, neon, 3d render, CGI, photorealistic, plastic, "
-                 "airbrushed, watermark, signature, text, border, frame"),
+    "base": ('black-and-white ink drawing on warm cream paper, neighbourhood feel, one small interaction, a cat in the scene, crude wobbly outlines with visible strokes and slight wobble, solid shading blocks with sparse hatching, exaggerated mismatched proportions, goofy asymmetrical faces, simple shapes, one small subject on lots of empty paper, loose unfinished background with stray sketch lines, human mistakes, no panels, no frames, no text'),
+    "negative": ('color, sepia, saturated, neon, 3d render, CGI, photorealistic, plastic, airbrushed, watermark, signature, text, border, frame, panel, speech bubble, franchise characters, cartoon characters from franchises'),
     "looks": {
-        "Hand-drawn pen": {"on": True, "prompt": "uneven pencil pressure, retraced wobbly strokes, crude sketchy lines",
+        "Hand-drawn pen": {"on": True, "prompt": "uneven ink pressure, retraced wobbly strokes, crude sketchy lines",
                            "negative": "perfectly smooth vector line, digital clean lines"},
         "Paper grain texture": {"on": True, "prompt": "visible paper grain, analog tooth, faint toner speckle",
                                 "negative": "perfectly smooth, digital clean lines"},
@@ -80,7 +75,7 @@ DEFAULT_STYLE = {
                              "negative": "identical faces, copy-pasted characters, kawaii faces"},
     },
     "avoid_words": ["cute", "kawaii", "adorable", "chibi", "sparkles", "hearts", "polished", "realistic", "photorealistic"],
-    "cat_default": False,
+    "cat_default": True,
     "hand_finish": True,
 }
 
@@ -375,7 +370,7 @@ _state = {"state": "idle", "run": None, "started": None, "message": "No generati
 
 
 PATTERN_BASE = ("seamless repeating pattern filling the whole square edge to edge, pattern continues beyond every edge, "
-                "flat all-over doodle pattern, soft graphite pencil on warm cream sketch paper, simple wobbly uneven "
+                "flat all-over doodle pattern, black-and-white ink on warm cream sketch paper, simple wobbly uneven "
                 "outlines, sparse parallel hatching, distinct block shading, exaggerated mismatched proportions, "
                 "lots of empty paper between motifs, no border, no frame, no text, no letters, not a photograph")
 

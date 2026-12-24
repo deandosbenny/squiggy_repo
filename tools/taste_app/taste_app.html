@@ -201,6 +201,11 @@ body.embed{background-image:none}
 .pair-ok{color:#2f7d4f;font-weight:600}
 [data-theme="dark"] .pair-ok{color:#7fd19a}
 .pair-wait{opacity:.7}
+.critic-row{margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px}
+.critic-flag{color:#8a4b12;font-weight:600}
+[data-theme="dark"] .critic-flag{color:#f0b070}
+.critic-ok{color:#2f7d4f}
+[data-theme="dark"] .critic-ok{color:#7fd19a}
 </style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -614,6 +619,19 @@ function renderShowcase(){const hero=CANDS_ALL.find(c=>!c.blank&&c.rating>0)||CA
   $('showcaseImg').src='/api/taste/image?kind=cand&key='+encodeURIComponent(hero.key);
   if(hero.context)$('showcaseCaption').textContent=hero.context.charAt(0).toUpperCase()+hero.context.slice(1)+` — ${hero.run}. Generated locally with Z-Image Turbo and the house style below.`}
 
+function criticChip(f){
+  const btn=`<button class="btn ghost" onclick="event.stopPropagation();askCritic('${esc(f.key)}')">Ask critic</button>`;
+  const fl=f.critic_flag;
+  if(!fl) return `<div class="critic-row">${btn}<span class="hint">critic: not checked (flag only)</span></div>`;
+  if(fl.verdict==='KEEP') return `<div class="critic-row"><span class="critic-ok">critic: on-style (flag only)</span>${btn}</div>`;
+  if(fl.verdict==='REJECT') return `<div class="critic-row"><span class="critic-flag">critic flag: ${esc((fl.reasons||[]).join(', ')||'breaks a house rule')}</span>${btn}</div>`;
+  return `<div class="critic-row"><span class="hint">critic: unreadable answer</span>${btn}</div>`;
+}
+async function askCritic(key){
+  const r=await api('/api/critic/flag',{key});
+  if(!r.ok) alert(r.message||'Not saved.');
+  await load();
+}
 function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
   return `<div class="tile ${sel?'sel':''} ${foc?'focus':''}" data-i="${i}" onclick="pickTile(${i},event)">
     <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" alt="" title="Click to expand" onclick="event.stopPropagation();openCandLight(${i})">
@@ -621,6 +639,7 @@ function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
     <div class="scene">${esc(f.context||f.run)}</div>
     <div class="meta">${esc(f.run)}${pairNote(f)}</div>
     ${srcBadge(f.run)}
+    ${criticChip(f)}
     <textarea rows="2" placeholder="Add your notes here (saved when you leave this box)" onclick="event.stopPropagation()" onchange="saveNote('${esc(f.key)}',this.value)">${esc(f.note||'')}</textarea>
     ${f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''}
     <div class="row" style="margin-top:6px"><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',1)">👍</button><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',-1)">👎</button></div>
@@ -804,6 +823,7 @@ function galTile(c,i){
       <div class="scene">${esc(c.context||c.run)}</div>
       <div class="meta">${esc(c.run)} · ${esc(c.key.split('/')[1])}${c.blank?' · blank/failed':''}${mark}${pairNote(c)}</div>
       ${srcBadge(c.run)}
+      ${criticChip(c)}
       <textarea rows="2" placeholder="Notes: what to fix, what works" oninput="galEdited(${i},this.value)">${esc(c.note||'')}</textarea>
       <div class="row" style="margin-top:6px">
         <label class="hint"><input type="checkbox" class="galSel" value="${esc(c.key)}" onclick="event.stopPropagation();galSelUpdate()"> select</label>

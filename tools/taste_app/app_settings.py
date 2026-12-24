@@ -10,7 +10,7 @@ STORE = taste.TASTE / "app_settings.json"
 THEMES = ("light", "dark")
 DEFAULT_CHECKS = ["Subject", "Line weight", "Shading", "Composition", "Mood", "Too busy",
                   "Anatomy", "Looks like ink", "Unwanted border"]
-DEFAULT_AVOID = ["kawaii", "chibi", "anime", "manga", "ink", "pen", "inked", "adorable", "sparkles", "hearts", "polished", "realistic", "photorealistic"]
+DEFAULT_AVOID = ["kawaii", "chibi", "anime", "manga", "adorable", "sparkles", "hearts", "polished", "realistic", "photorealistic"]
 DEFAULTS = {"theme": "light", "blank_after": True, "feedback_checks": list(DEFAULT_CHECKS), "avoid_words": list(DEFAULT_AVOID)}
 
 

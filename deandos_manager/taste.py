@@ -84,9 +84,9 @@ def add_upload(name: str, raw: bytes) -> dict:
 
 
 def archive_keys() -> list:
-    if not THUMBS.exists():
-        return []
-    return sorted(p.name for p in THUMBS.iterdir() if REF_NAME.match(p.name))
+    """The 619 reference images that were in the library (not the whole 12k-thumbnail archive)."""
+    listed = _read(TASTE / "embed_files.json", [])
+    return sorted(f for f in listed if REF_NAME.match(str(f)) and (THUMBS / f).is_file())
 
 
 def add_from_archive(key: str) -> dict:

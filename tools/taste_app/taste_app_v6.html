@@ -133,14 +133,6 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
       <div class="note" id="fbNote"></div>
     </div>
 
-    <div class="card hidden" id="progressCard">
-      <div class="ptext"><b id="pText">Starting…</b><span id="pTime"></span></div>
-      <div class="bar"><div id="pBar"></div></div>
-      <div class="term" id="pLog"></div>
-      <p class="note">Progress is counted per sampling step. Cancel is not available yet (later).</p>
-      <button class="btn" disabled>Cancel (later)</button>
-    </div>
-
     <div class="hidden" id="newRow" style="width:100%;max-width:640px">
       <button class="btn newbtn" id="newBtn">+ Generate New Image</button>
       <p class="note">Clears the prompt for a new scene. The current image stays in Gallery.</p>
@@ -153,6 +145,13 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
         <button class="gen" id="genBtn">Generate 1 image</button>
       </div>
       <div class="err" id="genErr"></div>
+    </div>
+    <div class="card hidden" id="progressCard">
+      <div class="ptext"><b id="pText">Starting…</b><span id="pTime"></span></div>
+      <div class="bar"><div id="pBar"></div></div>
+      <div class="term" id="pLog"></div>
+      <p class="note">Progress is counted per sampling step. Cancel is not available yet (later).</p>
+      <button class="btn" disabled>Cancel (later)</button>
     </div>
 </div>
 <iframe id="embedView" class="hidden" title="Section" style="width:100%;height:calc(100vh - 72px);border:0;border-radius:var(--r-card);background:var(--bg)"></iframe>
@@ -408,8 +407,6 @@ async function boot(){
     lastState=''; lastStep=-1; setPill('Running'); poll();
     return;
   }
-  const rows=(await api('/api/history')).runs||[];
-  if(rows.length){currentRun=rows[0].run; await loadResult(currentRun);}
   setPill('Idle');
 }
 

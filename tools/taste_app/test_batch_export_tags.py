@@ -38,9 +38,8 @@ class ExportGuardTests(unittest.TestCase):
 
 class WordListTests(unittest.TestCase):
     def test_default_words_include_kawaii_and_anime(self):
-        words = app_settings.get()["avoid_words"]
-        self.assertIn("kawaii", words)
-        self.assertIn("anime", words)
+        self.assertIn("kawaii", app_settings.DEFAULT_AVOID)
+        self.assertIn("anime", app_settings.DEFAULT_AVOID)
 
     def test_words_must_be_a_list_of_text(self):
         self.assertTrue(isinstance(app_settings.get()["avoid_words"], list))

@@ -552,6 +552,8 @@ def history(limit: int = 40):
     rows = []
     if not CANDS.exists():
         return rows
+    import source_tags
+    tags = source_tags.map_runs()
     for folder in sorted(CANDS.iterdir(), reverse=True):
         meta = folder / "prompt.json"
         if folder.is_dir() and meta.exists() and re.fullmatch(r"\d{8}T\d{6}", folder.name):
@@ -560,7 +562,8 @@ def history(limit: int = 40):
                          "steps": data.get("steps"), "seed": data.get("seed"),
                          "images": sorted(p.name for p in folder.glob("*.png")),
                          "feedback": (folder / "feedback.json").exists(),
-                         "source": _tag(folder.name)["source"], "batch": _tag(folder.name)["batch"]})
+                         "source": tags.get(folder.name, {}).get("source", "one-off"),
+                         "batch": tags.get(folder.name, {}).get("batch", "")})
         if len(rows) >= limit:
             break
     return rows

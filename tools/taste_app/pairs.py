@@ -147,6 +147,15 @@ def fit() -> dict:
     return result
 
 
+def load_scores() -> dict:
+    if not SCORES.exists():
+        return {}
+    try:
+        return json.loads(SCORES.read_text(encoding="utf-8")).get("scores", {})
+    except ValueError:
+        return {}
+
+
 def status() -> dict:
     rows = _load_pairs()
     last = None

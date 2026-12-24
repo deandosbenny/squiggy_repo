@@ -12,6 +12,7 @@ import presets
 
 STORE = taste.TASTE / "style_thumbs.json"
 KEY_RE = re.compile(r"^\d{8}T\d{6}/candidate-\d{2}\.png$")
+REF_KEY_RE = re.compile(r"^ref:[0-9a-f]{16}\.webp$")
 
 
 def _load():
@@ -21,9 +22,12 @@ def _load():
 
 
 def set_thumb(slug: str, key: str) -> dict:
-    if not KEY_RE.match(str(key or "")):
-        raise ValueError("choose an image from your runs")
-    taste.image_path("cand", key)  # raises FileNotFoundError if it is not on disk
+    if REF_KEY_RE.match(str(key or "")):
+        taste.image_path("ref", key[4:])  # raises if not in the reference library
+    elif KEY_RE.match(str(key or "")):
+        taste.image_path("cand", key)
+    else:
+        raise ValueError("choose an image from your runs or your reference library")
     known = {p["slug"] for p in presets.list_presets()}
     if slug not in known:
         raise ValueError("unknown style")

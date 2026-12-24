@@ -422,7 +422,7 @@ $('useBtn').addEventListener('click',async()=>{
   if(row){$('context').value=row.context||''; $('seed').value=''; $('context').focus();}
 });
 
-function thumbUrl(key){return '/api/taste/image?kind=cand&key='+encodeURIComponent(key);}
+function thumbUrl(key){ if(key.startsWith('ref:')) return '/api/taste/image?kind=ref&key='+encodeURIComponent(key.slice(4)); return '/api/taste/image?kind=cand&key='+encodeURIComponent(key);}
 async function loadThumbs(){
   const d=await api('/api/thumbs');
   renderActiveThumb(d); renderThumbRows(d);
@@ -458,12 +458,13 @@ function renderThumbRows(d){
 async function fillPicker(pick,slug){
   pick.innerHTML='';
   const rows=(await api('/api/history')).runs||[];
-  const keys=rows.filter(r=>(r.images||[]).includes('candidate-00.png')).slice(0,24);
-  if(!keys.length){pick.textContent='No runs with images yet.'; return;}
-  keys.forEach(r=>{
-    const key=r.run+'/candidate-00.png';
-    const im=document.createElement('img'); im.src=thumbUrl(key); im.title=r.run; im.alt=r.run;
-    im.addEventListener('click',async()=>{ const res=await api('/api/thumbs',{slug,key}); if(res.ok){loadThumbs();} else {alert(res.message||'Could not save.');} });
+  const runKeys=rows.filter(r=>(r.images||[]).includes('candidate-00.png')).slice(0,24).map(r=>({key:r.run+'/candidate-00.png',label:r.run}));
+  const refs=((await api('/api/taste')).references||[]).slice(0,24).map(x=>({key:'ref:'+x.key,label:'Provided Context'}));
+  const all=[...refs,...runKeys];
+  if(!all.length){pick.textContent='No runs or reference images yet.'; return;}
+  all.forEach(item=>{
+    const im=document.createElement('img'); im.src=thumbUrl(item.key); im.title=item.label; im.alt=item.label;
+    im.addEventListener('click',async()=>{ const res=await api('/api/thumbs',{slug,key:item.key}); if(res.ok){loadThumbs();} else {alert(res.message||'Could not save.');} });
     pick.appendChild(im);
   });
 }

@@ -598,7 +598,7 @@ function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
     <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" alt="" title="Click to expand" onclick="event.stopPropagation();openCandLight(${i})">
     <div class="tile-body">
     <div class="scene">${esc(f.context||f.run)}</div>
-    <div class="meta">${esc(f.run)}</div>
+    <div class="meta">${esc(f.run)}${f.pair_score!=null?` · pair score ${f.pair_score.toFixed(2)} (${f.pair_comparisons} comparisons)`:''}</div>
     ${srcBadge(f.run)}
     <textarea rows="2" placeholder="Add your notes here (saved when you leave this box)" onclick="event.stopPropagation()" onchange="saveNote('${esc(f.key)}',this.value)">${esc(f.note||'')}</textarea>
     ${f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''}

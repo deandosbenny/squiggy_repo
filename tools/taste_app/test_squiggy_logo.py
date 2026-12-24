@@ -21,12 +21,19 @@ class SquarePadTests(unittest.TestCase):
         ys, xs = np.where(alpha > 0)
         self.assertTrue(10 <= xs.min() <= 30 and 170 <= xs.max() <= 190)
 
-    def test_cream_variant_is_paper_coloured_with_darkness_alpha(self):
-        im = Image.new("RGBA", (10, 10), (20, 20, 20, 255))
+    def test_cream_variant_remaps_shading_and_keeps_alpha(self):
+        im = Image.new("RGBA", (10, 10), (20, 20, 20, 255))  # near-black ink
         out = logo.cream_variant(im)
         r, g, b, a = out.getpixel((5, 5))
-        self.assertEqual((r, g, b), logo.PAPER)
-        self.assertGreater(a, 200)
+        # dark ink -> muted cream-grey (45% of paper), still clearly visible on dark backgrounds
+        factor = 0.45 + 0.55 * (20 / 255)
+        for got, want in zip((r, g, b), tuple(c * factor for c in logo.PAPER)):
+            self.assertAlmostEqual(got, want, delta=1)
+        self.assertEqual(a, 255)
+        bright = logo.cream_variant(Image.new("RGBA", (10, 10), (250, 250, 250, 255)))
+        br, bg_, bb, ba = bright.getpixel((5, 5))
+        self.assertGreater(br, r)  # light shading stays brighter than dark ink
+        self.assertEqual(ba, 255)
         clear = logo.cream_variant(Image.new("RGBA", (10, 10), (0, 0, 0, 0)))
         self.assertEqual(clear.getpixel((5, 5))[3], 0)
 

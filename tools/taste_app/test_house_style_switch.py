@@ -29,7 +29,8 @@ class HouseSwitchTests(unittest.TestCase):
             app_settings.update({"house_style_on_start": "no"})
 
     def test_off_sends_only_scene_text(self):
-        style = generate.load_style()
+        # Synthetic style: this test must not depend on whichever style is currently active.
+        style = {"base": "ink drawing on warm paper", "negative": "", "looks": {}, "cat_default": False}
         off = dict(style, base="", negative="", looks={}, cat_default=False)
         prompt = generate.build_prompt("a tree on a hill", False, off)
         self.assertEqual(prompt, "a tree on a hill")

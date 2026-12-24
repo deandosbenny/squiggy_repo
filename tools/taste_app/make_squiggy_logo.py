@@ -36,13 +36,19 @@ def square_pad(im, size=1024, pad=0.07):
 
 
 def cream_variant(im):
-    """Cream-ink version for dark backgrounds: paper-coloured lines, alpha from darkness x original alpha."""
+    """Dark-theme version: the same shading remapped onto warm paper tones, alpha preserved.
+
+    Dark ink becomes muted cream-grey, light shading stays near paper-bright, and filled
+    areas stay opaque -- so the drawing reads clearly on a dark background instead of
+    dissolving into a flat silhouette.
+    """
     arr = np.asarray(im.convert("RGBA")).astype(np.float64)
     gray = arr[..., 0] * 0.299 + arr[..., 1] * 0.587 + arr[..., 2] * 0.114
-    alpha = np.clip((245 - gray) / 210, 0, 1) * (arr[..., 3] / 255)
+    factor = 0.45 + 0.55 * (gray / 255)
     out = np.zeros_like(arr)
-    out[..., 0], out[..., 1], out[..., 2] = PAPER
-    out[..., 3] = alpha * 255
+    for c in range(3):
+        out[..., c] = PAPER[c] * factor
+    out[..., 3] = arr[..., 3]
     return Image.fromarray(out.astype(np.uint8), "RGBA")
 
 

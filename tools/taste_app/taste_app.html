@@ -195,6 +195,9 @@ details.howto li{margin-bottom:6px}
 /* Embed mode (used by /v6 to show one section per page): ?only=<section id> */
 body.embed header,body.embed .hero,body.embed footer{display:none !important}
 body.embed{background-image:none}
+.tag.provided{background:#e3efe9;color:#24553c}
+[data-theme="dark"] .tag.provided{background:#1d3328;color:#b7e3c8}
+.hidden{display:none !important}
 </style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -482,6 +485,15 @@ body.embed{background-image:none}
     <label class="hint">Policy <select id="fPolicy" onchange="render()"><option value="">all</option><option value="unset">unset</option><option value="free">free</option><option value="exclude">exclude</option></select></label>
     <span class="hint" id="refCount"></span>
   </div>
+  <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
+    <label class="btn" style="cursor:pointer">Add an image…<input type="file" id="refFile" accept="image/*" style="display:none" onchange="addRefFile(this)"></label>
+    <button class="btn" onclick="toggleArchivePicker()">Add back from the archive</button>
+    <span class="hint" id="refMsg"></span>
+  </div>
+  <div id="refPicker" class="hidden" style="margin-bottom:10px">
+    <p class="hint">Archived repost images (nothing is deleted from the archive). Click one to add it back as Provided Context.</p>
+    <div id="refArchive" class="grid" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;max-height:260px;overflow-y:auto"></div>
+  </div>
   <div id="refsGrid" class="grid"></div>
 </div>
 
@@ -609,7 +621,7 @@ function render(){const cl=$('fCluster').value, pol=$('fPolicy').value;
   const displayed = refs.slice(0,16);
   const hidden = refs.length - 16;
   $('refsGrid').innerHTML=displayed.map(x=>`<div class="tile"><img class="thumb" loading="lazy" title="Click to expand" onclick="openLightSrc(this.src,'Reference · '+this.alt)" src="/api/taste/image?kind=ref&key=${encodeURIComponent(x.key)}" alt="${esc(x.key)}">
-    <div class="tile-body"><span class="tag ${x.policy}">${x.policy}</span>
+    <div class="tile-body"><span class="tag ${x.policy}">${x.policy}</span> <span class="tag provided">Provided Context</span>
     <div class="row" style="margin-top:8px"><button class="btn ghost ${x.rating>0?'on':''}" onclick="rate('${esc(x.key)}',${x.rating>0?0:1},'ref')">👍</button><button class="btn ghost ${x.rating<0?'bad':''}" onclick="rate('${esc(x.key)}',${x.rating<0?0:-1},'ref')">👎</button></div>
     <div class="row" style="margin-top:6px"><button class="btn ghost free ${x.policy==='free'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='free'?'unset':'free'}')">Free</button><button class="btn ghost excl ${x.policy==='exclude'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='exclude'?'unset':'exclude'}')">Exclude</button></div></div></div>`).join('')||'<span class="hint">Nothing matches these filters.</span>';
   // Add scroll indicator if there are more references
@@ -1253,5 +1265,27 @@ document.addEventListener('keydown',function(e){
   if(e.key==='1') judge('left'); else if(e.key==='2') judge('right'); else if(e.key==='3') judge('tie'); else if(e.key==='4') judge('both_bad'); else if(e.key==='s'||e.key==='S') nextPair();
 });
 if($('ranker-card')){ nextPair(); loadPairStatus(); }
+</script>
+<script>
+async function addRefFile(input){
+  const f=input.files[0]; if(!f) return;
+  $('refMsg').textContent='Adding…';
+  const reader=new FileReader();
+  reader.onload=async()=>{ const r=await api('/api/references/upload',{name:f.name,data:reader.result});
+    $('refMsg').textContent=r.message||(r.ok?'Added.':'Could not add.'); input.value=''; await load(); };
+  reader.readAsDataURL(f);
+}
+async function toggleArchivePicker(){
+  const p=$('refPicker'); if(!p.classList.contains('hidden')){p.classList.add('hidden'); return;}
+  p.classList.remove('hidden');
+  const r=await get('/api/references/archive'); const added=new Set(r.added||[]);
+  $('refArchive').innerHTML='';
+  r.keys.forEach(k=>{ if(added.has(k)) return;
+    const im=document.createElement('img'); im.src='/api/taste/image?kind=ref&key='+encodeURIComponent(k); im.alt=''; im.title='Add back';
+    im.style.cssText='width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:6px;cursor:pointer;background:var(--field)';
+    im.addEventListener('click',async()=>{ const x=await api('/api/references/from-archive',{key:k}); $('refMsg').textContent=x.message||''; im.remove(); await load(); });
+    $('refArchive').appendChild(im); });
+  $('refMsg').textContent = r.keys.length ? (r.keys.length-added.size)+' archived images available' : 'No archived images.';
+}
 </script>
 </body></html>

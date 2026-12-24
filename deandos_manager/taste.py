@@ -44,20 +44,77 @@ def _index():
 
 
 POLICIES = ("free", "exclude")
+PROVIDED = TASTE / "provided_context"
+PROVIDED_INDEX = PROVIDED / "index.json"
+PROVIDED_TAG = "Provided Context"
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+
+
+def provided_index() -> dict:
+    return _read(PROVIDED_INDEX, {})
+
+
+def _save_provided_index(data: dict):
+    PROVIDED.mkdir(parents=True, exist_ok=True)
+    PROVIDED_INDEX.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def add_upload(name: str, raw: bytes) -> dict:
+    """Store an image you provide as reference material, tagged Provided Context. Never changes the original file."""
+    import hashlib
+    import io
+    from PIL import Image
+    if not raw or len(raw) > MAX_UPLOAD_BYTES:
+        raise ValueError("choose an image up to 15 MB")
+    try:
+        im = Image.open(io.BytesIO(raw))
+        im.load()
+    except Exception as exc:
+        raise ValueError("that file is not a picture this app can read") from exc
+    im = im.convert("RGB")
+    im.thumbnail((1600, 1600))
+    key = hashlib.sha256(raw).hexdigest()[:16] + ".webp"
+    PROVIDED.mkdir(parents=True, exist_ok=True)
+    im.save(PROVIDED / key, format="WEBP", quality=90)
+    data = provided_index()
+    data[key] = {"tag": PROVIDED_TAG, "source": "upload", "original": " ".join(str(name).split())[:120],
+                 "added": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    _save_provided_index(data)
+    return {"ok": True, "message": "Added as Provided Context.", "key": key}
+
+
+def archive_keys() -> list:
+    if not THUMBS.exists():
+        return []
+    return sorted(p.name for p in THUMBS.iterdir() if REF_NAME.match(p.name))
+
+
+def add_from_archive(key: str) -> dict:
+    """Copy one archived reference back into the library. The archive copy stays where it is."""
+    import shutil
+    if not REF_NAME.match(str(key or "")) or key not in archive_keys():
+        raise ValueError("that image is not in the archive")
+    data = provided_index()
+    if key in data:
+        return {"ok": True, "message": "Already in the library.", "key": key}
+    PROVIDED.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(THUMBS / key, PROVIDED / key)
+    data[key] = {"tag": PROVIDED_TAG, "source": "archive", "original": key,
+                 "added": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    _save_provided_index(data)
+    return {"ok": True, "message": "Added back from the archive as Provided Context.", "key": key}
 
 
 def references():
-    files = _read(TASTE / "embed_files.json", [])
-    labels = _read(TASTE / "labels.json", {})
-    index = _index()
+    """Reference library: only material you have provided (tagged Provided Context). Archived repost images are not listed."""
+    provided = provided_index()
     data = ratings()
-    r, pol = data["refs"], data.get("policy", {})
+    r, pol = data.get("refs", {}), data.get("policy", {})
     rows = []
-    for f in files:
-        meta = index.get(f, {})
-        rows.append({"key": f, "cluster": labels.get(f), "relation": meta.get("relation", "other"),
-                     "internal_flag": bool(meta.get("comic")), "rating": r.get(f, 0),
-                     "policy": pol.get(f, "unset")})
+    for f, meta in sorted(provided.items(), key=lambda kv: kv[1].get("added", ""), reverse=True):
+        rows.append({"key": f, "cluster": None, "relation": "provided", "internal_flag": False,
+                     "rating": r.get(f, 0), "policy": pol.get(f, "unset"),
+                     "tag": meta.get("tag", PROVIDED_TAG), "source": meta.get("source", "upload")})
     return rows
 
 
@@ -238,8 +295,9 @@ def image_path(kind, key):
     if kind == "ref":
         if not REF_NAME.match(key):
             raise ValueError("unknown reference")
-        path = (THUMBS / key).resolve()
-        if path.parent != THUMBS.resolve() or not path.is_file():
+        folder = PROVIDED if key in provided_index() else THUMBS
+        path = (folder / key).resolve()
+        if path.parent != folder.resolve() or not path.is_file():
             raise FileNotFoundError(key)
     elif kind == "cand":
         run, _, name = key.partition("/")

@@ -577,6 +577,10 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 async function api(path,body){const opts=body?{method:'POST',headers:{'Content-Type':'application/json','X-Taste-Token':TOKEN},body:JSON.stringify(body)}:{};
   const r=await fetch(path,opts);return r.json()}
 const get=p=>fetch(p).then(r=>r.json());
+function pairNote(c){
+  if(c.pair_score!=null)return ` · pair score ${c.pair_score.toFixed(2)} (${c.pair_comparisons} comparisons)`;
+  return ` · not enough comparisons yet (${c.pair_comparisons||0} of 3)`;
+}
 function sortCands(list,mode){
   if(!mode||mode==='newest')return list;
   const a=[...list];
@@ -608,7 +612,7 @@ function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
     <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" alt="" title="Click to expand" onclick="event.stopPropagation();openCandLight(${i})">
     <div class="tile-body">
     <div class="scene">${esc(f.context||f.run)}</div>
-    <div class="meta">${esc(f.run)}${f.pair_score!=null?` · pair score ${f.pair_score.toFixed(2)} (${f.pair_comparisons} comparisons)`:''}</div>
+    <div class="meta">${esc(f.run)}${pairNote(f)}</div>
     ${srcBadge(f.run)}
     <textarea rows="2" placeholder="Add your notes here (saved when you leave this box)" onclick="event.stopPropagation()" onchange="saveNote('${esc(f.key)}',this.value)">${esc(f.note||'')}</textarea>
     ${f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''}
@@ -791,7 +795,7 @@ function galTile(c,i){
     <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(c.key)}" alt="" title="Click to enlarge" onclick="openGalLight(${i})">
     <div class="tile-body">
       <div class="scene">${esc(c.context||c.run)}</div>
-      <div class="meta">${esc(c.run)} · ${esc(c.key.split('/')[1])}${c.blank?' · blank/failed':''}${mark}${c.pair_score!=null?` · pair score ${c.pair_score.toFixed(2)} (${c.pair_comparisons} comparisons)`:' · not yet compared'}</div>
+      <div class="meta">${esc(c.run)} · ${esc(c.key.split('/')[1])}${c.blank?' · blank/failed':''}${mark}${pairNote(c)}</div>
       ${srcBadge(c.run)}
       <textarea rows="2" placeholder="Notes: what to fix, what works" oninput="galEdited(${i},this.value)">${esc(c.note||'')}</textarea>
       <div class="row" style="margin-top:6px">
@@ -1267,7 +1271,7 @@ async function loadPairStatus(){
   const s=await get('/api/pairs/status');
   const w=s.winners||{};
   $('ranker').textContent = s.comparisons+' comparisons · left '+(w.left||0)+' · right '+(w.right||0)+' · tie '+(w.tie||0)+' · both bad '+(w.both_bad||0)
-    + (s.last_fit ? ' · last fit: held-out agreement '+(s.last_fit.held_out_agreement_pct==null?'n/a':s.last_fit.held_out_agreement_pct+'%') : '');
+    + (s.last_fit ? ' · last fit: held-out agreement '+(s.last_fit.held_out_agreement_pct==null?'not shown yet ('+(s.last_fit.held_out_decisive||0)+' of 20 held-out pairs)':s.last_fit.held_out_agreement_pct+'%') : '');
 }
 document.addEventListener('keydown',function(e){
   const card=$('ranker-card'); if(!card||!card.offsetParent) return;

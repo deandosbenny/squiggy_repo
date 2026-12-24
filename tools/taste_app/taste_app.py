@@ -155,11 +155,7 @@ class Handler(BaseHTTPRequestHandler):
                 tag = tags.get(run_row.get("run", ""), {"source": "one-off", "batch": ""})
                 run_row["source"] = tag["source"]
                 run_row["batch"] = tag["batch"]
-                for f in run_row.get("files", []):
-                    hit = pscores.get(f.get("key"))
-                    if hit:
-                        f["pair_score"] = hit["score"]
-                        f["pair_comparisons"] = hit["comparisons"]
+                pairs.attach_scores(run_row.get("files", []), pscores)
             self._json(200, snap)
         elif url.path == "/api/generate/status":
             self._json(200, generate.status())

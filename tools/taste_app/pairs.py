@@ -16,6 +16,8 @@ SCORES = taste.TASTE / "pair_scores.json"
 WINNERS = ("left", "right", "tie", "both_bad")
 KEY_RE = re.compile(r"^\d{8}T\d{6}/candidate-\d{2}\.png$")
 RUN_RE = re.compile(r"^\d{8}T\d{6}$")
+MIN_COMPARISONS = 3  # an image needs this many comparisons before its score is shown as reliable
+MIN_HELD_OUT = 20  # agreement is only reported once this many decisive held-out pairs exist
 
 
 def _load_pairs() -> list:
@@ -128,7 +130,7 @@ def fit() -> dict:
     decisive = [r for r in test if r["winner"] in ("left", "right")]
     hits = sum(1 for r in decisive
                if (train_scores.get(r["left"], 1) > train_scores.get(r["right"], 1)) == (r["winner"] == "left"))
-    agreement = round(100 * hits / len(decisive)) if decisive else None
+    agreement = round(100 * hits / len(decisive)) if len(decisive) >= MIN_HELD_OUT else None
     counts = {}
     for r in rows:
         for key in (r["left"], r["right"]):
@@ -142,7 +144,7 @@ def fit() -> dict:
     SCORES.write_text(json.dumps(result, indent=1), encoding="utf-8")
     msg = (f"Fitted on {len(rows)} comparisons across {len(all_scores)} images. "
            + (f"Held-out agreement {agreement}% on {len(decisive)} pairs." if agreement is not None
-              else "Not enough decisive pairs to measure agreement yet."))
+              else f"Agreement not shown yet: {len(decisive)} of {MIN_HELD_OUT} held-out pairs."))
     result["message"] = msg
     return result
 
@@ -156,13 +158,24 @@ def load_scores() -> dict:
         return {}
 
 
+def attach_scores(files: list, scores: dict) -> None:
+    """Add pair_comparisons to each image; pair_score only once it has MIN_COMPARISONS comparisons."""
+    for f in files:
+        hit = scores.get(f.get("key"), {})
+        f["pair_comparisons"] = hit.get("comparisons", 0)
+        if f["pair_comparisons"] >= MIN_COMPARISONS and "score" in hit:
+            f["pair_score"] = hit["score"]
+
+
 def status() -> dict:
     rows = _load_pairs()
     last = None
     if SCORES.exists():
         try:
             data = json.loads(SCORES.read_text(encoding="utf-8"))
-            last = {k: data.get(k) for k in ("comparisons", "images", "held_out_agreement_pct", "fitted_at")}
+            last = {k: data.get(k) for k in ("comparisons", "images", "held_out_agreement_pct", "held_out_decisive", "fitted_at")}
+            if (last.get("held_out_decisive") or 0) < MIN_HELD_OUT:
+                last["held_out_agreement_pct"] = None
         except ValueError:
             last = None
     return {"comparisons": len(rows), "last_fit": last,

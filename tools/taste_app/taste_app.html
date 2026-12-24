@@ -215,9 +215,15 @@ body.embed{background-image:none}
 </section>
 
 <div class="card" id="ranker-card">
-  <p class="eyebrow">Learning</p><h2>Ranker</h2>
-  <p class="hint">Learns from free references (👍/👎) and from candidate marks, including A/B picks. The image model is never changed. Needs at least 2 likes and 2 dislikes.</p>
-  <div class="row"><button class="btn" onclick="fit()">Fit ranker and re-score</button><button class="btn ghost" onclick="load()">Refresh</button><span id="status" class="hint"></span></div>
+  <p class="eyebrow">Learning</p><h2>Ranker: compare two images</h2>
+  <p class="hint">Pick the better of two images of the same scene. Your choices fit a score for each image. The image model is never changed. Repost references are not used. Keys: 1 left, 2 right, 3 tie, 4 both bad, S skip.</p>
+  <p class="hint" id="cmpBox">Loading a pair…</p>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0">
+    <img id="cmpL" alt="Left image" style="width:100%;aspect-ratio:1/1;object-fit:contain;background:var(--field);border-radius:12px;border:1px solid var(--line)">
+    <img id="cmpR" alt="Right image" style="width:100%;aspect-ratio:1/1;object-fit:contain;background:var(--field);border-radius:12px;border:1px solid var(--line)">
+  </div>
+  <div class="row"><button class="btn" onclick="judge('left')">1 · Left better</button><button class="btn" onclick="judge('right')">2 · Right better</button><button class="btn" onclick="judge('tie')">3 · Tie</button><button class="btn" onclick="judge('both_bad')">4 · Both bad</button><button class="btn ghost" onclick="nextPair()">S · Skip</button></div>
+  <div class="row" style="margin-top:10px"><button class="btn" onclick="fitPairs()">Refit scores</button><span id="status" class="hint"></span></div>
   <p id="ranker" class="hint" style="margin-top:8px"></p>
 </div>
 
@@ -1220,5 +1226,32 @@ async function exportBatch(){
   $('expBatchOut').textContent=r.message||(r.ok?'Done.':'Could not export.');
   loadExportBatches();
 }
+</script>
+<script>
+let CMP=null;
+async function nextPair(){
+  const r=await get('/api/pairs/next'); CMP=r;
+  if(!r.ok){ $('cmpBox').textContent=r.message||'No pair yet.'; $('cmpL').removeAttribute('src'); $('cmpR').removeAttribute('src'); return; }
+  $('cmpBox').textContent='Which is better for this scene?'; $('cmpL').src=r.left_url; $('cmpR').src=r.right_url;
+}
+async function judge(w){
+  if(!CMP||!CMP.ok) return;
+  const r=await api('/api/pairs',{left:CMP.left,right:CMP.right,winner:w});
+  $('status').textContent = r.ok ? 'Saved.' : (r.message||'Could not save.');
+  loadPairStatus(); nextPair();
+}
+async function fitPairs(){ $('status').textContent='Fitting…'; const r=await api('/api/pairs/fit',{}); $('status').textContent=r.message||''; loadPairStatus(); }
+async function loadPairStatus(){
+  const s=await get('/api/pairs/status');
+  const w=s.winners||{};
+  $('ranker').textContent = s.comparisons+' comparisons · left '+(w.left||0)+' · right '+(w.right||0)+' · tie '+(w.tie||0)+' · both bad '+(w.both_bad||0)
+    + (s.last_fit ? ' · last fit: held-out agreement '+(s.last_fit.held_out_agreement_pct==null?'n/a':s.last_fit.held_out_agreement_pct+'%') : '');
+}
+document.addEventListener('keydown',function(e){
+  const card=$('ranker-card'); if(!card||!card.offsetParent) return;
+  if(e.target.tagName==='TEXTAREA'||e.target.tagName==='INPUT') return;
+  if(e.key==='1') judge('left'); else if(e.key==='2') judge('right'); else if(e.key==='3') judge('tie'); else if(e.key==='4') judge('both_bad'); else if(e.key==='s'||e.key==='S') nextPair();
+});
+if($('ranker-card')){ nextPair(); loadPairStatus(); }
 </script>
 </body></html>

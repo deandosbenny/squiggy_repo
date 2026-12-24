@@ -38,6 +38,7 @@ import app_settings  # noqa: E402
 import backup  # noqa: E402
 import export_batch  # noqa: E402
 import source_tags  # noqa: E402
+import pairs  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -234,6 +235,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"runs": generate.history()})
         elif url.path == "/api/settings":
             self._json(200, app_settings.get())
+        elif url.path == "/api/pairs/next":
+            self._json(200, pairs.next_pair())
+        elif url.path == "/api/pairs/status":
+            self._json(200, pairs.status())
         elif url.path == "/api/sources":
             self._json(200, {"runs": source_tags.map_runs()})
         elif url.path == "/api/exports":
@@ -289,6 +294,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.set_policy(data.get("key", ""), data.get("policy", "unset")))
             if self.path == "/api/settings":
                 return self._json(200, app_settings.update(data))
+            if self.path == "/api/pairs":
+                return self._json(200, pairs.record(data.get("left", ""), data.get("right", ""), data.get("winner", "")))
+            if self.path == "/api/pairs/fit":
+                return self._json(200, pairs.fit())
             if self.path == "/api/export/batch":
                 return self._json(200, export_batch.export_batch(data.get("id", "")))
             if self.path == "/api/backup/start":

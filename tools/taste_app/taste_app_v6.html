@@ -77,14 +77,14 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <h2 class="brand">Squiggy<small>local image studio</small></h2>
   <nav class="nav">
     <a class="on" id="navGen" href="#generate">Generate</a>
-    <a href="/#curate">Curate</a>
-    <a href="/#gallery">Gallery</a>
-    <a href="/#bulk">Bulk</a>
-    <a href="/#refs">References</a>
-    <a href="/#export">Export</a>
+    <a href="#curate">Curate</a>
+    <a href="#gallery">Gallery</a>
+    <a href="#bulk">Bulk</a>
+    <a href="#refs">References</a>
+    <a href="#export">Export</a>
     <div class="sep"></div>
-    <a href="/#style">Style</a>
-    <a href="/#ranker-card">Ranker</a>
+    <a href="#style">Style</a>
+    <a href="#ranker">Ranker</a>
     <a id="navSettings" href="#settings">Settings</a>
     <div class="sep"></div>
     <a class="later">Refine (later)</a>
@@ -149,6 +149,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
       <div class="err" id="genErr"></div>
     </div>
 </div>
+<iframe id="embedView" class="hidden" title="Section" style="width:100%;height:calc(100vh - 72px);border:0;border-radius:var(--r-card);background:var(--bg)"></iframe>
 <div id="settingsView" class="hidden" style="width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2);align-items:start;max-width:1200px">
 <div class="thumbs card" style="margin-top:0">
   <h2>House style thumbnails</h2>
@@ -204,7 +205,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   </div>
 </section>
 
-<aside class="panel">
+<aside class="panel" id="rightPanel">
   <section>
     <h2>Style (house style)</h2>
     <div class="lbl">Saved styles</div>
@@ -223,15 +224,19 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <section>
     <h2>Aspect ratio</h2>
     <div class="ratios" id="ratios">
-      <button data-size="384" class="on">1:1 · 384</button>
-      <button data-size="576x384">3:2 · hero</button>
-      <button data-size="384x480">4:5 · portrait</button>
-      <button data-size="688x384">16:9 · banner</button>
-      <button data-size="256x384">2:3 · card</button>
-      <button data-size="custom">Custom</button>
+      <button data-size="384x384" data-label="1:1">1:1 · 384</button>
+      <button data-size="512x384" data-label="4:3">4:3 · 512×384</button>
+      <button data-size="576x384" data-label="3:2">3:2 · 576×384</button>
+      <button data-size="608x384" data-label="16:10">16:10 · 608×384</button>
+      <button data-size="688x384" data-label="16:9">16:9 · 688×384</button>
+      <button data-size="880x384" data-label="21:9">21:9 · 880×384</button>
+      <button data-size="384x480" data-label="4:5">4:5 · 384×480</button>
+      <button data-size="256x384" data-label="2:3">2:3 · 256×384</button>
+      <button data-size="216x384" data-label="9:16">9:16 · 216×384</button>
+      <button id="ratioCustom">Custom</button>
     </div>
-    <div class="custom">Exact size: <input id="cw" type="number" min="64" max="1024" value="567"> × <input id="ch" type="number" min="64" max="1024" value="987"> px</div>
-    <p class="note" id="sizeNote">Generated at the next multiple of 16, then cropped to the exact size.</p>
+    <div class="custom">Exact size: <input id="cw" type="number" min="64" max="1024" value="384"> × <input id="ch" type="number" min="64" max="1024" value="384"> px</div>
+    <p class="note" id="sizeNote">Preset 1:1 · 384×384 px. Generated at the next multiple of 16, then cropped.</p>
   </section>
 
   <section>
@@ -265,16 +270,27 @@ async function api(path,body){
 function setPill(text){$('pill').textContent=text;}
 
 function sizeValue(){
-  if(aspect!=='custom') return aspect;
   const w=parseInt($('cw').value,10), h=parseInt($('ch').value,10);
   if(!(w>=64&&w<=1024&&h>=64&&h<=1024)) throw new Error('Width and height must be 64 to 1024 pixels.');
   return w+'x'+h;
 }
-document.querySelectorAll('#ratios button').forEach(b=>b.addEventListener('click',()=>{
-  aspect=b.dataset.size;
-  document.querySelectorAll('#ratios button').forEach(x=>x.classList.toggle('on',x===b));
-  $('sizeNote').textContent = aspect==='custom' ? 'Exact size: generated at the next multiple of 16, then cropped.' : 'Preset size.';
+function syncTiles(){
+  const w=$('cw').value, h=$('ch').value; let match=null;
+  document.querySelectorAll('#ratios button[data-size]').forEach(b=>{
+    const hit = b.dataset.size===w+'x'+h; b.classList.toggle('on',hit); if(hit){match=b;}
+  });
+  $('ratioCustom').classList.toggle('on',!match);
+  $('sizeNote').textContent = match
+    ? ('Preset '+match.dataset.label+' · '+w+'×'+h+' px. Generated at the next multiple of 16, then cropped.')
+    : ('Custom size: '+w+'×'+h+' px. Generated at the next multiple of 16, then cropped.');
+}
+document.querySelectorAll('#ratios button[data-size]').forEach(b=>b.addEventListener('click',()=>{
+  const [w,h]=b.dataset.size.split('x'); $('cw').value=w; $('ch').value=h; syncTiles();
 }));
+$('ratioCustom').addEventListener('click',()=>{ $('ratioCustom').classList.add('on'); $('cw').focus(); $('sizeNote').textContent='Custom size: type any width and height (64 to 1024 px).'; });
+$('cw').addEventListener('input',syncTiles);
+$('ch').addEventListener('input',syncTiles);
+syncTiles();
 
 async function generate(){
   $('genErr').textContent='';
@@ -447,12 +463,23 @@ async function fillPicker(pick,slug){
     pick.appendChild(im);
   });
 }
+const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],bulk:['bulk','Bulk'],refs:['refs','References'],export:['export','Export'],style:['style','Style'],ranker:['ranker-card','Ranker']};
 function route(){
-  const settings = location.hash==='#settings';
-  show('genView',!settings); show('settingsView',settings);
-  $('navGen').classList.toggle('on',!settings); $('navSettings').classList.toggle('on',settings);
-  $('topTitle').textContent = settings ? 'Settings' : 'Generate';
-  if(settings){ loadThumbs(); loadSettingsCards(); } else { loadStyle(); loadThumbs(); loadStyles(); }
+  const h=(location.hash||'#generate').slice(1);
+  const settings=h==='settings';
+  const emb=EMBED[h];
+  show('genView', !settings && !emb);
+  show('settingsView', settings);
+  show('embedView', !!emb);
+  if(emb){ const f=$('embedView'); const want='/?only='+emb[0]; if(f.getAttribute('data-src')!==want){ f.setAttribute('data-src',want); f.src=want; } }
+  $('topTitle').textContent = settings ? 'Settings' : (emb ? emb[1] : 'Generate');
+  const full = !settings && !emb;
+  $('rightPanel').classList.toggle('hidden', !full);
+  document.body.style.gridTemplateColumns = full ? '220px 1fr 300px' : '220px 1fr';
+  const active = emb ? h : (settings ? 'settings' : 'generate');
+  document.querySelectorAll('.nav a[href^="#"]').forEach(a=>a.classList.toggle('on', a.getAttribute('href')==='#'+active));
+  if(settings){ loadThumbs(); loadSettingsCards(); }
+  else if(!emb){ loadStyle(); loadThumbs(); loadStyles(); }
 }
 window.addEventListener('hashchange',route);
 function tagList(host,items,onRemove){

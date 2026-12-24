@@ -42,6 +42,11 @@ _GPU_BACKEND = ("vulkan" in BACKEND or "cuda" in BACKEND)
 # tested 2026-12-22: 4/4 runs succeeded with only 2-4 free blocks, valid non-blank output
 # (~25 s each). Keep a small floor for Vulkan; CUDA keeps the strict default.
 _MIN_ORDER9 = 2 if "vulkan" in BACKEND else None
+# Vulkan host-visible allocations trigger NVIDIA BAR1 "NV_ERR_NO_MEMORY" errors on this card.
+# Measured 2026-12-23 (6 seeds): 0 errors per run vs 26-45, ~3x faster, byte-identical output.
+# Revert by deleting these two lines.
+if _GPU_BACKEND:
+    os.environ.setdefault("GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM", "1")
 
 STYLE_FILE = HOME / "Documents/Deandos/4-Bluesky-reference/taste/house_style.json"
 

@@ -19,7 +19,8 @@ from deandos_manager import taste
 
 OUT = taste.TASTE / "critic_calibration.json"
 PER_CLASS = 15
-SAMPLES = {"A": 42, "B": 7}
+SAMPLES = {"A": 42, "B": 7, "C": 11}
+NARROW_OUT = taste.TASTE / "critic_calibration_narrow.json"
 
 
 def pool() -> tuple:
@@ -90,7 +91,33 @@ def run() -> dict:
     return result
 
 
+def run_narrow() -> dict:
+    """Fresh sample C only, for checklist_v3 (narrow questions written after A and B). Not used to tune anything."""
+    if not critic.available():
+        raise RuntimeError("critic server is not running on 127.0.0.1:11434")
+    used = set()
+    for name in ("A", "B"):
+        used.update(k for k, _ in sample(name, used))
+    items = sample("C", used)
+    rows = []
+    for key, mark in items:
+        rows.append({"key": key, "owner_mark": mark,
+                     "methods": {"checklist_v3": critic.judge(generate.CANDS / key, "checklist_v3")}})
+    result = _score(rows, "checklist_v3")
+    out = {"run_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "model": critic.MODEL,
+           "sample": "C", "seed": SAMPLES["C"], "target_pct": 80, "result": result, "rows": rows,
+           "questions": [{"name": n, "question": q, "passes_on": p} for n, q, p in critic.CHECKLIST_V3]}
+    out["meets_target"] = bool((result["overall_pct"] or 0) >= 80)
+    NARROW_OUT.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+    return out
+
+
 if __name__ == "__main__":
+    import sys
+    if "--narrow" in sys.argv:
+        n = run_narrow()
+        print(f"checklist_v3 on C: {n['result']} | target met: {n['meets_target']}")
+        raise SystemExit(0)
     r = run()
     for name in ("A", "B"):
         for m, res in r["samples"][name]["results"].items():

@@ -43,7 +43,16 @@ CHECKLIST = [
     ("no_franchise", "Is any character a cartoon of a well-known franchise character?", "no"),
     ("hand_drawn_ink", "Does it look like a hand-drawn ink sketch, not a photograph, 3D render or clean vector art?", "yes"),
 ]
-METHODS = ("holistic_v1", "holistic_v2", "checklist_v2")
+# Narrower questions (checklist_v3): each asks about one visible thing, and a yes/no answer is only a reading of that thing.
+CHECKLIST_V3 = [
+    ("no_colour", "Is any part of the picture coloured, with a tint of blue, red, yellow, green or brown?", "no"),
+    ("cat_present", "Is there a cat in the picture: an animal with pointed ears, whiskers and a tail?", "yes"),
+    ("houses_present", "Are there houses or buildings drawn in the picture?", "yes"),
+    ("no_border", "Is the drawing enclosed by a rectangular border, box or frame, or is there a speech bubble?", "no"),
+    ("no_famous_character", "Is any figure a famous cartoon or comic character that people would recognise by name?", "no"),
+    ("ink_lines", "Are the outlines drawn as lines of ink, not a photograph or a 3D render?", "yes"),
+]
+METHODS = ("holistic_v1", "holistic_v2", "checklist_v2", "checklist_v3")
 
 
 def describe(image: Path, prompt: str, max_tokens: int = 120, timeout: int = 300) -> str:
@@ -84,9 +93,9 @@ def judge(image: Path, method: str) -> dict:
         raw = describe(image, rubric, max_tokens=8)
         verdict = _word(raw)
         return {"method": method, "verdict": verdict, "raw": raw[:80], "failed": []}
-    if method == "checklist_v2":
+    if method in ("checklist_v2", "checklist_v3"):
         answers, failed = {}, []
-        for name, question, passing in CHECKLIST:
+        for name, question, passing in (CHECKLIST if method == "checklist_v2" else CHECKLIST_V3):
             raw = describe(image, f"{question} Answer with exactly one word: YES or NO.", max_tokens=4)
             word = _word(raw, ("YES", "NO"))
             answers[name] = word

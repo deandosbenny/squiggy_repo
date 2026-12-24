@@ -49,6 +49,7 @@ if _GPU_BACKEND:
     os.environ.setdefault("GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM", "1")
 
 STYLE_FILE = HOME / "Documents/Deandos/4-Bluesky-reference/taste/house_style.json"
+RUN_ID = re.compile(r"\b\d{8}T\d{6}\b")
 
 # Curated defaults (Gemini handoff): lean base, streamlined negative, 3 looks ON.
 DEFAULT_STYLE = {
@@ -363,6 +364,9 @@ def build_prompt(context: str, include_cat: bool = True, style=None, pattern: bo
     if hits:
         raise ValueError("Please describe the scene without names of characters or franchises "
                          f"(found: {', '.join(hits)}).")
+    if RUN_ID.search(text):
+        raise ValueError("That looks like a run ID (for example 20261223T203844), not a scene. "
+                         "Describe the scene in words.")
     for word in style.get("avoid_words", []):
         text = re.sub(rf"\b{re.escape(word)}\b", "", text, flags=re.I)
     text = " ".join(text.replace(" ,", ",").split()).strip(" ,")

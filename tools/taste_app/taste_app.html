@@ -526,6 +526,8 @@ body.embed{background-image:none}
     <label class="hint">Name <input id="xName" placeholder="garden-fence" style="width:180px"></label>
   </div>
   <button class="btn" onclick="exportPh()">Export placeholder</button>
+  <button class="btn ghost" onclick="upscaleExport()">Upscale ×4 with checks</button>
+  <span class="hint" id="upOut"></span>
   <p class="hint">⚙ How it works: the app crops your image to the slot size, writes a ledger entry with prompt/seed/slot, and saves a WebP file to ~/Documents/Deandos/placeholders/<slot>/</p>
   <p class="hint">📁 Output: ~/Documents/Deandos/placeholders/<slot>/<name>.webp</p>
   <p class="hint">📜 Ledger: added to ~/Documents/Deandos/placeholders/ledger.jsonl</p>
@@ -756,6 +758,14 @@ async function loadHistory(){const h=await get('/api/history');HIST=h.runs.filte
 function reuse(i){const r=HIST[i];$('gCtx').value=r.context||'';$('gSize').value=String(r.size||384);$('gSteps').value=r.steps||8;$('gSeed').value=r.seed??'';window.scrollTo({top:0,behavior:'smooth'})}
 
 // export + ledger
+async function upscaleExport(){
+  const key=$('xKey').value.trim(); if(!key){$('upOut').textContent='Enter a candidate first.';return}
+  $('upOut').textContent='Upscaling (about 10–20 s)…';
+  const r=await api('/api/upscale/export',{key});
+  if(!r.ok){$('upOut').textContent=r.message||'Not upscaled.';return}
+  const bad=Object.entries(r.checks).filter(([k,v])=>!v.ok).map(([k])=>k);
+  $('upOut').textContent=(r.all_ok?'All four checks passed':'Checks needing a look: '+bad.join(', '))+' · '+r.output;
+}
 async function exportPh(){const key=$('xKey').value.trim(),slot=$('xSlot').value,name=$('xName').value.trim();
   const r=await api('/api/placeholder',{key,slot,name});if(!r.ok){alert(r.message);return}alert('Saved placeholder:\n'+r.file+'\nSize '+r.size.join('×'));loadLedger()}
 async function loadLedger(){const l=await get('/api/ledger');$('ledger').innerHTML=l.rows.length?l.rows.map(r=>`<div class="hint">${esc(r.exported)} · ${esc(r.slot)} ${r.size.join('×')} · ${esc(r.file)} · from ${esc(r.source)} · seed ${esc(r.seed)}</div>`).join(''):'No placeholders exported yet.'}

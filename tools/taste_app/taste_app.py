@@ -40,6 +40,25 @@ import export_batch  # noqa: E402
 import source_tags  # noqa: E402
 import pairs  # noqa: E402
 import critic_flags  # noqa: E402
+import upscale  # noqa: E402
+
+
+def export_upscaled(key: str) -> dict:
+    """Export step only: upscale one candidate x4 under memguard, run the four checks, and write the log beside it."""
+    run, _, name = key.partition("/")
+    if not (taste.RUN_NAME.match(run) and taste.PNG_NAME.match(name)):
+        return {"ok": False, "message": "Choose one candidate from your runs."}
+    src = generate.CANDS / key
+    if not src.exists():
+        return {"ok": False, "message": "That candidate is not on disk."}
+    if not critic_flags._memory_safe():
+        return {"ok": False, "message": "Not now: a generation is running or memory is low."}
+    out_dir = Path.home() / "Documents/Deandos/exports/upscaled" / run
+    result = upscale.run_and_check(src, out_dir)
+    if "model_fit" not in result:
+        return {"ok": False, "message": "The upscaler did not finish: " + str(result.get("run", {}).get("stderr_tail", ""))[-160:]}
+    return {"ok": True, "all_ok": result["all_ok"], "output": result["output"],
+            "checks": {k: v for k, v in result.items() if isinstance(v, dict) and "ok" in v}}
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -310,6 +329,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.add_upload(data.get("name", "image"), raw))
             if self.path == "/api/references/from-archive":
                 return self._json(200, taste.add_from_archive(data.get("key", "")))
+            if self.path == "/api/upscale/export":
+                return self._json(200, export_upscaled(str(data.get("key", ""))))
             if self.path == "/api/critic/flag":
                 return self._json(200, critic_flags.check(str(data.get("key", "")), str(data.get("method", "") or "")))
             if self.path == "/api/pairs":

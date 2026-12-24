@@ -204,6 +204,9 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="btns" style="margin-top:var(--s1)"><input id="checkAdd" class="box" placeholder="add item" style="width:180px;padding:6px"><button class="btn" id="checkAddBtn">Add</button><button class="btn on" id="checkSave">Save checklist</button></div>
   <div class="lbl">Return to a blank prompt after each new image</div>
   <div class="btns"><button class="btn" id="blankOn">On</button><button class="btn" id="blankOff">Off</button></div>
+  <div class="lbl">House style on new generations</div>
+  <div class="note">On: the house style is added to every new prompt. Off: only your scene text is sent. Names and run IDs are blocked either way.</div>
+  <div class="btns"><button class="btn" id="houseOn">On</button><button class="btn" id="houseOff">Off</button></div>
   <div class="note" id="ruleNote"></div>
 </div>
 </div>
@@ -552,6 +555,13 @@ async function setBlank(on){
   $('ruleNote').textContent = r.ok ? ('Blank prompt after each image: '+(on?'on':'off')+'.') : (r.message||'Could not save.');
   await loadSettings(); $('blankOn').classList.toggle('on',on); $('blankOff').classList.toggle('on',!on);
 }
+async function setHouse(on){
+  const r=await api('/api/settings',{house_style_on_start:on});
+  $('ruleNote').textContent = r.ok ? ('House style on new generations: '+(on?'on':'off')+'.') : (r.message||'Could not save.');
+  await loadSettings(); $('houseOn').classList.toggle('on',on); $('houseOff').classList.toggle('on',!on);
+}
+$('houseOn').addEventListener('click',()=>setHouse(true));
+$('houseOff').addEventListener('click',()=>setHouse(false));
 $('blankOn').addEventListener('click',()=>setBlank(true));
 $('blankOff').addEventListener('click',()=>setBlank(false));
 function showTheme(t){

@@ -11,7 +11,7 @@ THEMES = ("light", "dark")
 DEFAULT_CHECKS = ["Subject", "Line weight", "Shading", "Composition", "Mood", "Too busy",
                   "Anatomy", "Looks like ink", "Unwanted border"]
 DEFAULT_AVOID = ["kawaii", "chibi", "anime", "manga", "adorable", "sparkles", "hearts", "polished", "realistic", "photorealistic"]
-DEFAULTS = {"theme": "light", "blank_after": True, "feedback_checks": list(DEFAULT_CHECKS), "avoid_words": list(DEFAULT_AVOID)}
+DEFAULTS = {"theme": "light", "blank_after": True, "house_style_on_start": True, "feedback_checks": list(DEFAULT_CHECKS), "avoid_words": list(DEFAULT_AVOID)}
 
 
 def get() -> dict:
@@ -25,6 +25,8 @@ def get() -> dict:
             data["theme"] = stored["theme"]
         if isinstance(stored.get("blank_after"), bool):
             data["blank_after"] = stored["blank_after"]
+        if isinstance(stored.get("house_style_on_start"), bool):
+            data["house_style_on_start"] = stored["house_style_on_start"]
         if isinstance(stored.get("avoid_words"), list):
             data["avoid_words"] = [w.strip().lower() for w in stored["avoid_words"] if isinstance(w, str) and w.strip()][:60]
         if isinstance(stored.get("feedback_checks"), list):
@@ -43,6 +45,10 @@ def update(changes: dict) -> dict:
         if not isinstance(changes["blank_after"], bool):
             raise ValueError("blank_after must be true or false")
         data["blank_after"] = changes["blank_after"]
+    if "house_style_on_start" in changes:
+        if not isinstance(changes["house_style_on_start"], bool):
+            raise ValueError("house_style_on_start must be true or false")
+        data["house_style_on_start"] = changes["house_style_on_start"]
     if "avoid_words" in changes:
         words = [str(w).strip().lower()[:40] for w in changes["avoid_words"] if str(w).strip()]
         data["avoid_words"] = list(dict.fromkeys(words))[:60]

@@ -426,7 +426,7 @@ def build_prompt(context: str, include_cat: bool = True, style=None, pattern: bo
         if cfg.get("on") and cfg.get("prompt"):
             parts.append(cfg["prompt"])
 
-    return ", ".join(parts)
+    return ", ".join(part for part in parts if part)
 
 
 PROGRESS = re.compile(r"(\d+)/(\d+)\s+-\s+([\d.]+)s/it\s+-\s+ETA\s+([\d:]+)")
@@ -610,6 +610,9 @@ def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = F
         raise ValueError("steps must be between 4 and 20")
     memguard.check_or_raise("generate", gpu=_GPU_BACKEND, min_order9=_MIN_ORDER9)  # memory safeguard: refuse before allocating
     style = load_style()
+    import app_settings
+    if not app_settings.get()["house_style_on_start"]:
+        style = dict(style, base="", negative="", looks={}, cat_default=False)
     prompt = build_prompt(context, include_cat, style, pattern=pattern)
     _, negative = compose_style(style)
     if pattern:

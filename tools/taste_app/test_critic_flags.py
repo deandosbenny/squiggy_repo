@@ -52,9 +52,9 @@ class JudgeTests(unittest.TestCase):
 class NarrowChecklistTests(unittest.TestCase):
     def test_checklist_v3_uses_its_own_questions(self):
         names = [n for n, _, _ in critic.CHECKLIST_V3]
-        self.assertEqual(len(names), 5)
-        self.assertEqual(len(set(names)), 5)
-        good = {"no_colour": "NO", "houses_present": "YES",
+        self.assertEqual(len(names), 4)
+        self.assertEqual(len(set(names)), 4)
+        good = {"no_colour": "NO",
                 "no_border": "NO", "no_famous_character": "NO", "ink_lines": "YES"}
         answers = {q: good[n] for n, q, _ in critic.CHECKLIST_V3}
         with mock.patch("critic.describe", side_effect=lambda image, prompt, max_tokens=120, timeout=300:

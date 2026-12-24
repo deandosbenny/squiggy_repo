@@ -46,7 +46,6 @@ CHECKLIST = [
 # Narrower questions (checklist_v3): each asks about one visible thing, and a yes/no answer is only a reading of that thing.
 CHECKLIST_V3 = [
     ("no_colour", "Is any part of the picture coloured, with a tint of blue, red, yellow, green or brown?", "no"),
-    ("houses_present", "Are there houses or buildings drawn in the picture?", "yes"),
     ("no_border", "Is the drawing enclosed by a rectangular border, box or frame, or is there a speech bubble?", "no"),
     ("no_famous_character", "Is any figure a famous cartoon or comic character that people would recognise by name?", "no"),
     ("ink_lines", "Are the outlines drawn as lines of ink, not a photograph or a 3D render?", "yes"),

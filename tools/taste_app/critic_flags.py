@@ -16,7 +16,6 @@ FLAGS = taste.TASTE / "critic_flags.json"
 MEMGUARD = Path.home() / ".local/bin/memguard"
 LABELS = {
     "no_colour": "has colour",
-    "houses_present": "no houses or buildings",
     "no_border": "has a border, frame or speech bubble",
     "no_famous_character": "looks like a famous character",
     "ink_lines": "not drawn in ink lines",

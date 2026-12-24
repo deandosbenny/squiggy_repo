@@ -52,11 +52,29 @@ def _groups() -> dict:
     return groups
 
 
+_REAL: dict = {}
+
+
+def _is_real(key: str) -> bool:
+    """False for blank or failed images, which are never compared. Result is cached per image."""
+    if key not in _REAL:
+        folder = generate.CANDS / key.split("/")[0]
+        meta = {}
+        try:
+            meta = json.loads((folder / "prompt.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        _REAL[key] = not taste._is_blank(generate.CANDS / key, meta)
+    return _REAL[key]
+
+
 def record(left: str, right: str, winner: str) -> dict:
     for key in (left, right):
         if not KEY_RE.match(str(key or "")):
             raise ValueError("choose two images from your runs")
         taste.image_path("cand", key)
+        if not _is_real(key):
+            raise ValueError("blank or failed images cannot be compared")
     if left == right:
         raise ValueError("the two images must be different")
     if winner not in WINNERS:
@@ -70,7 +88,11 @@ def record(left: str, right: str, winner: str) -> dict:
 
 def next_pair() -> dict:
     """Pick two images of the same scene, favouring images with the fewest comparisons so far."""
-    groups = [g for g in _groups().values() if len(g) >= 2]
+    groups = []
+    for g in _groups().values():
+        real = [k for k in g if _is_real(k)]
+        if len(real) >= 2:
+            groups.append(real)
     if not groups:
         return {"ok": False, "message": "Generate at least two images of the same scene to compare them."}
     counts = {}

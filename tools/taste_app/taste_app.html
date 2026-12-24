@@ -584,6 +584,11 @@ function pairNote(c){
   if(c.pair_score!=null)return ` · <span class="pair-ok">✓ enough comparisons: score ${c.pair_score.toFixed(2)} (${c.pair_comparisons})</span>`;
   return ` · <span class="pair-wait">not enough comparisons yet (${c.pair_comparisons||0} of 3)</span>`;
 }
+function scoreNote(list,mode){
+  if(mode!=='high'&&mode!=='low')return '';
+  const n=list.filter(c=>c.pair_score!=null).length;
+  return ` · sorted by pair score: ${n} of ${list.length} have enough comparisons (3+)`;
+}
 function sortCands(list,mode){
   if(!mode||mode==='newest')return list;
   const a=[...list];
@@ -623,7 +628,7 @@ function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
 function renderRuns(){const vis=visibleCands(); if(FOCUS>=vis.length)FOCUS=Math.max(0,vis.length-1);
   $('runs').innerHTML=vis.length?vis.map((f,i)=>tileCand(f,i)).join(''):
     `<span class="hint">No candidates ready for review. Generate a new candidate or rate existing ones.</span>`;
-  $('selCount').textContent=`${SEL.size} selected · ${vis.length} shown`;
+  $('selCount').textContent=`${SEL.size} selected · ${vis.length} shown`+scoreNote(vis,$('curSort')?.value);
   if(vis.length===0)$('runs').parentElement.style.opacity='0.5';else $('runs').parentElement.style.opacity='1';}
 function toggleBlank(v){SHOW_BLANK=v;FOCUS=0;renderRuns()}
 function pickTile(i,ev){FOCUS=i; const k=visibleCands()[i].key; if(SEL.has(k))SEL.delete(k); else SEL.add(k); renderRuns(); autofillExport()}
@@ -784,7 +789,7 @@ function renderGallery(keepScroll){
   const key=$('galFilter').value+'|'+$('galSearch').value+'|'+$('galSort').value;
   const grid=$('galGrid'); const top=grid.scrollTop;
   GAL_VIS=galleryFiltered();
-  $('galCount').textContent=GAL_VIS.length+' of '+CANDS_ALL.length+' images'+(GAL_VIS.length>16?' · 16 visible at a time, scroll for more':'');
+  $('galCount').textContent=GAL_VIS.length+' of '+CANDS_ALL.length+' images'+(GAL_VIS.length>16?' · 16 visible at a time, scroll for more':'')+scoreNote(GAL_VIS,$('galSort').value);
   grid.innerHTML=GAL_VIS.length?GAL_VIS.map((c,i)=>galTile(c,i)).join(''):'<span class="hint">No images match these filters.</span>';
   galleryFitRows();
   // a new filter or search starts at the top; a data refresh keeps the position

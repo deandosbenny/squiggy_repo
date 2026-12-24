@@ -1,6 +1,9 @@
+import json
 """Pairwise comparisons and Bradley-Terry scores. Uses synthetic pairs; never writes the real pair store."""
 import random
 import unittest
+
+from deandos_manager import taste
 
 import pairs
 
@@ -113,6 +116,61 @@ class ReliabilityTests(unittest.TestCase):
         self.assertEqual(files[1]["pair_comparisons"], 2)
         self.assertEqual(files[2]["pair_comparisons"], 0)
         self.assertNotIn("pair_score", files[2])
+
+
+class BlankImageTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        import generate
+        from PIL import Image
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self._saved = (generate.CANDS, taste.CANDS, pairs._REAL)
+        generate.CANDS = taste.CANDS = root
+        pairs._REAL = {}
+        rng = __import__("random").Random(1)
+        scene = "a tree on a hill"
+        self.real = ["20260101T000001/candidate-00.png", "20260101T000002/candidate-00.png"]
+        self.blank = "20260101T000003/candidate-00.png"
+        for key, img in ((self.real[0], None), (self.real[1], None), (self.blank, Image.new("L", (32, 32), 255))):
+            folder = root / key.split("/")[0]
+            folder.mkdir()
+            (folder / "prompt.json").write_text(json.dumps({"context": scene}), encoding="utf-8")
+            if img is None:
+                img = Image.new("L", (32, 32))
+                img.putdata([rng.randrange(256) for _ in range(32 * 32)])
+            img.save(folder / "candidate-00.png")
+        self.scene = scene
+
+    def tearDown(self):
+        import generate
+        generate.CANDS, taste.CANDS, pairs._REAL = self._saved
+        self.tmp.cleanup()
+
+    def test_blank_image_is_refused(self):
+        with self.assertRaises(ValueError):
+            pairs.record(self.blank, self.real[0], "left")
+
+    def test_next_pair_never_offers_a_blank_image(self):
+        import tempfile
+        from pathlib import Path
+        saved = pairs.PAIRS
+        with tempfile.TemporaryDirectory() as tmp:
+            pairs.PAIRS = Path(tmp) / "pairs.jsonl"
+            try:
+                for _ in range(10):
+                    r = pairs.next_pair()
+                    self.assertTrue(r["ok"])
+                    self.assertNotIn(self.blank, (r["left"], r["right"]))
+            finally:
+                pairs.PAIRS = saved
+
+    def test_attach_scores_leaves_images_below_three_unscored(self):
+        files = [{"key": self.real[0]}]
+        pairs.attach_scores(files, {self.real[0]: {"score": 0.2, "comparisons": 2}})
+        self.assertNotIn("pair_score", files[0])
+        self.assertEqual(files[0]["pair_comparisons"], 2)
 
 
 if __name__ == "__main__":

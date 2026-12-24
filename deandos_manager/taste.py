@@ -14,7 +14,7 @@ from pathlib import Path
 
 REF = Path.home() / "Pictures/Kyron Repost History"
 TASTE = REF / "taste"
-THUMBS = REF / "thumbs"
+THUMBS = Path("/run/media/dean/M2-Drive/Kyron Repost History/thumbs")  # archived reference images (M.2)
 CANDS = Path.home() / "Documents/Deandos/benchmark"
 RATINGS = TASTE / "ratings.json"
 RANKER_PY = Path(__file__).resolve().parent.parent / "tools/reference_pipeline/ranker.py"

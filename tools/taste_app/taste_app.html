@@ -297,6 +297,7 @@ body.embed{background-image:none}
     <button class="btn ghost" onclick="sheet()">Contact sheet</button>
     <button class="btn ghost" onclick="compareSel()">Compare two</button>
     <button class="btn ghost" onclick="clearSel()">Clear selection</button>
+    <label class="hint">Sort <select id="curSort" onchange="FOCUS=0;renderRuns()"><option value="newest">newest first</option><option value="high">pair score, high first</option><option value="low">pair score, low first</option><option value="fewest">fewest comparisons first</option></select></label>
     <button class="btn danger-ghost" onclick="archiveBlank()">Archive blank/failed runs</button>
     <button class="btn ghost" onclick="saveAllChanges()">Save changes</button>
     <span id="selCount" class="hint"></span>
@@ -309,6 +310,7 @@ body.embed{background-image:none}
   <p class="eyebrow">History</p><h2>Gallery: every generated image</h2>
   <p class="hint">Every image the generator has made, newest first, including rated, noted and blank ones. Click an image to enlarge it; edit notes and press <b>Save note</b>. To make a figure ready for a website or the Pattern Studio, press <b>Isolate + transparent</b> on one image, or tick several and press <b>Isolate selected</b>: each is cut out from its background (AI cutout), cropped, and saved with a transparent background to Documents/Deandos/transparent. Runs one image at a time with progress and a Stop button.</p>
   <div class="row" style="margin:12px 0">
+    <label class="hint">Sort <select id="galSort" onchange="renderGallery(false)"><option value="newest">newest first</option><option value="high">pair score, high first</option><option value="low">pair score, low first</option><option value="fewest">fewest comparisons first</option></select></label>
     <label class="hint">Show <select id="galFilter" onchange="renderGallery(false)">
       <option value="all">all images</option><option value="unrated">not rated yet</option><option value="rated-up">liked</option><option value="rated-down">disliked</option><option value="noted">has notes</option><option value="ok">working (not blank)</option><option value="blank">blank / failed</option></select></label>
     <input id="galSearch" placeholder="search prompt, run or notes" oninput="renderGallery(false)" style="width:300px">
@@ -575,7 +577,15 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 async function api(path,body){const opts=body?{method:'POST',headers:{'Content-Type':'application/json','X-Taste-Token':TOKEN},body:JSON.stringify(body)}:{};
   const r=await fetch(path,opts);return r.json()}
 const get=p=>fetch(p).then(r=>r.json());
-const visibleCands=()=>CANDS_ALL.filter(c=>!c.blank && c.rating===0 && !c.note);
+function sortCands(list,mode){
+  if(!mode||mode==='newest')return list;
+  const a=[...list];
+  if(mode==='fewest')return a.sort((x,y)=>(x.pair_comparisons||0)-(y.pair_comparisons||0));
+  const dir=mode==='high'?-1:1;
+  return a.sort((x,y)=>{const p=x.pair_score,q=y.pair_score;
+    if(p==null&&q==null)return 0; if(p==null)return 1; if(q==null)return -1; return dir*(p-q)});
+}
+const visibleCands=()=>sortCands(CANDS_ALL.filter(c=>!c.blank && c.rating===0 && !c.note),$('curSort')?.value);
 
 async function load(){S=await get('/api/taste');loadExportBatches();SRC={};(S.runs||[]).forEach(r=>{SRC[r.run]={source:r.source||'one-off',batch:r.batch||''}});
   const cl=$('fCluster'); if(!cl.dataset.ready){cl.innerHTML='<option value="">all</option>'+S.clusters.map(c=>`<option value="${c.id}">Cluster ${c.id} (${c.size})</option>`).join('');cl.dataset.ready=1}
@@ -744,7 +754,7 @@ document.addEventListener('keydown',e=>{
 let GAL_VIS=[];
 function galleryFiltered(){
   const q=($('galSearch').value||'').toLowerCase().trim(), f=$('galFilter').value;
-  return CANDS_ALL.filter(c=>{
+  return sortCands(CANDS_ALL.filter(c=>{
     if(f==='rated-up'&&c.rating!==1)return false;
     if(f==='rated-down'&&c.rating!==-1)return false;
     if(f==='unrated'&&c.rating!==0)return false;
@@ -752,7 +762,7 @@ function galleryFiltered(){
     if(f==='blank'&&!c.blank)return false;
     if(f==='ok'&&c.blank)return false;
     if(q&&!((c.context||'')+' '+c.run+' '+(c.note||'')).toLowerCase().includes(q))return false;
-    return true;});
+    return true;}),$('galSort').value);
 }
 let GAL_KEY='';
 function galleryFitRows(){
@@ -765,7 +775,7 @@ function galleryFitRows(){
   grid.style.maxHeight=(rows*h+(rows-1)*gap+8)+'px';
 }
 function renderGallery(keepScroll){
-  const key=$('galFilter').value+'|'+$('galSearch').value;
+  const key=$('galFilter').value+'|'+$('galSearch').value+'|'+$('galSort').value;
   const grid=$('galGrid'); const top=grid.scrollTop;
   GAL_VIS=galleryFiltered();
   $('galCount').textContent=GAL_VIS.length+' of '+CANDS_ALL.length+' images'+(GAL_VIS.length>16?' · 16 visible at a time, scroll for more':'');
@@ -781,7 +791,7 @@ function galTile(c,i){
     <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(c.key)}" alt="" title="Click to enlarge" onclick="openGalLight(${i})">
     <div class="tile-body">
       <div class="scene">${esc(c.context||c.run)}</div>
-      <div class="meta">${esc(c.run)} · ${esc(c.key.split('/')[1])}${c.blank?' · blank/failed':''}${mark}</div>
+      <div class="meta">${esc(c.run)} · ${esc(c.key.split('/')[1])}${c.blank?' · blank/failed':''}${mark}${c.pair_score!=null?` · pair score ${c.pair_score.toFixed(2)} (${c.pair_comparisons} comparisons)`:' · not yet compared'}</div>
       ${srcBadge(c.run)}
       <textarea rows="2" placeholder="Notes: what to fix, what works" oninput="galEdited(${i},this.value)">${esc(c.note||'')}</textarea>
       <div class="row" style="margin-top:6px">

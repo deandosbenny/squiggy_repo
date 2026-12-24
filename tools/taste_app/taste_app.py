@@ -36,6 +36,8 @@ import headshot_status  # noqa: E402
 import style_thumbs  # noqa: E402
 import app_settings  # noqa: E402
 import backup  # noqa: E402
+import export_batch  # noqa: E402
+import source_tags  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -145,7 +147,13 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         elif url.path == "/api/taste":
-            self._json(200, taste.snapshot())
+            snap = taste.snapshot()
+            tags = source_tags.map_runs()
+            for run_row in snap.get("runs", []):
+                tag = tags.get(run_row.get("run", ""), {"source": "one-off", "batch": ""})
+                run_row["source"] = tag["source"]
+                run_row["batch"] = tag["batch"]
+            self._json(200, snap)
         elif url.path == "/api/generate/status":
             self._json(200, generate.status())
         elif url.path == "/api/ab/next":
@@ -226,6 +234,22 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"runs": generate.history()})
         elif url.path == "/api/settings":
             self._json(200, app_settings.get())
+        elif url.path == "/api/sources":
+            self._json(200, {"runs": source_tags.map_runs()})
+        elif url.path == "/api/exports":
+            self._json(200, {"exports": export_batch.list_exports(), "folder": str(export_batch.EXPORTS)})
+        elif url.path == "/api/exports/download":
+            try:
+                path = export_batch.export_path(parse_qs(url.query).get("file", [""])[0])
+            except (ValueError, FileNotFoundError) as exc:
+                return self._json(404, {"ok": False, "message": str(exc)})
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif url.path == "/api/backup/status":
             self._json(200, {"status": backup.status(), "latest": backup.latest_snapshot(), "drive": backup.drive_info(), "taste": str(taste.TASTE), "raw": str(Path.home() / "Pictures/Squiggy Raw Generations")})
         elif url.path == "/api/thumbs":
@@ -265,6 +289,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.set_policy(data.get("key", ""), data.get("policy", "unset")))
             if self.path == "/api/settings":
                 return self._json(200, app_settings.update(data))
+            if self.path == "/api/export/batch":
+                return self._json(200, export_batch.export_batch(data.get("id", "")))
             if self.path == "/api/backup/start":
                 return self._json(200, backup.start(generate._state.get("state") == "running"))
             if self.path == "/api/token/rotate":

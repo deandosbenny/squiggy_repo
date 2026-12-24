@@ -182,12 +182,19 @@ details.howto li{margin-bottom:6px}
 [data-theme="dark"] .studio-tray .sf img{background:repeating-conic-gradient(#2a2620 0 25%,#1f1d1a 0 50%) 0 0/16px 16px}
 [data-theme="dark"] .btn.ghost{color:var(--ink)}
 
+/* Source tags: one-off or bulk batch */
+.srcbadge{display:inline-block;font-size:11px;border-radius:999px;padding:2px 8px;margin:4px 0 2px;border:1px solid var(--line);background:var(--sel);color:var(--ink)}
+.srcbadge.one{background:#e3efe9;color:#24553c;border-color:#b9d8c6}
+.srcbadge.bulk{background:#f3e3df;color:#7c2119;border-color:#e0bcb4}
+[data-theme="dark"] .srcbadge.one{background:#1d3328;color:#b7e3c8;border-color:#2d4d3b}
+[data-theme="dark"] .srcbadge.bulk{background:#3d1f1b;color:#f2b8b2;border-color:#5a2e28}
+/* Compact lists: batches show 10 rows at a time; references show 3 rows */
+#bList{max-height:calc(10 * 40px + 12px);overflow-y:auto;padding:0 6px 0 8px}
+#refsGrid{grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;max-height:calc(3 * 300px + 28px);overflow-y:auto;padding:4px;align-content:start}
+#refsGrid img.thumb{aspect-ratio:auto;height:170px;object-fit:cover}
 /* Embed mode (used by /v6 to show one section per page): ?only=<section id> */
 body.embed header,body.embed .hero,body.embed footer{display:none !important}
 body.embed{background-image:none}
-body.only .card{display:none !important}
-body.only .card.only-show{display:block !important}
-body.only #helpSection{display:none !important}
 </style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
@@ -473,6 +480,16 @@ body.only #helpSection{display:none !important}
 </div>
 
 <div class="card" id="export">
+  <div class="eyebrow">Batch export</div><h2>Export a whole batch</h2>
+  <p class="hint">Choose a batch to pack every generated image in it, with its prompts, feedback, logs and a manifest, into one zip file.</p>
+  <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <select id="expBatch" style="min-width:320px"></select>
+    <button class="btn" onclick="exportBatch()">Export batch as zip</button>
+  </div>
+  <div class="hint" id="expBatchOut" style="margin-top:8px"></div>
+  <div class="eyebrow" style="margin-top:12px">Saved exports</div>
+  <div id="expList" class="hint">Loading…</div>
+</div>
   <p class="eyebrow">Export</p><h2>Placeholder export</h2>
   <p class="hint">Saves a generated candidate image to your local placeholders folder at a fixed slot size. Useful for reviewing images offline or preparing them for site installation later. All data stays on this machine — nothing is uploaded.</p>
   <div class="row">
@@ -534,13 +551,15 @@ body.only #helpSection{display:none !important}
 <script>
 const TOKEN="__TOKEN__"; let S=null, HIST=[], SEL=new Set(), FOCUS=0, CANDS_ALL=[], SHOW_BLANK=false, AB={a:null,b:null}, LEDGER=null;
 const $=id=>document.getElementById(id);
+let SRC={};
+function srcBadge(run){const t=SRC[run]||{source:'one-off'};return t.source==='bulk'?`<span class="srcbadge bulk">Bulk · ${esc(t.batch||'batch')}</span>`:'<span class="srcbadge one">One-off</span>';}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path,body){const opts=body?{method:'POST',headers:{'Content-Type':'application/json','X-Taste-Token':TOKEN},body:JSON.stringify(body)}:{};
   const r=await fetch(path,opts);return r.json()}
 const get=p=>fetch(p).then(r=>r.json());
 const visibleCands=()=>CANDS_ALL.filter(c=>!c.blank && c.rating===0 && !c.note);
 
-async function load(){S=await get('/api/taste');
+async function load(){S=await get('/api/taste');loadExportBatches();SRC={};(S.runs||[]).forEach(r=>{SRC[r.run]={source:r.source||'one-off',batch:r.batch||''}});
   const cl=$('fCluster'); if(!cl.dataset.ready){cl.innerHTML='<option value="">all</option>'+S.clusters.map(c=>`<option value="${c.id}">Cluster ${c.id} (${c.size})</option>`).join('');cl.dataset.ready=1}
   if(!$('xSlot').dataset.ready){LEDGER=await get('/api/ledger');$('xSlot').innerHTML=Object.keys(LEDGER.slots).map(s=>`<option>${s}</option>`).join('');$('xSlot').dataset.ready=1}
   $('counts').textContent=`${S.counts.free} free · ${S.counts.exclude} excluded · ${S.references.length} references`;
@@ -562,6 +581,7 @@ function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
     <div class="tile-body">
     <div class="scene">${esc(f.context||f.run)}</div>
     <div class="meta">${esc(f.run)}</div>
+    ${srcBadge(f.run)}
     <textarea rows="2" placeholder="Add your notes here (saved when you leave this box)" onclick="event.stopPropagation()" onchange="saveNote('${esc(f.key)}',this.value)">${esc(f.note||'')}</textarea>
     ${f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''}
     <div class="row" style="margin-top:6px"><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',1)">👍</button><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',-1)">👎</button></div>
@@ -744,6 +764,7 @@ function galTile(c,i){
     <div class="tile-body">
       <div class="scene">${esc(c.context||c.run)}</div>
       <div class="meta">${esc(c.run)} · ${esc(c.key.split('/')[1])}${c.blank?' · blank/failed':''}${mark}</div>
+      ${srcBadge(c.run)}
       <textarea rows="2" placeholder="Notes: what to fix, what works" oninput="galEdited(${i},this.value)">${esc(c.note||'')}</textarea>
       <div class="row" style="margin-top:6px">
         <label class="hint"><input type="checkbox" class="galSel" value="${esc(c.key)}" onclick="event.stopPropagation();galSelUpdate()"> select</label>
@@ -1167,9 +1188,37 @@ get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showP
 (function(){
   var only=new URLSearchParams(location.search).get('only');
   if(!only){return;}
-  document.body.classList.add('embed','only');
-  var el=document.getElementById(only);
-  if(el){el.classList.add('only-show');}
+  function applyEmbed(){
+    document.body.classList.add('embed');
+    var target=document.getElementById(only);
+    if(!target){return;}
+    var node=target;
+    while(node.parentElement && node!==document.body){
+      var parent=node.parentElement;
+      Array.prototype.forEach.call(parent.children,function(ch){ if(ch!==node){ ch.style.display='none'; } });
+      node=parent;
+    }
+  }
+  applyEmbed();
+  window.addEventListener('load',applyEmbed);
+  setTimeout(applyEmbed,600);
+  setTimeout(applyEmbed,2000);
 })();
+</script>
+<script>
+async function loadExportBatches(){
+  const jobs=(await get('/api/bulk/jobs')).jobs||[];
+  const sel=$('expBatch'); if(!sel) return; sel.innerHTML='';
+  jobs.forEach(j=>{const o=document.createElement('option'); o.value=j.id; o.textContent=(j.name||'batch')+' · '+(j.counts&&j.counts.done!=null?j.counts.done:'')+' done'; sel.appendChild(o);});
+  const ex=await get('/api/exports'); const list=$('expList');
+  list.innerHTML = (ex.exports||[]).length ? (ex.exports||[]).map(e=>`<div><a href="/api/exports/download?file=${encodeURIComponent(e.file)}">${esc(e.file)}</a> · ${(e.bytes/1048576).toFixed(1)} MB</div>`).join('') : 'No exports yet.';
+}
+async function exportBatch(){
+  const id=$('expBatch').value; if(!id){$('expBatchOut').textContent='Choose a batch first.';return;}
+  $('expBatchOut').textContent='Packing the batch…';
+  const r=await api('/api/export/batch',{id});
+  $('expBatchOut').textContent=r.message||(r.ok?'Done.':'Could not export.');
+  loadExportBatches();
+}
 </script>
 </body></html>

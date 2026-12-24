@@ -404,7 +404,8 @@ def build_prompt(context: str, include_cat: bool = True, style=None, pattern: bo
     if RUN_ID.search(text):
         raise ValueError("That looks like a run ID (for example 20261223T203844), not a scene. "
                          "Describe the scene in words.")
-    for word in style.get("avoid_words", []):
+    import app_settings
+    for word in app_settings.get()["avoid_words"]:
         text = re.sub(rf"\b{re.escape(word)}\b", "", text, flags=re.I)
     text = " ".join(text.replace(" ,", ",").split()).strip(" ,")
     text = re.sub(r"^(please\s+)?(generate|create|make|draw)\s+(me\s+)?(an?\s+|the\s+)?(image|picture|illustration)\s+(of\s+)?", "", text, flags=re.I)
@@ -541,6 +542,11 @@ def save_feedback(run: str, thoughts: str = "", checks=None, suggestion: str = "
     return {"ok": True, "message": "Feedback saved with this run.", "feedback": data}
 
 
+def _tag(run: str) -> dict:
+    import source_tags
+    return source_tags.map_runs().get(run, {"source": "one-off", "batch": ""})
+
+
 def history(limit: int = 40):
     """Past runs, newest first, with the prompt and seed so any result can be reused."""
     rows = []
@@ -553,7 +559,8 @@ def history(limit: int = 40):
             rows.append({"run": folder.name, "context": data.get("context", ""), "size": data.get("size"),
                          "steps": data.get("steps"), "seed": data.get("seed"),
                          "images": sorted(p.name for p in folder.glob("*.png")),
-                         "feedback": (folder / "feedback.json").exists()})
+                         "feedback": (folder / "feedback.json").exists(),
+                         "source": _tag(folder.name)["source"], "batch": _tag(folder.name)["batch"]})
         if len(rows) >= limit:
             break
     return rows
@@ -598,7 +605,8 @@ def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: 
     _state.update(state="done" if result.get("ok") else "failed", message=message)
 
 
-def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = False, seed=None, pattern: bool = False) -> dict:
+def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = False, seed=None, pattern: bool = False,
+          source: str = "one-off", batch: str = "") -> dict:
     _target_dims(size)  # raises ValueError for an invalid size
     if not (4 <= steps <= 20):
         raise ValueError("steps must be between 4 and 20")
@@ -619,7 +627,8 @@ def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = F
         (run / "prompt.json").write_text(json.dumps(
             {"context": context, "prompt": prompt, "negative": negative, "size": size, "steps": steps,
              "cfg_scale": 1.0, "sampler": "euler", "house_style": style,
-             "seed": seed, "backend": BACKEND, "include_cat": include_cat, "pattern": pattern}, indent=2), encoding="utf-8")
+             "seed": seed, "backend": BACKEND, "include_cat": include_cat, "pattern": pattern,
+             "source": source if source in ("one-off", "bulk") else "one-off", "batch": str(batch or "")[:80]}, indent=2), encoding="utf-8")
         _state.update(state="running", run=run.name, started=time.time(),
                       message="Generating on the RTX GPU (Vulkan1); falls back to CPU if the image is unreadable…")
     threading.Thread(target=_finish, args=(run, prompt, size, steps, seed, negative), daemon=True).start()

@@ -184,7 +184,8 @@ def _worker(jid):
             while True:
                 try:
                     res = generate.start(context=item["context"], size=item.get("size") or j["size"], steps=j["steps"],
-                                         include_cat=False, seed=j.get("seed"), pattern=j["pattern"])
+                                         include_cat=False, seed=j.get("seed"), pattern=j["pattern"],
+                                         source="bulk", batch=j.get("name", ""))
                     break
                 except ValueError as exc:
                     msg = str(exc)

@@ -10,7 +10,8 @@ STORE = taste.TASTE / "app_settings.json"
 THEMES = ("light", "dark")
 DEFAULT_CHECKS = ["Subject", "Line weight", "Shading", "Composition", "Mood", "Too busy",
                   "Anatomy", "Looks like ink", "Unwanted border"]
-DEFAULTS = {"theme": "light", "blank_after": True, "feedback_checks": list(DEFAULT_CHECKS)}
+DEFAULT_AVOID = ["kawaii", "chibi", "anime", "manga", "ink", "pen", "inked", "adorable", "sparkles", "hearts", "polished", "realistic", "photorealistic"]
+DEFAULTS = {"theme": "light", "blank_after": True, "feedback_checks": list(DEFAULT_CHECKS), "avoid_words": list(DEFAULT_AVOID)}
 
 
 def get() -> dict:
@@ -24,6 +25,8 @@ def get() -> dict:
             data["theme"] = stored["theme"]
         if isinstance(stored.get("blank_after"), bool):
             data["blank_after"] = stored["blank_after"]
+        if isinstance(stored.get("avoid_words"), list):
+            data["avoid_words"] = [w.strip().lower() for w in stored["avoid_words"] if isinstance(w, str) and w.strip()][:60]
         if isinstance(stored.get("feedback_checks"), list):
             data["feedback_checks"] = [c for c in stored["feedback_checks"] if isinstance(c, str) and c.strip()][:20]
     return data
@@ -40,6 +43,9 @@ def update(changes: dict) -> dict:
         if not isinstance(changes["blank_after"], bool):
             raise ValueError("blank_after must be true or false")
         data["blank_after"] = changes["blank_after"]
+    if "avoid_words" in changes:
+        words = [str(w).strip().lower()[:40] for w in changes["avoid_words"] if str(w).strip()]
+        data["avoid_words"] = list(dict.fromkeys(words))[:60]
     if "feedback_checks" in changes:
         items = [str(c).strip()[:40] for c in changes["feedback_checks"] if str(c).strip()]
         if not items or len(items) > 20:

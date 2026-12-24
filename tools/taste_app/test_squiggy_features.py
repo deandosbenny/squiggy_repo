@@ -23,7 +23,7 @@ class FakeGen:
         self.cur = None
         self.calls = []
 
-    def start(self, context, size, steps, include_cat, seed, pattern):
+    def start(self, context, size, steps, include_cat, seed, pattern, source="one-off", batch=""):
         if "refuse" in context:
             raise ValueError("names of characters or franchises are refused")
         self.n += 1

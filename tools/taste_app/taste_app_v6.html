@@ -70,6 +70,11 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 .val{font-family:ui-monospace,Menlo,monospace;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:2px 6px;word-break:break-all}
 .tag{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;background:var(--bg);display:inline-flex;align-items:center;gap:6px}
 .tag button{border:0;background:none;color:var(--muted);cursor:pointer;padding:0;font-size:13px}
+.srcbadge{display:inline-block;font-size:12px;border-radius:999px;padding:3px 10px;margin:6px 0 0;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.srcbadge.one{background:#e3efe9;color:#24553c;border-color:#b9d8c6}
+.srcbadge.bulk{background:#f3e3df;color:#7c2119;border-color:#e0bcb4}
+[data-theme="dark"] .srcbadge.one{background:#1d3328;color:#b7e3c8;border-color:#2d4d3b}
+[data-theme="dark"] .srcbadge.bulk{background:#3d1f1b;color:#f2b8b2;border-color:#5a2e28}
 .style-base{font-size:12px;color:var(--muted);margin-top:4px;max-height:90px;overflow:hidden}
 </style></head>
 <body>
@@ -104,6 +109,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <div class="card hidden" id="resultCard">
       <div class="img"><img id="resultImg" alt=""></div>
       <div class="meta" id="resultMeta"></div>
+      <span class="srcbadge one" id="resultTag">One-off</span>
       <div class="btns">
         <button class="btn" id="likeBtn">👍 like</button>
         <button class="btn" id="dislikeBtn">👎 dislike</button>
@@ -346,6 +352,7 @@ async function loadResult(run){
   const key=run+'/candidate-00.png';
   $('resultImg').src='/api/taste/image?kind=cand&key='+encodeURIComponent(key);
   $('resultMeta').textContent='Done · '+(row.size||'')+' · seed '+(row.seed??'')+' · '+(row.steps||8)+' steps · run '+run;
+  const tag=$('resultTag'); const bulk=row.source==='bulk'; tag.className='srcbadge '+(bulk?'bulk':'one'); tag.textContent=bulk?('Bulk · '+(row.batch||'batch')):'One-off generation';
   $('rateNote').textContent='';
   show('resultCard',true); show('feedbackCard',true); show('newRow',true);
   show('progressCard',false);
@@ -497,15 +504,24 @@ async function loadSettingsCards(){
   $('bkLast').textContent=b.latest ? (b.latest.stamp+' · '+b.latest.files+' files in manifest') : 'None yet';
   renderBackupStatus(b.status);
   // Card 3
-  STYLE_OBJ=(await api('/api/style')).style||{};
-  WORDS=(STYLE_OBJ.avoid_words||[]).slice();
+  WORDS=(SETTINGS.avoid_words||[]).slice();
   renderWords();
   renderChecks();
   $('blankOn').classList.toggle('on',SETTINGS.blank_after); $('blankOff').classList.toggle('on',!SETTINGS.blank_after);
 }
-function renderWords(){ tagList($('wordTags'),WORDS,i=>{WORDS.splice(i,1); renderWords();}); }
+function renderWords(){ tagList($('wordTags'),WORDS,i=>{WORDS.splice(i,1); renderWords(); saveWords();}); }
+async function saveWords(){
+  const r=await api('/api/settings',{avoid_words:WORDS});
+  $('ruleNote').textContent = r.ok ? 'Saved: words removed from scene text.' : (r.message||'Could not save words.');
+  if(r.ok){ await loadSettings(); }
+}
 let CHECK_EDIT=null;
-function renderChecks(){ CHECK_EDIT=(SETTINGS.feedback_checks||CHECKS).slice(); tagList($('checkTags'),CHECK_EDIT,i=>{CHECK_EDIT.splice(i,1); renderChecks();}); }
+function renderChecks(){ CHECK_EDIT=(SETTINGS.feedback_checks||CHECKS).slice(); tagList($('checkTags'),CHECK_EDIT,i=>{CHECK_EDIT.splice(i,1); renderChecks(); saveChecks();}); }
+async function saveChecks(){
+  const r=await api('/api/settings',{feedback_checks:CHECK_EDIT});
+  $('ruleNote').textContent = r.ok ? 'Saved: feedback checklist.' : (r.message||'Could not save.');
+  if(r.ok){ await loadSettings(); }
+}
 function renderBackupStatus(st){
   const map={idle:'Idle',running:'Copying…',done:'Done',failed:'Failed'};
   $('bkStatus').textContent=(map[st.state]||st.state)+' · '+(st.message||'');
@@ -529,19 +545,10 @@ $('tokRotate').addEventListener('click',async()=>{
   $('tokNote').textContent=r.message||'Could not rotate.';
   if(r.ok){ $('tokReload').classList.remove('hidden'); }
 });
-$('wordAddBtn').addEventListener('click',()=>{ const w=$('wordAdd').value.trim().toLowerCase(); if(w && !WORDS.includes(w)){WORDS.push(w); renderWords();} $('wordAdd').value=''; });
-$('wordSave').addEventListener('click',async()=>{
-  const style=Object.assign({},STYLE_OBJ,{avoid_words:WORDS});
-  const r=await api('/api/style',style);
-  $('ruleNote').textContent = r.ok ? 'Saved: words removed from scene text.' : 'Could not save words.';
-  if(r.ok) STYLE_OBJ=style;
-});
-$('checkAddBtn').addEventListener('click',()=>{ const c=$('checkAdd').value.trim(); if(c && !CHECK_EDIT.includes(c)){CHECK_EDIT.push(c); renderChecks();} $('checkAdd').value=''; });
-$('checkSave').addEventListener('click',async()=>{
-  const r=await api('/api/settings',{feedback_checks:CHECK_EDIT});
-  $('ruleNote').textContent = r.ok ? 'Saved: feedback checklist.' : (r.message||'Could not save.');
-  if(r.ok){ await loadSettings(); }
-});
+$('wordAddBtn').addEventListener('click',()=>{ const w=$('wordAdd').value.trim().toLowerCase(); if(w && !WORDS.includes(w)){WORDS.push(w); renderWords(); saveWords();} $('wordAdd').value=''; });
+$('wordSave').addEventListener('click',saveWords);
+$('checkAddBtn').addEventListener('click',()=>{ const c=$('checkAdd').value.trim(); if(c && !CHECK_EDIT.includes(c)){CHECK_EDIT.push(c); renderChecks(); saveChecks();} $('checkAdd').value=''; });
+$('checkSave').addEventListener('click',saveChecks);
 async function setBlank(on){
   const r=await api('/api/settings',{blank_after:on});
   $('ruleNote').textContent = r.ok ? ('Blank prompt after each image: '+(on?'on':'off')+'.') : (r.message||'Could not save.');

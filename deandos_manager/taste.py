@@ -105,6 +105,36 @@ def add_from_archive(key: str) -> dict:
     return {"ok": True, "message": "Added back from the archive as Provided Context.", "key": key}
 
 
+def add_candidate_to_provided(key: str) -> dict:
+    """Keep a generated candidate in the reference library (Refine: Keep saves to References).
+
+    Copies the candidate as WebP into the Provided Context store, tagged with its source run.
+    The candidate itself is never moved or changed.
+    """
+    import hashlib
+    import io
+    from PIL import Image
+    run, _, name = str(key or "").partition("/")
+    if not (RUN_NAME.match(run) and PNG_NAME.match(name)):
+        raise ValueError("unknown candidate")
+    src = CANDS / key
+    if not src.is_file():
+        raise ValueError("unknown candidate")
+    raw = src.read_bytes()
+    im = Image.open(io.BytesIO(raw))
+    im.load()
+    im = im.convert("RGB")
+    im.thumbnail((1600, 1600))
+    new_key = hashlib.sha256(raw).hexdigest()[:16] + ".webp"
+    PROVIDED.mkdir(parents=True, exist_ok=True)
+    im.save(PROVIDED / new_key, format="WEBP", quality=90)
+    data = provided_index()
+    data[new_key] = {"tag": PROVIDED_TAG, "source": "refine-keep", "original": key,
+                     "added": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    _save_provided_index(data)
+    return {"ok": True, "message": "Kept in References as Provided Context.", "key": new_key}
+
+
 def references():
     """Reference library: only material you have provided (tagged Provided Context). Archived repost images are not listed."""
     provided = provided_index()

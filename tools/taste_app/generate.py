@@ -222,7 +222,7 @@ def _crop_exact(path: Path, size: str):
 
 
 def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
-                          seed: int, negative: str) -> dict:
+                          seed: int, negative: str, init_img=None, strength=None) -> dict:
     """Run sd-cli generation with blank-image auto-retry logic.
 
     - First run with CFG 1.0, euler sampler (default in sd-cli)
@@ -240,6 +240,8 @@ def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
                 "-p", prompt, "-n", negative, "--cfg-scale", "1.0",
                 "--steps", str(steps), "-W", str(w), "-H", str(h),
                 "--seed", str(seed), "--backend", BACKEND, "-o", str(out)]
+    if init_img is not None and strength is not None:
+        cmd_base += ["-i", str(init_img), "--strength", f"{float(strength):.2f}"]
     steps_dir = run / "steps"
     steps_dir.mkdir(parents=True, exist_ok=True)
     cmd_base += ["--preview", "proj", "--preview-interval", "1",
@@ -564,12 +566,12 @@ def history(limit: int = 40):
     return rows
 
 
-def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: str):
+def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: str, init_img=None, strength=None):
     """Worker: generate (CPU backend), score if possible, record benchmark metadata."""
     started = time.time()
     try:
         with memguard.generation_guard("squiggy-generate", gpu=_GPU_BACKEND, min_order9=_MIN_ORDER9):
-            result = _run_with_blank_guard(run, prompt, size, steps, seed, negative)
+            result = _run_with_blank_guard(run, prompt, size, steps, seed, negative, init_img=init_img, strength=strength)
     except memguard.MemoryRefusal as exc:
         result = {"ok": False, "message": f"Refused by memory safeguard: {exc}"}
     except Exception as exc:  # keep the UI state honest on unexpected errors
@@ -603,11 +605,26 @@ def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: 
     _state.update(state="done" if result.get("ok") else "failed", message=message)
 
 
-def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = False, seed=None, pattern: bool = False,
-          source: str = "one-off", batch: str = "") -> dict:
+def start(context: str, size: str = "384", steps=None, include_cat: bool = False, seed=None, pattern: bool = False,
+          source: str = "one-off", batch: str = "", init_img=None, strength=None,
+          parent_run: str = "", parent_key: str = "", refine_change: str = "") -> dict:
     _target_dims(size)  # raises ValueError for an invalid size
+    import app_settings as _settings
+    if steps is None:
+        steps = _settings.get()["default_steps"]
+    try:
+        steps = int(steps)
+    except (TypeError, ValueError):
+        raise ValueError("steps must be a whole number between 4 and 20")
     if not (4 <= steps <= 20):
         raise ValueError("steps must be between 4 and 20")
+    if init_img is not None:
+        if strength is None or not (0.05 <= float(strength) <= 0.90):
+            raise ValueError("refine strength must be between 0.05 and 0.90")
+        if not Path(init_img).exists():
+            raise ValueError("the parent image for refining is not on disk")
+    elif strength is not None:
+        raise ValueError("strength needs a parent image to refine from")
     memguard.check_or_raise("generate", gpu=_GPU_BACKEND, min_order9=_MIN_ORDER9)  # memory safeguard: refuse before allocating
     style = load_style()
     import app_settings
@@ -629,10 +646,14 @@ def start(context: str, size: str = "384", steps: int = 8, include_cat: bool = F
             {"context": context, "prompt": prompt, "negative": negative, "size": size, "steps": steps,
              "cfg_scale": 1.0, "sampler": "euler", "house_style": style,
              "seed": seed, "backend": BACKEND, "include_cat": include_cat, "pattern": pattern,
-             "source": source if source in ("one-off", "bulk") else "one-off", "batch": str(batch or "")[:80]}, indent=2), encoding="utf-8")
+             "source": source if source in ("one-off", "bulk", "refine") else "one-off", "batch": str(batch or "")[:80],
+             "parent_run": str(parent_run or ""), "parent_key": str(parent_key or ""),
+             "strength": (float(strength) if strength is not None else None),
+             "init_img": (str(parent_key or init_img) if init_img is not None else ""),
+             "refine_change": " ".join(str(refine_change or "").split())[:200]}, indent=2), encoding="utf-8")
         _state.update(state="running", run=run.name, started=time.time(),
                       message="Generating on the RTX GPU (Vulkan1); falls back to CPU if the image is unreadable…")
-    threading.Thread(target=_finish, args=(run, prompt, size, steps, seed, negative), daemon=True).start()
+    threading.Thread(target=_finish, args=(run, prompt, size, steps, seed, negative, init_img, strength), daemon=True).start()
     return {"ok": True, "run": run.name, "prompt": prompt}
 
 

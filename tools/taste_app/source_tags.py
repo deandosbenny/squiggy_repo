@@ -31,8 +31,8 @@ def map_runs() -> dict:
             if meta.exists():
                 try:
                     data = json.loads(meta.read_text(encoding="utf-8"))
-                    if data.get("source") == "bulk":
-                        source, batch = "bulk", data.get("batch", "")
+                    if data.get("source") in ("bulk", "refine"):
+                        source, batch = data["source"], data.get("batch", "")
                 except (ValueError, OSError):
                     pass
             info[folder.name] = {"source": source, "batch": batch, "batch_id": ""}

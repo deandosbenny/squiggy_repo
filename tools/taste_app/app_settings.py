@@ -3,6 +3,7 @@
 Stored as taste/app_settings.json (the save root). Only small display and checklist settings live here.
 """
 import json
+import re
 
 from deandos_manager import taste
 
@@ -11,7 +12,18 @@ THEMES = ("light", "dark")
 DEFAULT_CHECKS = ["Subject", "Line weight", "Shading", "Composition", "Mood", "Too busy",
                   "Anatomy", "Looks like ink", "Unwanted border"]
 DEFAULT_AVOID = ["kawaii", "chibi", "anime", "manga", "adorable", "sparkles", "hearts", "polished", "realistic", "photorealistic"]
-DEFAULTS = {"theme": "light", "blank_after": True, "house_style_on_start": True, "feedback_checks": list(DEFAULT_CHECKS), "avoid_words": list(DEFAULT_AVOID)}
+DEFAULTS = {"theme": "light", "blank_after": True, "house_style_on_start": True, "default_steps": 8,
+            "default_size": "384x384", "feedback_checks": list(DEFAULT_CHECKS), "avoid_words": list(DEFAULT_AVOID)}
+SIZE_PRESETS = ("384", "512", "content", "wordmark", "tall", "headshot", "og")
+SIZE_RE = re.compile(r"^(\d{3,4})x(\d{3,4})$")
+
+
+def valid_size(value) -> bool:
+    """A preset key, or WxH with each side 64-1024 px (the generator's exact-size rule)."""
+    if value in SIZE_PRESETS:
+        return True
+    m = SIZE_RE.match(str(value or ""))
+    return bool(m) and all(64 <= int(x) <= 1024 for x in m.groups())
 
 
 def get() -> dict:
@@ -27,6 +39,10 @@ def get() -> dict:
             data["blank_after"] = stored["blank_after"]
         if isinstance(stored.get("house_style_on_start"), bool):
             data["house_style_on_start"] = stored["house_style_on_start"]
+        if isinstance(stored.get("default_steps"), int) and 4 <= stored["default_steps"] <= 20:
+            data["default_steps"] = stored["default_steps"]
+        if valid_size(stored.get("default_size")):
+            data["default_size"] = stored["default_size"]
         if isinstance(stored.get("avoid_words"), list):
             data["avoid_words"] = [w.strip().lower() for w in stored["avoid_words"] if isinstance(w, str) and w.strip()][:60]
         if isinstance(stored.get("feedback_checks"), list):
@@ -49,6 +65,15 @@ def update(changes: dict) -> dict:
         if not isinstance(changes["house_style_on_start"], bool):
             raise ValueError("house_style_on_start must be true or false")
         data["house_style_on_start"] = changes["house_style_on_start"]
+    if "default_steps" in changes:
+        if not isinstance(changes["default_steps"], int) or isinstance(changes["default_steps"], bool) \
+                or not (4 <= changes["default_steps"] <= 20):
+            raise ValueError("default_steps must be a whole number between 4 and 20")
+        data["default_steps"] = changes["default_steps"]
+    if "default_size" in changes:
+        if not valid_size(changes["default_size"]):
+            raise ValueError("default_size must be a preset or WxH with each side 64 to 1024 px")
+        data["default_size"] = changes["default_size"]
     if "avoid_words" in changes:
         words = [str(w).strip().lower()[:40] for w in changes["avoid_words"] if str(w).strip()]
         data["avoid_words"] = list(dict.fromkeys(words))[:60]

@@ -92,7 +92,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <a href="#ranker">Ranker</a>
     <a id="navSettings" href="#settings">Settings</a>
     <div class="sep"></div>
-    <a class="later">Refine (later)</a>
+    <a href="#refine">Refine</a>
     <a href="#mymodel">My model</a>
   </nav>
   <div class="foot">GPU ready · one job at a time<br>Local only · nothing uploaded</div>
@@ -171,7 +171,25 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="note" id="themeNote"></div>
 </div>
 <div class="thumbs card" style="margin-top:0">
-  <h2>Data, storage and backups</h2>
+  <h2>1 · Generation and device safety</h2>
+  <p class="note">Defaults for new generations, and the safety checks that always apply. Changing defaults affects new images only.</p>
+  <div class="kvg" style="margin-top:var(--s1)">
+    <div>Backend</div><div id="devBackend"></div>
+    <div>Model</div><div id="devModel"></div>
+    <div>Generation now</div><div id="devState"></div>
+    <div>Memory guard</div><div id="devMem"></div>
+  </div>
+  <div class="lbl">Default steps (Generate page)</div>
+  <div class="btns"><input id="devSteps" class="box" type="number" min="4" max="20" style="width:90px;padding:6px"></div>
+  <div class="lbl">Default exact size (Generate page)</div>
+  <div class="btns"><input id="devSize" class="box" style="width:180px;padding:6px" placeholder="384x384"></div>
+  <p class="note">A preset (384, 512, tall, content…) or W×H with each side 64–1024 px. Takes effect on the Generate page after reload.</p>
+  <div class="btns" style="margin-top:var(--s1)"><button class="btn" id="devGenSave">Save generation defaults</button><button class="btn" id="memCheckBtn">Check memory now</button></div>
+  <div class="note">Always on: one generation at a time · the memory guard refuses unsafe starts · character names and run IDs are blocked. Restarting the server while a job runs kills that job, so restart only when idle.</div>
+  <div class="note" id="devNote"></div>
+</div>
+<div class="thumbs card" style="margin-top:0">
+  <h2>2 · Data, storage and backups</h2>
   <p class="note">Where your work lives, and proof that it is backed up. Backups copy only: nothing is deleted or overwritten.</p>
   <div class="kvg" style="margin-top:var(--s1)">
     <div>Save root</div><div><span class="val" id="bkTaste"></span></div>
@@ -189,7 +207,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="note" id="tokNote">Rotating signs out open pages. You will need to reload.</div>
 </div>
 <div class="thumbs card" style="margin-top:0">
-  <h2>Prompt and style rules</h2>
+  <h2>3 · Prompt and style rules</h2>
   <p class="note">Rules that shape every prompt. Changing them affects new generations only.</p>
   <div class="lbl">Words removed from scene text</div>
   <div class="tags" id="wordTags"></div>
@@ -208,6 +226,21 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="note">On: the house style is added to every new prompt. Off: only your scene text is sent. Names and run IDs are blocked either way.</div>
   <div class="btns"><button class="btn" id="houseOn">On</button><button class="btn" id="houseOff">Off</button></div>
   <div class="note" id="ruleNote"></div>
+</div>
+<div class="thumbs card" style="margin-top:0">
+  <h2>4 · Training, rights and privacy</h2>
+  <p class="note">What may be trained on, and where everything stays. Training stays off until every gate on the My model page is met.</p>
+  <div class="kvg" style="margin-top:var(--s1)">
+    <div>Own-work dataset</div><div id="trDataset"></div>
+    <div>Training gates</div><div id="trGates"></div>
+    <div>Feasibility tests</div><div id="trFeas"></div>
+    <div>Saved marks</div><div id="trMarks"></div>
+    <div>Reference library</div><div id="trRefs"></div>
+    <div>Save root</div><div><span class="val" id="trPath"></span></div>
+  </div>
+  <div class="note">Always applies: only your own drawings and illustrations are training inputs · repost and reference material is never trained on · aesthetic-predictor-v2-5 (AGPL) is excluded · Squiggy binds to 127.0.0.1 only and nothing is uploaded; the critic and CLIP checks run locally on this machine.</div>
+  <div class="btns" style="margin-top:var(--s1)"><a class="btn" href="#mymodel">Open My model</a></div>
+  <div class="note" id="trNote"></div>
 </div>
 </div>
   </div>
@@ -250,14 +283,14 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <section>
     <h2>Advanced options</h2>
     <div class="adv"><span>Images per request</span><span>1 (more: later)</span></div>
-    <div class="adv"><span>Steps</span><span>8 (fixed for Turbo)</span></div>
+    <div class="adv"><span>Steps</span><span id="advSteps">8 steps</span></div>
     <div class="adv"><span>Seed</span><span><input id="seed" placeholder="new" style="width:90px;border:1px solid var(--line);border-radius:6px;padding:2px 4px;font:13px system-ui"></span></div>
     <div class="adv"><span>Pattern mode</span><span>off (later)</span></div>
     <div class="adv"><span>Guidance scale</span><span>1.0 (fixed)</span></div>
     <p class="note">One image runs in about 20–26 s on this machine.</p>
   </section>
 
-  <div class="model"><b>Model</b>Engine: Z-Image Turbo (local). Unchanged by Squiggy.<br>Your model: v0 not started. Training needs a decision first.</div>
+  <div class="model"><b>Model</b>Engine: Z-Image Turbo (local). Unchanged by Squiggy.<br>Your model: dataset and gates on the <a href="#mymodel">My model</a> page. Nothing is trained yet.</div>
 </aside>
 
 <script>
@@ -306,7 +339,8 @@ async function generate(){
   if(!context){$('genErr').textContent='Describe one scene first.';return;}
   let size; try{size=sizeValue();}catch(e){$('genErr').textContent=e.message;return;}
   const seedRaw=$('seed').value.trim();
-  const body={context,size,steps:8,include_cat:false};
+  const steps=SETTINGS.default_steps||8;
+  const body={context,size,steps,include_cat:false};
   if(seedRaw){const s=parseInt(seedRaw,10); if(isNaN(s)){$('genErr').textContent='Seed must be a number, or empty for a new seed.';return;} body.seed=s;}
   $('genBtn').disabled=true;
   const res=await api('/api/generate',body);
@@ -314,7 +348,7 @@ async function generate(){
   currentRun=res.run;
   show('resultCard',false); show('feedbackCard',false); show('newRow',false);
   show('progressCard',true); $('pLog').textContent=''; $('pBar').style.width='0%';
-  logLine('job accepted · run '+res.run+' · size '+size+' · 8 steps');
+  logLine('job accepted · run '+res.run+' · size '+size+' · '+steps+' steps');
   lastState=''; lastStep=-1; setPill('Running');
   poll();
 }
@@ -354,7 +388,7 @@ async function loadResult(run){
   const key=run+'/candidate-00.png';
   $('resultImg').src='/api/taste/image?kind=cand&key='+encodeURIComponent(key);
   $('resultMeta').textContent='Done · '+(row.size||'')+' · seed '+(row.seed??'')+' · '+(row.steps||8)+' steps · run '+run;
-  const tag=$('resultTag'); const bulk=row.source==='bulk'; tag.className='srcbadge '+(bulk?'bulk':'one'); tag.textContent=bulk?('Bulk · '+(row.batch||'batch')):'One-off generation';
+  const tag=$('resultTag'); const bulk=row.source==='bulk'; const ref=row.source==='refine'; tag.className='srcbadge '+((bulk||ref)?'bulk':'one'); tag.textContent=bulk?('Bulk · '+(row.batch||'batch')):ref?('Refine of '+(row.batch||'')):'One-off generation';
   $('rateNote').textContent='';
   show('resultCard',true); show('feedbackCard',true); show('newRow',true);
   show('progressCard',false);
@@ -401,8 +435,16 @@ async function loadStyle(){
   $('styleBase').textContent=st.base||'';
 }
 
+function applyDefaultSize(){
+  const v=SETTINGS.default_size||'384x384';
+  const presets={'384':[384,384],'512':[512,512],'content':[768,512],'wordmark':[1152,336],'tall':[512,784],'headshot':[512,560],'og':[1152,608]};
+  let wh=presets[v];
+  if(!wh){ const m=/^(\d+)x(\d+)$/.exec(v); if(m) wh=[+m[1],+m[2]]; }
+  if(wh){ $('cw').value=wh[0]; $('ch').value=wh[1]; syncTiles(); }
+}
+function syncGenDefaults(){ const el=$('advSteps'); if(el) el.textContent=(SETTINGS.default_steps||8)+' steps (card 1 default)'; }
 async function boot(){
-  await loadSettings();
+  await loadSettings(); applyDefaultSize(); syncGenDefaults();
   await loadStyle();
   const s=await api('/api/generate/status');
   if(s.state==='running'){
@@ -471,7 +513,7 @@ async function fillPicker(pick,slug){
     pick.appendChild(im);
   });
 }
-const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],bulk:['bulk','Bulk'],refs:['refs','References'],export:['export','Export'],style:['style','Style'],ranker:['ranker-card','Ranker'],mymodel:['ownmodel','My model']};
+const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],bulk:['bulk','Bulk'],refs:['refs','References'],export:['export','Export'],style:['style','Style'],ranker:['ranker-card','Ranker'],mymodel:['ownmodel','My model'],refine:['refine','Refine']};
 function route(){
   const h=(location.hash||'#generate').slice(1);
   const settings=h==='settings';
@@ -509,6 +551,22 @@ async function loadSettingsCards(){
   renderWords();
   renderChecks();
   $('blankOn').classList.toggle('on',SETTINGS.blank_after); $('blankOff').classList.toggle('on',!SETTINGS.blank_after);
+  $('houseOn').classList.toggle('on',SETTINGS.house_style_on_start!==false); $('houseOff').classList.toggle('on',SETTINGS.house_style_on_start===false);
+  // Card 1: generation and device safety
+  $('devSteps').value=SETTINGS.default_steps||8; $('devSize').value=SETTINGS.default_size||'384x384'; syncGenDefaults();
+  const d=await api('/api/device/status');
+  $('devBackend').textContent=d.backend||'—'; $('devModel').textContent=d.model||'—';
+  $('devState').textContent=(d.generation||{}).state||'—';
+  const m=d.memguard||{}; $('devMem').textContent=(m.ok?'Safe':'Blocked')+' · '+(m.free_gb??'—')+' GB free (floor '+(m.min_free_gb??'—')+' GB)';
+  // Card 4: training, rights and privacy
+  const om=await api('/api/own-model/status'); const st=d.store||{};
+  $('trDataset').textContent=(om.count||0)+' of '+(om.target||30)+' own examples';
+  const met=(om.gates||[]).filter(g=>g.ok).length;
+  $('trGates').textContent=om.can_train?'All gates met':'Blocked · '+met+' of '+(om.gates||[]).length+' gates met';
+  $('trFeas').textContent=Object.entries(om.feasibility||{}).map(([k,v])=>k+': '+v).join(' · ');
+  $('trMarks').textContent=(st.candidate_marks??'—')+' candidate marks';
+  $('trRefs').textContent=(st.references??'—')+' Provided Context items';
+  $('trPath').textContent=st.path||'';
 }
 function renderWords(){ tagList($('wordTags'),WORDS,i=>{WORDS.splice(i,1); renderWords(); saveWords();}); }
 async function saveWords(){
@@ -560,6 +618,18 @@ async function setHouse(on){
   $('ruleNote').textContent = r.ok ? ('House style on new generations: '+(on?'on':'off')+'.') : (r.message||'Could not save.');
   await loadSettings(); $('houseOn').classList.toggle('on',on); $('houseOff').classList.toggle('on',!on);
 }
+$('devGenSave').addEventListener('click',async()=>{
+  const steps=parseInt($('devSteps').value,10);
+  const r=await api('/api/settings',{default_steps:steps,default_size:$('devSize').value.trim()});
+  $('devNote').textContent=r.ok?('Saved: '+steps+' steps, size '+$('devSize').value.trim()+'. Steps apply to the next image; size applies after reloading Generate.'):r.message;
+  if(r.ok){ await loadSettings(); syncGenDefaults(); }
+});
+$('memCheckBtn').addEventListener('click',async()=>{
+  const d=await api('/api/device/status'); const m=d.memguard||{};
+  $('devMem').textContent=(m.ok?'Safe':'Blocked')+' · '+(m.free_gb??'—')+' GB free (floor '+(m.min_free_gb??'—')+' GB)';
+  $('devState').textContent=(d.generation||{}).state||'—';
+  $('devNote').textContent=m.ok?'Memory guard: safe to generate.':'Memory guard: blocked — '+((m.reasons||[]).join(' ')||'not enough free memory.');
+});
 $('houseOn').addEventListener('click',()=>setHouse(true));
 $('houseOff').addEventListener('click',()=>setHouse(false));
 $('blankOn').addEventListener('click',()=>setBlank(true));

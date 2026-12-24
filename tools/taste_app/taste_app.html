@@ -201,6 +201,15 @@ body.embed{background-image:none}
 .pair-ok{color:#2f7d4f;font-weight:600}
 [data-theme="dark"] .pair-ok{color:#7fd19a}
 .pair-wait{opacity:.7}
+.rf-grid{display:grid;grid-template-columns:340px 1fr;gap:24px;align-items:start}
+@media (max-width:900px){.rf-grid{grid-template-columns:1fr}}
+.rf-parent-img{width:100%;aspect-ratio:1/1;object-fit:contain;background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.rf-seg{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.rf-seg .btn.on{background:var(--ok);color:#fff;border-color:transparent}
+.rf-tree{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px}
+.rf-tree img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+.rf-tile .meta{font-size:12px;color:var(--ink2);margin:6px 0}
+.rf-warn{border:1px solid var(--line2);background:var(--sel);border-radius:12px;padding:10px 12px;font-size:13px;margin-top:12px}
 .critic-row{margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px}
 .critic-flag{color:#8a4b12;font-weight:600}
 [data-theme="dark"] .critic-flag{color:#f0b070}
@@ -236,6 +245,50 @@ body.embed{background-image:none}
   <div class="row"><button class="btn" onclick="judge('left')">1 · Left better</button><button class="btn" onclick="judge('right')">2 · Right better</button><button class="btn" onclick="judge('tie')">3 · Tie</button><button class="btn" onclick="judge('both_bad')">4 · Both bad</button><button class="btn ghost" onclick="nextPair()">S · Skip</button></div>
   <div class="row" style="margin-top:10px"><button class="btn" onclick="fitPairs()">Refit scores</button><span id="status" class="hint"></span></div>
   <p id="pairStatus" class="hint" style="margin-top:8px"></p>
+</div>
+
+<div class="card" id="refine">
+  <p class="eyebrow">Refine · R1</p><h2>Refine a favourite</h2>
+  <p class="hint">Makes new versions of one image you like. Nothing is trained and nothing is deleted. Steps: <b>1</b> Pick a favourite · <b>2</b> Choose how far to change it · <b>3</b> Keep what works.</p>
+  <div class="rf-grid" style="margin-top:16px">
+    <section>
+      <h3 style="margin-top:0">1 · Your favourite (parent)</h3>
+      <select id="rfParent" style="width:100%;padding:8px" onchange="loadRefine()"></select>
+      <img id="rfParentImg" class="rf-parent-img" alt="Parent image" style="margin-top:10px">
+      <p class="hint" id="rfParentMeta" style="margin-top:8px">Loading favourites…</p>
+    </section>
+    <section>
+      <h3 style="margin-top:0">2 · How far to change it</h3>
+      <p class="hint">Strength is how much a child may differ from the parent. Children are spread evenly across the chosen band, one at a time.</p>
+      <div class="rf-seg">
+        <button class="btn ghost rf-band" data-band="identity" onclick="rfSetBand('identity')">Keep identity<br><span class="hint">0.20–0.35</span></button>
+        <button class="btn ghost rf-band" data-band="style" onclick="rfSetBand('style')">Keep style<br><span class="hint">0.35–0.55</span></button>
+        <button class="btn ghost rf-band" data-band="subject" onclick="rfSetBand('subject')">Change subject<br><span class="hint">0.55–0.70</span></button>
+      </div>
+      <label class="hint">Centre of band <input type="range" id="rfStrength" min="0.35" max="0.55" step="0.01" value="0.45" oninput="rfSyncBand()"> <span id="rfStrengthVal"></span></label>
+      <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">
+        <label class="hint">Children <select id="rfCount" onchange="rfSyncBand()"><option>1</option><option>3</option><option selected>6</option><option>9</option><option>12</option></select></label>
+        <span class="hint" id="rfPlan"></span>
+      </div>
+      <input id="rfChange" style="width:100%;padding:8px;margin-top:10px" placeholder="Optional one-line change, e.g. same pose, lighter shadows">
+      <div class="row" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn" id="rfStart" onclick="rfStart()">Make children</button>
+        <span class="hint" id="rfMsg"></span>
+      </div>
+      <p class="hint" id="rfQueue"></p>
+      <div class="rf-warn">Known limit: children start from the parent layout. At low strength they stay close to it; at high strength they can drift far. This is a starting point, not a copy.</div>
+    </section>
+  </div>
+  <h3>3 · Family tree</h3>
+  <p class="hint">Children of <span id="rfTreeParent"></span>. Each child records its parent, strength and seed. <b>Keep</b> saves it to References. <b>Discard</b> hides it here only; nothing is deleted.</p>
+  <label class="hint"><input type="checkbox" id="rfShowHidden" onchange="loadRefine()"> Show discarded</label>
+  <div id="rfTree" class="rf-tree" style="margin-top:12px"></div>
+  <h3>What to expect</h3>
+  <ul class="hint" style="padding-left:20px">
+    <li><b>Time:</b> about 25–30 s per child at 384 px, so 6 children take about 3 minutes. One at a time, through the same queue as Generate.</li>
+    <li><b>Strength:</b> 0.20–0.35 stays close to the parent. 0.35–0.55 keeps the style and changes details. Above 0.55 the subject can change a lot.</li>
+    <li><b>Keep rate:</b> expect a low one at first. Rate the children here, keep the best, and the rate becomes measurable from this batch.</li>
+  </ul>
 </div>
 
 <div class="card" id="ownmodel">
@@ -335,6 +388,7 @@ body.embed{background-image:none}
     <button class="btn ghost" onclick="batch(0)">Clear marks</button>
     <button class="btn ghost" onclick="sheet()">Contact sheet</button>
     <button class="btn ghost" onclick="compareSel()">Compare two</button>
+    <button class="btn ghost" onclick="runChecks([...SEL])">Run edge+CLIP checks on selected</button>
     <button class="btn ghost" onclick="clearSel()">Clear selection</button>
     <label class="hint">Sort <select id="curSort" onchange="FOCUS=0;renderRuns()"><option value="newest">newest first</option><option value="high">pair score, high first</option><option value="low">pair score, low first</option><option value="fewest">fewest comparisons first</option></select></label>
     <button class="btn danger-ghost" onclick="archiveBlank()">Archive blank/failed runs</button>
@@ -613,7 +667,7 @@ body.embed{background-image:none}
 const TOKEN="__TOKEN__"; let S=null, HIST=[], SEL=new Set(), FOCUS=0, CANDS_ALL=[], SHOW_BLANK=false, AB={a:null,b:null}, LEDGER=null;
 const $=id=>document.getElementById(id);
 let SRC={};
-function srcBadge(run){const t=SRC[run]||{source:'one-off'};return t.source==='bulk'?`<span class="srcbadge bulk">Bulk · ${esc(t.batch||'batch')}</span>`:'<span class="srcbadge one">One-off</span>';}
+function srcBadge(run){const t=SRC[run]||{source:'one-off'};if(t.source==='bulk')return `<span class="srcbadge bulk">Bulk · ${esc(t.batch||'batch')}</span>`;if(t.source==='refine')return `<span class="srcbadge bulk">Refine of ${esc(t.batch||'')}</span>`;return '<span class="srcbadge one">One-off</span>';}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path,body){const opts=body?{method:'POST',headers:{'Content-Type':'application/json','X-Taste-Token':TOKEN},body:JSON.stringify(body)}:{};
   const r=await fetch(path,opts);return r.json()}
@@ -665,6 +719,22 @@ async function askCritic(key){
   if(!r.ok) alert(r.message||'Not saved.');
   await load();
 }
+function checksChip(f){
+  const btn=`<button class="btn ghost" onclick="event.stopPropagation();runChecks(['${esc(f.key)}'])">Run checks</button>`;
+  const c=f.checks;
+  if(!c) return `<div class="critic-row">${btn}<span class="hint">edge/CLIP: not checked (flag only)</span></div>`;
+  const e=c.edge||{}, cl=c.clip;
+  const edgeTxt=e.flag?`<span class="critic-flag">border flag</span>`:`<span class="critic-ok">border clear</span>`;
+  const sign=v=>v>0?'+'+v:''+v;
+  const clipTxt=!cl?`<span class="pair-wait">CLIP not run</span>`:cl.flag?`<span class="critic-flag">anime margin ${sign(cl.margin)}</span>`:`<span class="critic-ok">anime margin ${sign(cl.margin)}</span>`;
+  return `<div class="critic-row">${btn}${edgeTxt} · ${clipTxt}</div>`;
+}
+async function runChecks(keys){
+  if(!keys||!keys.length){alert('Select some candidates first (click them in Curate).');return;}
+  const r=await api('/api/checks/run',{keys});
+  alert(r.message||'Checks done.');
+  await load();
+}
 function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
   return `<div class="tile ${sel?'sel':''} ${foc?'focus':''}" data-i="${i}" onclick="pickTile(${i},event)">
     <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" alt="" title="Click to expand" onclick="event.stopPropagation();openCandLight(${i})">
@@ -673,6 +743,7 @@ function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
     <div class="meta">${esc(f.run)}${pairNote(f)}</div>
     ${srcBadge(f.run)}
     ${criticChip(f)}
+    ${checksChip(f)}
     <textarea rows="2" placeholder="Add your notes here (saved when you leave this box)" onclick="event.stopPropagation()" onchange="saveNote('${esc(f.key)}',this.value)">${esc(f.note||'')}</textarea>
     ${f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''}
     <div class="row" style="margin-top:6px"><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',1)">👍</button><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',-1)">👎</button></div>
@@ -865,6 +936,7 @@ function galTile(c,i){
       <div class="meta">${esc(c.run)} · ${esc(c.key.split('/')[1])}${c.blank?' · blank/failed':''}${mark}${pairNote(c)}</div>
       ${srcBadge(c.run)}
       ${criticChip(c)}
+      ${checksChip(c)}
       <textarea rows="2" placeholder="Notes: what to fix, what works" oninput="galEdited(${i},this.value)">${esc(c.note||'')}</textarea>
       <div class="row" style="margin-top:6px">
         <label class="hint"><input type="checkbox" class="galSel" value="${esc(c.key)}" onclick="event.stopPropagation();galSelUpdate()"> select</label>
@@ -1403,5 +1475,66 @@ async function addOwnFile(input){
 }
 async function startOwnTraining(){ const r=await api('/api/own-model/start',{}); $('omStartMsg').textContent=r.message||''; }
 if($('ownmodel')) loadOwnModel();
+</script>
+<script>
+let RF={band:'style',timer:null};
+const RF_BANDS={identity:[0.20,0.35],style:[0.35,0.55],subject:[0.55,0.70]};
+function rfPlan(){
+  const [lo,hi]=RF_BANDS[RF.band]; const n=parseInt(($('rfCount')||{}).value,10)||6;
+  if(n===1) return [((lo+hi)/2).toFixed(2)];
+  return Array.from({length:n},(_,i)=>(lo+(hi-lo)*i/(n-1)).toFixed(2));
+}
+function rfSyncBand(){
+  document.querySelectorAll('.rf-band').forEach(b=>b.classList.toggle('on',b.dataset.band===RF.band));
+  const [lo,hi]=RF_BANDS[RF.band]; const s=$('rfStrength'); if(!s) return;
+  s.min=lo; s.max=hi; s.step=0.01;
+  if(+s.value<lo||+s.value>hi) s.value=((lo+hi)/2).toFixed(2);
+  $('rfStrengthVal').textContent=`band ${lo.toFixed(2)}–${hi.toFixed(2)} · centre ${(+s.value).toFixed(2)}`;
+  $('rfPlan').textContent='Planned strengths: '+rfPlan().join(', ');
+}
+function rfSetBand(b){ RF.band=b; rfSyncBand(); }
+function rfRender(s){
+  const favs=s.favourites||[]; const sel=$('rfParent');
+  sel.innerHTML=favs.length?favs.map(f=>`<option value="${esc(f.run)}">${esc(f.run)} · ${esc((f.context||'no scene text').slice(0,48))}</option>`).join(''):'<option value="">No liked favourites yet — rate an image 👍 first</option>';
+  if(s.parent) sel.value=s.parent;
+  const fav=favs.find(f=>f.run===s.parent);
+  $('rfParentImg').src=fav?fav.url:'';
+  $('rfParentMeta').textContent=fav?`Run ${fav.run} · seed ${fav.seed??'—'} · size ${fav.size||'—'}${fav.context?' · '+fav.context:''}`:'No parent selected.';
+  $('rfTreeParent').textContent=s.parent||'—';
+  const kids=s.children||[];
+  $('rfTree').innerHTML=kids.length?kids.map((c,i)=>`<div class="tile rf-tile">
+    ${c.exists?`<img src="${esc(c.url)}" alt="Child ${i+1}" onclick="openLightSrc('${esc(c.url)}','Child of ${esc(s.parent)} · strength ${c.strength}')">`:'<p class="hint">Image not ready yet.</p>'}
+    <div class="meta">Child ${i+1} · strength ${c.strength??'—'} · seed ${c.seed??'—'}<br>${esc(c.run)}${c.ok===false?' · failed':''}${c.kept_ref?' · kept in References':''}${c.hidden?' · discarded':''}</div>
+    <div class="row" style="display:flex;gap:4px;flex-wrap:wrap">
+      <button class="btn ghost" onclick="rfRate('${esc(c.key)}',1)">👍</button>
+      <button class="btn ghost" onclick="rfRate('${esc(c.key)}',-1)">👎</button>
+      <button class="btn ghost" onclick="rfKeep('${esc(c.key)}')" ${c.kept_ref?'disabled':''}>Keep</button>
+      <button class="btn ghost" onclick="rfHide('${esc(c.key)}',${c.hidden?'false':'true'})">${c.hidden?'Restore':'Discard'}</button>
+    </div></div>`).join(''):'<span class="hint">No children yet. Pick a band and press “Make children”.</span>';
+  const q=s.queue||{}; const gen=(q.generation||{});
+  const busy=q.queue&&q.queue.running||gen.state==='running';
+  $('rfQueue').textContent=q.queue?(q.queue.message||''):gen.message||'';
+  $('rfStart').disabled=!!busy||!fav;
+  clearTimeout(RF.timer);
+  if(busy) RF.timer=setTimeout(loadRefine,3000);
+}
+async function loadRefine(){
+  const parent=($('rfParent')||{}).value||'';
+  const show=($('rfShowHidden')||{}).checked?'1':'';
+  const s=await get('/api/refine/status?parent='+encodeURIComponent(parent)+'&show_hidden='+show);
+  rfRender(s);
+}
+async function rfStart(){
+  const sel=$('rfParent'); const fav=(await get('/api/refine/status')).favourites.find(f=>f.run===sel.value);
+  if(!fav){$('rfMsg').textContent='Pick a favourite first.';return;}
+  $('rfMsg').textContent='Starting…';
+  const r=await api('/api/refine/start',{parent_key:fav.key,band:RF.band,count:parseInt($('rfCount').value,10),change:$('rfChange').value.trim()});
+  $('rfMsg').textContent=r.message||(r.ok?'Started.':'Could not start.');
+  if(r.ok){ loadRefine(); }
+}
+async function rfRate(key,val){ const r=await api('/api/taste/rate',{kind:'cand',key,value:val}); if(!r.ok)alert(r.message||'Not saved.'); loadRefine(); }
+async function rfKeep(key){ const r=await api('/api/refine/keep',{key}); $('rfMsg').textContent=r.message||''; loadRefine(); }
+async function rfHide(key,hidden){ const r=await api('/api/refine/hide',{key,hidden}); $('rfMsg').textContent=r.message||''; loadRefine(); }
+if($('refine')){ rfSyncBand(); loadRefine(); }
 </script>
 </body></html>

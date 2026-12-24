@@ -42,6 +42,8 @@ import pairs  # noqa: E402
 import critic_flags  # noqa: E402
 import upscale  # noqa: E402
 import own_model  # noqa: E402
+import refine  # noqa: E402
+import image_checks  # noqa: E402
 
 
 def export_upscaled(key: str) -> dict:
@@ -178,7 +180,22 @@ class Handler(BaseHTTPRequestHandler):
                 run_row["batch"] = tag["batch"]
                 pairs.attach_scores(run_row.get("files", []), pscores)
                 critic_flags.attach(run_row.get("files", []))
+                image_checks.attach(run_row.get("files", []))
             self._json(200, snap)
+        elif url.path == "/api/refine/status":
+            qs = parse_qs(url.query)
+            self._json(200, refine.status(qs.get("parent", [""])[0], qs.get("show_hidden", [""])[0] == "1"))
+        elif url.path == "/api/device/status":
+            self._json(200, {
+                "backend": generate.BACKEND,
+                "model": (generate.MODELS / "z_image_turbo-Q4_K.gguf").name,
+                "generation": generate.status(),
+                "memguard": generate.memguard.check("settings-check", gpu=generate._GPU_BACKEND, min_order9=generate._MIN_ORDER9),
+                "store": {"path": str(taste.TASTE), "candidates": taste.CANDS.name,
+                          "candidate_marks": len(taste.ratings().get("cands", {})),
+                          "references": len(taste.references()),
+                          "own_examples": len(own_model.examples()), "own_target": own_model.TARGET},
+            })
         elif url.path == "/api/generate/status":
             self._json(200, generate.status())
         elif url.path == "/api/ab/next":
@@ -346,6 +363,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, own_model.start_training())
             if self.path == "/api/upscale/export":
                 return self._json(200, export_upscaled(str(data.get("key", ""))))
+            if self.path == "/api/refine/start":
+                return self._json(200, refine.start_refine(str(data.get("parent_key", "")), str(data.get("band", "style")), int(data.get("count", 6)), str(data.get("change", ""))))
+            if self.path == "/api/refine/keep":
+                return self._json(200, refine.keep_child(str(data.get("key", ""))))
+            if self.path == "/api/refine/hide":
+                return self._json(200, refine.set_hidden(str(data.get("key", "")), bool(data.get("hidden", True))))
+            if self.path == "/api/checks/run":
+                return self._json(200, image_checks.run_checks(list(data.get("keys", []))))
             if self.path == "/api/critic/flag":
                 return self._json(200, critic_flags.check(str(data.get("key", "")), str(data.get("method", "") or "")))
             if self.path == "/api/pairs":
@@ -445,8 +470,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "how": how, "pid": int(data.get("pid") or 0),
                                         "blockers": generate.memguard.stoppable_blockers()})
             if self.path == "/api/generate":
-                return self._json(200, generate.start(data.get("context", ""), str(data.get("size", "384")),
-                                                      int(data.get("steps", 8)), bool(data.get("include_cat", False)),
+                return self._json(200, generate.start(data.get("context", ""), str(data.get("size", app_settings.get()["default_size"])),
+                                                      data.get("steps"), bool(data.get("include_cat", False)),
                                                       data.get("seed"), bool(data.get("pattern", False))))
             if self.path == "/api/ab/pick":
                 return self._json(200, features.ab_pick(data.get("winner", ""), data.get("loser", "")))

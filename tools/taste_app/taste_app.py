@@ -33,6 +33,7 @@ import pattern_studio as studio  # noqa: E402
 import raw_export  # noqa: E402
 import transparent  # noqa: E402
 import headshot_status  # noqa: E402
+import style_thumbs  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -208,6 +209,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "message": str(exc)})
         elif url.path == "/api/history":
             self._json(200, {"runs": generate.history()})
+        elif url.path == "/api/thumbs":
+            self._json(200, style_thumbs.overview())
         elif url.path == "/api/feedback":
             qs = parse_qs(url.query)
             try:
@@ -241,6 +244,13 @@ class Handler(BaseHTTPRequestHandler):
             data = self._body()
             if self.path == "/api/taste/policy":
                 return self._json(200, taste.set_policy(data.get("key", ""), data.get("policy", "unset")))
+            if self.path == "/api/thumbs":
+                return self._json(200, style_thumbs.set_thumb(data.get("slug", ""), data.get("key", "")))
+            if self.path == "/api/thumbs/latest":
+                key = style_thumbs.latest_approved()
+                if not key:
+                    raise ValueError("No run is marked 👍 yet. Mark one first.")
+                return self._json(200, style_thumbs.set_thumb(data.get("slug", ""), key))
             if self.path == "/api/feedback":
                 return self._json(200, generate.save_feedback(data.get("run", ""), data.get("thoughts", ""),
                                                               data.get("checks", []), data.get("suggestion", "")))

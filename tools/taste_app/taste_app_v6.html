@@ -76,6 +76,11 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 [data-theme="dark"] .srcbadge.one{background:#1d3328;color:#b7e3c8;border-color:#2d4d3b}
 [data-theme="dark"] .srcbadge.bulk{background:#3d1f1b;color:#f2b8b2;border-color:#5a2e28}
 .style-base{font-size:12px;color:var(--muted);margin-top:4px;max-height:90px;overflow:hidden}
+#resultImg{cursor:zoom-in}
+#v6Lb{position:fixed;inset:0;z-index:200;background:rgba(12,11,10,.9);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px}
+#v6Lb[hidden]{display:none}
+#v6Lb img{max-width:min(94vw,1200px);max-height:84vh;object-fit:contain;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.5);background:#eee}
+#v6LbCap{color:#f2efe7;font-size:14px;text-align:center;max-width:80ch}
 </style></head>
 <body>
 <aside class="rail">
@@ -84,6 +89,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <a class="on" id="navGen" href="#generate">Generate</a>
     <a href="#curate">Curate</a>
     <a href="#gallery">Gallery</a>
+    <a href="#isolated">Isolated Images</a>
     <a href="#bulk">Bulk</a>
     <a href="#refs">References</a>
     <a href="#export">Export</a>
@@ -107,7 +113,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 <div id="genView" class="gen-stack">
 
     <div class="card hidden" id="resultCard">
-      <div class="img"><img id="resultImg" alt=""></div>
+      <div class="img"><img id="resultImg" alt="" title="Click to enlarge" onclick="openV6Lb(this.src,$('resultMeta').textContent)"></div>
       <div class="meta" id="resultMeta"></div>
       <span class="srcbadge one" id="resultTag">One-off</span>
       <div class="btns">
@@ -228,6 +234,26 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="note" id="ruleNote"></div>
 </div>
 <div class="thumbs card" style="margin-top:0">
+  <h2>Create a house style</h2>
+  <p class="note">Start from the active style, change the name and text, and save it as a new saved style. Saving does not change the active style unless you press “Save and use it”. Saved styles are chosen in the Style page and the panel on Generate.</p>
+  <div class="lbl">Style name</div>
+  <input id="hsName" class="box" style="width:100%;padding:8px" placeholder="e.g. Dean's night-market ink">
+  <div class="lbl">Base style (added to every prompt)</div>
+  <textarea id="hsBase" class="box" rows="4" style="width:100%"></textarea>
+  <div class="lbl">Negative prompt (avoid)</div>
+  <textarea id="hsNeg" class="box" rows="2" style="width:100%"></textarea>
+  <div class="lbl">Looks</div>
+  <div id="hsLooks"></div>
+  <div class="lbl">Words removed from scene text (comma separated)</div>
+  <input id="hsAvoid" class="box" style="width:100%;padding:8px">
+  <div class="btns" style="margin-top:var(--s2)">
+    <button class="btn on" id="hsSave">Save as new house style</button>
+    <button class="btn" id="hsSaveUse">Save and use it</button>
+    <button class="btn" id="hsReset">Reset to active style</button>
+  </div>
+  <div class="note" id="hsNote"></div>
+</div>
+<div class="thumbs card" style="margin-top:0">
   <h2>4 · Training, rights and privacy</h2>
   <p class="note">What may be trained on, and where everything stays. Training stays off until every gate on the My model page is met.</p>
   <div class="kvg" style="margin-top:var(--s1)">
@@ -253,7 +279,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <select id="styleSelect" class="box" style="padding:6px;font:13px system-ui"></select>
     <div class="btns" style="margin-top:var(--s1)"><button class="btn" id="styleUse">Use this style</button></div>
     <p class="note" id="styleNote"></p>
-    <img id="activeThumb" class="hidden" alt="" style="width:140px;height:140px;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:var(--field);display:block">
+    <img id="activeThumb" class="hidden" alt="" title="Click to enlarge" onclick="openV6Lb(this.src,$('styleName').textContent)" style="width:140px;height:140px;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:var(--field);display:block;cursor:zoom-in">
     <div class="model" style="background:var(--surface)">
       <b id="styleName">loading…</b>
       <div class="style-base" id="styleBase"></div>
@@ -300,6 +326,7 @@ let SETTINGS={theme:'light',blank_after:true,feedback_checks:CHECKS};
 let currentRun=null, timer=null, lastState="", lastStep=-1, aspect="384";
 
 const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function show(id,on){$(id).classList.toggle('hidden',!on);}
 function stamp(){return new Date().toTimeString().slice(0,8);}
 function logLine(text){const el=$('pLog'); el.textContent += (el.textContent?"\n":"") + stamp()+"  "+text; el.scrollTop=el.scrollHeight;}
@@ -513,7 +540,7 @@ async function fillPicker(pick,slug){
     pick.appendChild(im);
   });
 }
-const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],bulk:['bulk','Bulk'],refs:['refs','References'],export:['export','Export'],style:['style','Style'],ranker:['ranker-card','Ranker'],mymodel:['ownmodel','My model'],refine:['refine','Refine']};
+const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],isolated:['isolated','Isolated Images'],bulk:['bulk','Bulk'],refs:['refs','References'],export:['export','Export'],style:['style','Style'],ranker:['ranker-card','Ranker'],mymodel:['ownmodel','My model'],refine:['refine','Refine']};
 function route(){
   const h=(location.hash||'#generate').slice(1);
   const settings=h==='settings';
@@ -567,7 +594,49 @@ async function loadSettingsCards(){
   $('trMarks').textContent=(st.candidate_marks??'—')+' candidate marks';
   $('trRefs').textContent=(st.references??'—')+' Provided Context items';
   $('trPath').textContent=st.path||'';
+  loadHouseCreate();
 }
+let HS_LOOKS={};
+async function loadHouseCreate(){
+  const r=await api('/api/style'); const st=r.style||{};
+  HS_LOOKS=st.looks||{};
+  $('hsName').value=''; $('hsBase').value=st.base||''; $('hsNeg').value=st.negative||'';
+  $('hsAvoid').value=(st.avoid_words||[]).join(', ');
+  renderHsLooks();
+}
+function renderHsLooks(){
+  $('hsLooks').innerHTML=Object.entries(HS_LOOKS).map(([k,c])=>`<label class="hint" style="display:block;padding:3px 0"><input type="checkbox" data-hslook="${esc(k)}" ${c.on?'checked':''}> ${esc(k)}</label>`).join('');
+}
+function collectHs(){
+  const looks={};
+  Object.entries(HS_LOOKS).forEach(([k,c])=>{
+    const cb=document.querySelector('input[data-hslook="'+k.replace(/"/g,'')+'"]');
+    looks[k]={on:cb?cb.checked:!!c.on,prompt:c.prompt,negative:c.negative};
+  });
+  return {style_name:$('hsName').value.trim(),base:$('hsBase').value,negative:$('hsNeg').value,looks,
+    avoid_words:$('hsAvoid').value.split(',').map(x=>x.trim()).filter(Boolean),cat_default:false,hand_finish:true};
+}
+async function saveHouse(use){
+  const name=$('hsName').value.trim();
+  if(!name){ $('hsNote').textContent='Give the house style a name first.'; return; }
+  let r=await api('/api/presets/save',{name,style:collectHs()});
+  if(!r.ok && /already exists/.test(r.message||'')){
+    if(!confirm(r.message+'\n\nOverwrite the saved style with these fields?')) return;
+    r=await api('/api/presets/save',{name,style:collectHs(),overwrite:true});
+  }
+  if(!r.ok){ $('hsNote').textContent=r.message||'Not saved.'; return; }
+  if(use){
+    const u=await api('/api/style',collectHs());
+    if(!u.ok){ $('hsNote').textContent='Saved "'+name+'", but could not make it active: '+(u.message||''); loadStyles(); return; }
+    $('hsNote').textContent='Saved and now active for new generations: '+name;
+    loadStyle(); loadStyles(); loadThumbs(); return;
+  }
+  $('hsNote').textContent='Saved "'+name+'" as a house style. Choose it any time in the Style page or the Generate panel.';
+  loadStyles();
+}
+$('hsSave').addEventListener('click',()=>saveHouse(false));
+$('hsSaveUse').addEventListener('click',()=>saveHouse(true));
+$('hsReset').addEventListener('click',()=>{ loadHouseCreate(); $('hsNote').textContent='Fields reset to the active style.'; });
 function renderWords(){ tagList($('wordTags'),WORDS,i=>{WORDS.splice(i,1); renderWords(); saveWords();}); }
 async function saveWords(){
   const r=await api('/api/settings',{avoid_words:WORDS});
@@ -661,8 +730,12 @@ $('styleUse').addEventListener('click',async()=>{
   $('styleNote').textContent = res.ok ? 'Now active for new generations: '+got.name : 'Could not switch the style.';
   await loadStyle(); await loadThumbs(); loadStyles();
 });
+function openV6Lb(src,cap){ if(!src) return; $('v6LbImg').src=src; $('v6LbCap').textContent=cap||''; $('v6Lb').hidden=false; }
+function closeV6Lb(){ $('v6Lb').hidden=true; $('v6LbImg').src=''; }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeV6Lb(); });
 showTheme(document.documentElement.dataset.theme==='dark'?'dark':'light');
 boot().then(route);
 async function loadSettings(){ SETTINGS=await api('/api/settings'); CHECKS=SETTINGS.feedback_checks||CHECKS; }
 </script>
+<div id="v6Lb" hidden onclick="closeV6Lb()"><img id="v6LbImg" alt="Expanded image"><div id="v6LbCap"></div><button class="btn" onclick="closeV6Lb()">Close ✕</button></div>
 </body></html>

@@ -236,6 +236,17 @@ body.embed{background-image:none}
   <img id="showcaseImg" alt="Latest generated candidate">
 </section>
 
+<div class="card" id="isolated">
+  <p class="eyebrow">History · Isolated</p><h2>Isolated Images</h2>
+  <p class="hint">Every image cut out with <b>Isolate + transparent</b> (in Gallery or Curate). Transparent PNGs live in <code>~/Documents/Deandos/transparent/</code>, each with a small record of its source image. Click an image to enlarge it.</p>
+  <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0">
+    <input id="isoSearch" placeholder="search file or source run" style="padding:7px;min-width:240px" oninput="renderIsolated()">
+    <select id="isoMethod" onchange="renderIsolated()"><option value="">all methods</option><option value="ai">AI cutout</option><option value="ink">ink on paper</option></select>
+    <span class="hint" id="isoCount"></span>
+  </div>
+  <div id="isoGrid" class="grid"></div>
+</div>
+
 <div class="card" id="ranker-card">
   <p class="eyebrow">Learning</p><h2>Ranker: compare two images</h2>
   <p class="hint">Pick the better of two images of the same scene. Your choices fit a score for each image. The image model is never changed. Repost references are not used. Keys: 1 left, 2 right, 3 tie, 4 both bad, S skip.</p>
@@ -814,7 +825,7 @@ function showLight(src,cap){const lb=$('lightbox');const cand=LB_LIST?LB_LIST[LB
   $('lbImg').src=src||('/api/taste/image?kind=cand&key='+encodeURIComponent(cand.key));
   $('lbCap').textContent=cap||((cand.context||cand.run)+' · '+cand.run+(cand.elapsed_s?` · ${Math.round(cand.elapsed_s)}s`:'')+(cand.score!=null?` · score ${cand.score}`:'')+(cand.note?` · “${cand.note}”`:''));
   $('lbPrev').style.display=LB_LIST?'':'none';$('lbNext').style.display=LB_LIST?'':'none';
-  lb.hidden=false}
+  lb.style.display=''; lb.hidden=false}
 function lbNav(d){if(!LB_LIST)return;LB_I=(LB_I+d+LB_LIST.length)%LB_LIST.length;showLight()}
 function closeLight(){$('lightbox').hidden=true;$('lbImg').src=''}
 $('lightbox').addEventListener('click',e=>{if(e.target.id==='lightbox')closeLight()});
@@ -1388,7 +1399,7 @@ get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showP
     var node=target;
     while(node.parentElement && node!==document.body){
       var parent=node.parentElement;
-      Array.prototype.forEach.call(parent.children,function(ch){ if(ch!==node){ ch.style.display='none'; } });
+      Array.prototype.forEach.call(parent.children,function(ch){ if(ch!==node && ch.id!=='lightbox'){ ch.style.display='none'; } });
       node=parent;
     }
   }
@@ -1503,6 +1514,30 @@ async function runFeasibility(){
   await loadOwnModel();
 }
 if($('ownmodel')) loadOwnModel();
+let ISO_ALL=[];
+async function loadIsolated(){
+  try{ const d=await get('/api/transparent/list'); ISO_ALL=d.files||[]; }
+  catch(_){ ISO_ALL=[]; }
+  renderIsolated();
+}
+function renderIsolated(){
+  const q=($('isoSearch').value||'').toLowerCase();
+  const m=$('isoMethod').value;
+  const rows=ISO_ALL.filter(r=>(!m||r.method===m)&&(!q||(r.file+' '+r.source).toLowerCase().includes(q)));
+  $('isoCount').textContent=rows.length+' isolated image(s)';
+  $('isoGrid').innerHTML=rows.length?rows.map(r=>`<div class="tile">
+    <img class="thumb" loading="lazy" src="${esc(r.url)}" alt="" title="Click to enlarge" onclick="openLightSrc('${esc(r.url)}','${esc(r.file)}')" style="background:repeating-conic-gradient(#00000014 0% 25%, transparent 0% 50%) 0 0/20px 20px">
+    <div class="tile-body">
+      <div style="font-size:12px;word-break:break-all">${esc(r.file)}</div>
+      <div class="hint">source ${esc(r.source||'—')}${r.size&&r.size.length?' · '+r.size[0]+'×'+r.size[1]:''}${r.created?' · '+esc(r.created.replace('T',' ').replace('Z','')):''}${r.cropped===false?' · not cropped':''}</div>
+      <div class="row" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn ghost" onclick="openLightSrc('${esc(r.url)}','${esc(r.file)}')">Enlarge</button>
+        ${r.source?`<button class="btn ghost" onclick="openLightSrc('/api/taste/image?kind=cand&key='+encodeURIComponent('${esc(r.source)}'),'Source · ${esc(r.source)}')">View source</button>`:''}
+        <a class="btn ghost" href="${esc(r.url)}" download="${esc(r.file)}" style="text-decoration:none">Download PNG</a>
+      </div>
+    </div></div>`).join(''):'<span class="hint">No isolated images yet. In Gallery or Curate, press “Isolate + transparent” on an image and it will appear here.</span>';
+}
+if($('isolated')) loadIsolated();
 </script>
 <script>
 let RF={band:'style',timer:null};
@@ -1588,6 +1623,9 @@ function rfInitCrop(){
     if(x1-x0>=0.02 && y1-y0>=0.02){
       RF_CROP=[x0,y0,x1,y1];
       $('rfCaptureMsg').textContent=`Marked area ${Math.round(x0*100)}%,${Math.round(y0*100)}% → ${Math.round(x1*100)}%,${Math.round(y1*100)}%. Press Save feature capture.`;
+    } else if(x1-x0<0.02 && y1-y0<0.02){
+      RF_CROP=null; rfHideBox();
+      openLightSrc(img.src,'Parent favourite · '+($('rfParentMeta')?$('rfParentMeta').textContent:''));
     } else {
       RF_CROP=null; rfHideBox();
       $('rfCaptureMsg').textContent='No area marked — saving will use the whole image with your note.';

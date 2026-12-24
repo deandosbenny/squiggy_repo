@@ -95,7 +95,8 @@ def listing():
         side = p.with_suffix(".json")
         meta = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
         rows.append({"file": p.name, "method": meta.get("method", ""), "size": meta.get("size", []),
-                     "source": meta.get("source", ""), "url": f"/api/transparent/file?name={p.name}"})
+                     "source": meta.get("source", ""), "created": meta.get("created", ""),
+                     "cropped": meta.get("cropped"), "url": f"/api/transparent/file?name={p.name}"})
     return rows
 
 

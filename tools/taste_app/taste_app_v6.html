@@ -264,9 +264,13 @@ async function loadResult(run){
 async function loadFeedback(run){
   $('fbNote').textContent=''; $('fbThoughts').value=''; $('fbSuggest').value='';
   $('fbChecks').innerHTML='';
-  CHECKS.forEach(c=>{const b=document.createElement('button'); b.textContent=c; b.dataset.on='0';
+  const saved=await api('/api/feedback?run='+encodeURIComponent(run));
+  CHECKS.forEach(c=>{const b=document.createElement('button'); b.textContent=c;
+    const on=(saved.checks||[]).includes(c); b.dataset.on=on?'1':'0'; b.classList.toggle('on',on);
     b.addEventListener('click',()=>{b.dataset.on = b.dataset.on==='1'?'0':'1'; b.classList.toggle('on',b.dataset.on==='1');});
     $('fbChecks').appendChild(b);});
+  $('fbThoughts').value=saved.thoughts||''; $('fbSuggest').value=saved.suggestion||'';
+  if(saved.saved){$('fbNote').textContent='Saved '+saved.saved.replace('T',' ').replace('Z',' UTC');}
 }
 
 async function saveFeedback(){

@@ -508,6 +508,15 @@ def archive_blank_runs():
         return {"ok": True, "moved": len(moved), "archive": str(dest)}
 
 
+def load_feedback(run: str) -> dict:
+    if not re.fullmatch(r"\d{8}T\d{6}", str(run or "")):
+        raise ValueError("unknown run")
+    path = CANDS / run / "feedback.json"
+    if not path.exists():
+        return {"saved": None, "thoughts": "", "checks": [], "suggestion": ""}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 FEEDBACK_CHECKS = ("Subject", "Line weight", "Shading", "Composition", "Mood", "Too busy",
                    "Anatomy", "Looks like ink", "Unwanted border")
 
@@ -534,7 +543,7 @@ def history(limit: int = 40):
         return rows
     for folder in sorted(CANDS.iterdir(), reverse=True):
         meta = folder / "prompt.json"
-        if folder.is_dir() and meta.exists():
+        if folder.is_dir() and meta.exists() and re.fullmatch(r"\d{8}T\d{6}", folder.name):
             data = json.loads(meta.read_text(encoding="utf-8"))
             rows.append({"run": folder.name, "context": data.get("context", ""), "size": data.get("size"),
                          "steps": data.get("steps"), "seed": data.get("seed"),

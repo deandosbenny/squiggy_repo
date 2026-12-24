@@ -208,6 +208,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "message": str(exc)})
         elif url.path == "/api/history":
             self._json(200, {"runs": generate.history()})
+        elif url.path == "/api/feedback":
+            qs = parse_qs(url.query)
+            try:
+                self._json(200, generate.load_feedback(qs.get("run", [""])[0]))
+            except ValueError as exc:
+                self._json(404, {"ok": False, "message": str(exc)})
         elif url.path == "/api/ledger":
             self._json(200, {"rows": features.ledger(), "slots": features.SLOTS})
         elif url.path == "/api/selections":

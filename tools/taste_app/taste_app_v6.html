@@ -1,8 +1,7 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en" data-theme="__THEME__"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Squiggy · Generate (v6)</title>
-<script>try{if(localStorage.getItem('squiggy-theme')==='dark'){document.documentElement.setAttribute('data-theme','dark');}}catch(e){}</script>
 <style>
 @font-face{font-family:'Architects Daughter';src:url('/static/fonts/ArchitectsDaughter-Regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
 :root{--bg:#EEEDE9;--surface:#FBFAF7;--ink:#1F1E1C;--muted:#6E6A63;--line:rgba(31,30,28,.12);--dark:#1F1E1C;--on-dark:#FBFAF7;--field:#FFFFFF;--accent:#7A2E2A;--accent-ink:#FBFAF7;--placeholder:#9A958C;--term-bg:#1F1E1C;--term-ink:#E9E4D8;--r-card:14px;--r-btn:10px;--s1:8px;--s2:16px;--s3:24px;color-scheme:light}
@@ -153,7 +152,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 </div>
 <div class="thumbs card" style="max-width:760px;margin-top:var(--s2)">
   <h2>Appearance</h2>
-  <p class="note">Light is the paper workbench. Dark reverses the colours for night work; text switches with it. Saved on this device.</p>
+  <p class="note">Light is the paper workbench. Dark reverses the colours for night work; text switches with it. Saved on the server, so every page and browser shows the same choice.</p>
   <div class="btns" style="margin-top:var(--s1)">
     <button class="btn" id="themeLight">Light (paper)</button>
     <button class="btn" id="themeDark">Dark (night)</button>
@@ -412,11 +411,14 @@ function route(){
   if(settings) loadThumbs(); else { loadStyle(); loadThumbs(); loadStyles(); }
 }
 window.addEventListener('hashchange',route);
-function applyTheme(t){
+function showTheme(t){
   if(t==='dark'){document.documentElement.setAttribute('data-theme','dark');} else {document.documentElement.removeAttribute('data-theme');}
   $('themeLight').classList.toggle('on',t!=='dark'); $('themeDark').classList.toggle('on',t==='dark');
-  try{localStorage.setItem('squiggy-theme',t==='dark'?'dark':'light');}catch(e){}
-  $('themeNote').textContent = t==='dark' ? 'Dark is on.' : 'Light is on.';
+}
+async function applyTheme(t){
+  showTheme(t);
+  const res=await api('/api/settings',{theme:t});
+  $('themeNote').textContent = res.ok ? res.message : 'Could not save the setting.';
 }
 $('themeLight').addEventListener('click',()=>applyTheme('light'));
 $('themeDark').addEventListener('click',()=>applyTheme('dark'));
@@ -436,7 +438,7 @@ $('styleUse').addEventListener('click',async()=>{
   $('styleNote').textContent = res.ok ? 'Now active for new generations: '+got.name : 'Could not switch the style.';
   await loadStyle(); await loadThumbs(); loadStyles();
 });
-(function(){let t='light'; try{t=localStorage.getItem('squiggy-theme')==='dark'?'dark':'light';}catch(e){} applyTheme(t);})();
+showTheme(document.documentElement.dataset.theme==='dark'?'dark':'light');
 boot().then(route);
 </script>
 </body></html>

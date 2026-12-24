@@ -34,6 +34,7 @@ import raw_export  # noqa: E402
 import transparent  # noqa: E402
 import headshot_status  # noqa: E402
 import style_thumbs  # noqa: E402
+import app_settings  # noqa: E402
 
 PORT = int(os.environ.get("TASTE_APP_PORT", "8799"))
 PAGE = Path(__file__).with_name("taste_app.html")
@@ -98,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path in ("/", "/v6"):
             page_file = PAGE_V6 if url.path == "/v6" else PAGE
-            page = page_file.read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
+            page = page_file.read_text(encoding="utf-8").replace("__TOKEN__", TOKEN).replace("__THEME__", app_settings.get()["theme"])
             body = page.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -209,6 +210,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "message": str(exc)})
         elif url.path == "/api/history":
             self._json(200, {"runs": generate.history()})
+        elif url.path == "/api/settings":
+            self._json(200, app_settings.get())
         elif url.path == "/api/thumbs":
             self._json(200, style_thumbs.overview())
         elif url.path == "/api/feedback":
@@ -244,6 +247,8 @@ class Handler(BaseHTTPRequestHandler):
             data = self._body()
             if self.path == "/api/taste/policy":
                 return self._json(200, taste.set_policy(data.get("key", ""), data.get("policy", "unset")))
+            if self.path == "/api/settings":
+                return self._json(200, app_settings.set_theme(data.get("theme", "")))
             if self.path == "/api/thumbs":
                 return self._json(200, style_thumbs.set_thumb(data.get("slug", ""), data.get("key", "")))
             if self.path == "/api/thumbs/latest":

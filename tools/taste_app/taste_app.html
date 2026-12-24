@@ -1,21 +1,21 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en" data-theme="__THEME__"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Squiggy</title>
 <meta name="description" content="Squiggy: a local, hand-drawn image studio. Generate, rate and curate monochrome ink drawings on this machine.">
 <meta name="theme-color" content="#f5f3ee">
 <link rel="icon" href="/assets/squiggy-favicon.png" type="image/png">
 <style>
+@font-face{font-family:'Architects Daughter';src:url('/static/fonts/ArchitectsDaughter-Regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
+header h1,h2{font-family:'Architects Daughter',system-ui,sans-serif;font-weight:400 !important}
 :root{
   --bg:#f5f3ee; --card:#fffdf8; --ink:#1c1917; --ink2:#57534e; --faint:#8a857c;
   --line:#e3ded2; --line2:#d6d0c2; --accent:#1c1917; --ok:#2e7d4f; --bad:#b3382e;
   --sel:#f3ead3; --shadow:0 1px 2px rgba(28,25,23,.05),0 10px 30px rgba(28,25,23,.07);
   --radius:20px; --pill:999px;
 }
-@media (prefers-color-scheme:dark){
-  :root{--bg:#161513;--card:#221f1b;--ink:#f2efe7;--ink2:#b8b2a6;--faint:#8a857c;
-    --line:#3a362e;--line2:#4a463c;--accent:#f2efe7;--sel:#3a3320;
-    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.35)}
-}
+[data-theme="dark"]{--bg:#161513;--card:#1f1d1a;--ink:#eeeae2;--ink2:#a39e95;--faint:#8a857c;
+  --line:#3a362e;--line2:#4a463c;--accent:#eeeae2;--sel:#3a3320;--ok:#57a773;--bad:#e0766b;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.35);color-scheme:dark}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
@@ -24,7 +24,7 @@ body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Sego
 header{position:sticky;top:0;z-index:20;display:flex;gap:10px;align-items:center;flex-wrap:wrap;
   padding:10px 22px;background:rgba(245,243,238,.78);backdrop-filter:blur(16px) saturate(1.4);
   -webkit-backdrop-filter:blur(16px) saturate(1.4);border-bottom:1px solid var(--line)}
-@media (prefers-color-scheme:dark){header{background:rgba(22,21,19,.78)}}
+[data-theme="dark"] header{background:rgba(22,21,19,.78)}
 header h1{font-size:19px;font-weight:700;letter-spacing:-.02em;margin:0;margin-right:auto}
 header h1 .sub{display:block;font-size:11.5px;font-weight:500;color:var(--faint);letter-spacing:.02em}
 nav{display:flex;gap:4px;flex-wrap:wrap}
@@ -80,7 +80,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink2);bo
 .tag{font-size:11px;font-weight:700;border-radius:var(--pill);padding:2px 9px;display:inline-block}
 .tag.free{background:#dbe8f7;color:#274b73}.tag.exclude{background:#f5d6d6;color:#7c2119}.tag.unset{background:#e9e5db;color:var(--ink2)}
 .flag{color:#8a5a00;font-weight:600;font-size:12.5px;margin-top:4px}
-@media (prefers-color-scheme:dark){.flag{color:#e0aa3e}}
+[data-theme="dark"] .flag{color:#e0aa3e}
 .compare{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .compare img{width:100%;max-height:68vh;object-fit:contain;background:#e9e5db;border-radius:14px}
 @media (max-width:700px){.compare{grid-template-columns:1fr}}
@@ -120,7 +120,7 @@ header h1{display:flex;align-items:center}
 body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
   background-image:url(/assets/pattern-07-stars-symbols.webp),url(/assets/pattern-10-random-doodle-mix.webp);
   background-size:340px 340px,520px 520px;background-position:0 0,180px 240px;background-repeat:repeat;opacity:.08}
-@media (prefers-color-scheme:dark){body::before{filter:invert(1);opacity:.06}}
+[data-theme="dark"] body::before{filter:invert(1);opacity:.06}
 nav a[aria-current="true"]{background:var(--ink);color:var(--bg)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 /* checkerboard shows transparency; bulk + transparent sections */
@@ -163,12 +163,30 @@ details.howto li{margin-bottom:6px}
 
 .studio-tray .sf.on{outline:2px solid rgba(179,137,0,.6)}
 .studio-tray .sf .kind{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+
+/* Dark theme (Settings > Appearance): fix the few light colours that were hard-coded */
+[data-theme="dark"] .hero img{background:#2a2620}
+[data-theme="dark"] #memPanel{color:#eeeae2}
+[data-theme="dark"] #memPanel .btn:not(.ghost){background:#8a5a25;color:#fff;border-color:#8a5a25}
+[data-theme="dark"] #memPanel .btn.ghost{color:#eeeae2;border-color:#6b5a40;background:rgba(255,255,255,.06)}
+[data-theme="dark"] #memPanel .btn.ghost:hover{background:rgba(255,255,255,.12)}
+[data-theme="dark"] .tile .thumb{background:#2a2620}
+[data-theme="dark"] .tag.free{background:#1d3550;color:#b9d3f0}
+[data-theme="dark"] .tag.exclude{background:#4a1f1c;color:#f2b8b2}
+[data-theme="dark"] .tag.unset{background:#2a2620;color:#a39e95}
+[data-theme="dark"] .compare img{background:#2a2620}
+[data-theme="dark"] .checker{background:conic-gradient(#2a2620 25%,#1f1d1a 0 50%,#2a2620 0 75%,#1f1d1a 0) 0 0/22px 22px}
+[data-theme="dark"] .pill.done{background:#1f3d2a;color:#bfe6cc}
+[data-theme="dark"] .pill.failed,[data-theme="dark"] .pill.error{background:#4a1f1c;color:#f2b8b2}
+[data-theme="dark"] .tlist .tile .thumb{background:repeating-conic-gradient(#2a2620 0 25%,#1f1d1a 0 50%) 0 0/18px 18px}
+[data-theme="dark"] .studio-tray .sf img{background:repeating-conic-gradient(#2a2620 0 25%,#1f1d1a 0 50%) 0 0/16px 16px}
+[data-theme="dark"] .btn.ghost{color:var(--ink)}
 </style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
   <h1><img class="logo" src="/assets/squiggy-logo.png" alt="" width="34" height="34"><span>Squiggy<span class="sub">Deandos image studio · local · hand-drawn</span></span></h1>
   <span id="counts" class="hint"></span>
-  <nav><a href="#generate">Generate</a><a href="#curate">Curate</a><a href="#gallery">Gallery</a><a href="#bulk">Bulk</a><a href="#training">Training</a><a href="#transparent">Transparent</a><a href="#studio">Patterns</a><a href="#ab">A/B</a><a href="#refs">References</a><a href="#export">Export</a></nav>
+  <nav><a href="#generate">Generate</a><a href="#curate">Curate</a><a href="#gallery">Gallery</a><a href="#bulk">Bulk</a><a href="#refs">References</a><a href="#export">Export</a></nav>
 </header>
 <main id="main">
 
@@ -302,7 +320,7 @@ details.howto li{margin-bottom:6px}
   <div id="bDetail"></div>
 </div>
 
-<div class="card" id="training">
+<div class="card" id="training" style="display:none">
   <p class="eyebrow">Training</p><h2>Headshot training monitor</h2>
   <p class="hint">Live progress for the headshot img2img ladder — the owner's portrait iterations from their own reference photos. One generator job at a time: check here before starting a batch, and never start a second copy of a running job. Rate each candidate in Curate: 👍 only if it is both recognisably the owner <i>and</i> friendly (big closed-mouth smile, relaxed eyes, not scary); add a note for anything that looks off.</p>
   <div class="row"><span id="tmPill" class="pill pending">idle</span><span id="tmSummary" class="hint">Loading…</span>
@@ -314,7 +332,7 @@ details.howto li{margin-bottom:6px}
   <details class="howto"><summary>Runner log (recent)</summary><div id="tmLog" class="logbox">Loading…</div></details>
 </div>
 
-<div class="card" id="transparent">
+<div class="card" id="transparent" style="display:none">
   <p class="eyebrow">Website assets</p><h2>Transparent background</h2>
   <p class="hint">Turns a finished image into a PNG with the paper or background removed, ready to place on the website. <b>Ink on paper</b> (best for our drawings) keeps the dark ink and grey shading and clears the paper; the colour stays ink. <b>AI cutout</b> (for photos or busy backgrounds) is slower, roughly 10 to 60 seconds. <b>Crop to content</b> trims empty edges. Files go to <code>Documents/Deandos/transparent/</code>; nothing is uploaded.</p>
   <div class="row" style="margin:10px 0">
@@ -333,7 +351,7 @@ details.howto li{margin-bottom:6px}
   <div id="tList" class="gal-grid tlist"></div>
 </div>
 
-<div class="card" id="studio">
+<div class="card" id="studio" style="display:none">
   <p class="eyebrow">Repeating patterns</p><h2>Pattern Studio</h2>
   <p class="hint">Make a background that repeats seamlessly, like wallpaper or a website background, from figures you have already approved. You choose which figures to use, how many appear on one square tile, and where they sit. Nothing is redrawn: each figure is kept as generated. Anything that crosses a tile edge continues on the opposite side, so the repeat has no visible join.</p>
   <details class="howto" open>
@@ -428,7 +446,7 @@ details.howto li{margin-bottom:6px}
   </div>
 </div>
 
-<div class="card" id="ab">
+<div class="card" id="ab" style="display:none">
   <p class="eyebrow">Decide</p><h2>A/B: which one is closer to what you want?</h2>
   <p class="hint">Pick the better image. <kbd>←</kbd> left is better, <kbd>→</kbd> right is better, <kbd>S</kbd> skip. The loser is marked 👎.</p>
   <div class="row"><button class="btn" onclick="abNext()">Next pair</button><span id="abStatus" class="hint"></span></div>

@@ -41,6 +41,7 @@ import source_tags  # noqa: E402
 import pairs  # noqa: E402
 import critic_flags  # noqa: E402
 import upscale  # noqa: E402
+import own_model  # noqa: E402
 
 
 def export_upscaled(key: str) -> dict:
@@ -258,6 +259,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"runs": generate.history()})
         elif url.path == "/api/settings":
             self._json(200, app_settings.get())
+        elif url.path == "/api/own-model/status":
+            self._json(200, own_model.status())
         elif url.path == "/api/references/archive":
             keys = taste.archive_keys()
             self._json(200, {"keys": keys, "count": len(keys), "added": list(taste.provided_index().keys())})
@@ -329,6 +332,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.add_upload(data.get("name", "image"), raw))
             if self.path == "/api/references/from-archive":
                 return self._json(200, taste.add_from_archive(data.get("key", "")))
+            if self.path == "/api/own-model/add":
+                try:
+                    return self._json(200, own_model.add_from_upload(data.get("name", "image"), data.get("data", ""), data.get("declared_own") is True))
+                except (ValueError, TypeError) as exc:
+                    return self._json(200, {"ok": False, "message": str(exc) or "could not read that file"})
+            if self.path == "/api/own-model/start":
+                return self._json(200, own_model.start_training())
             if self.path == "/api/upscale/export":
                 return self._json(200, export_upscaled(str(data.get("key", ""))))
             if self.path == "/api/critic/flag":

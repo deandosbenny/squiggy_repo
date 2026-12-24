@@ -93,7 +93,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <a id="navSettings" href="#settings">Settings</a>
     <div class="sep"></div>
     <a class="later">Refine (later)</a>
-    <a class="later">My model (later)</a>
+    <a href="#mymodel">My model</a>
   </nav>
   <div class="foot">GPU ready · one job at a time<br>Local only · nothing uploaded</div>
 </aside>
@@ -471,7 +471,7 @@ async function fillPicker(pick,slug){
     pick.appendChild(im);
   });
 }
-const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],bulk:['bulk','Bulk'],refs:['refs','References'],export:['export','Export'],style:['style','Style'],ranker:['ranker-card','Ranker']};
+const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],bulk:['bulk','Bulk'],refs:['refs','References'],export:['export','Export'],style:['style','Style'],ranker:['ranker-card','Ranker'],mymodel:['ownmodel','My model']};
 function route(){
   const h=(location.hash||'#generate').slice(1);
   const settings=h==='settings';

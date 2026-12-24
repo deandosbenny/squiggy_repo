@@ -238,6 +238,30 @@ body.embed{background-image:none}
   <p id="pairStatus" class="hint" style="margin-top:8px"></p>
 </div>
 
+<div class="card" id="ownmodel">
+  <p class="eyebrow">Own model · R3</p><h2>My model</h2>
+  <p class="hint">A personal adapter trained only on your own drawings. Nothing is trained yet: every gate below must be met first. Your generations and the house style are not changed by anything on this page.</p>
+  <p class="hint" id="omRules"></p>
+  <div class="row"><strong id="omCount"></strong></div>
+  <h3>Readiness gates</h3>
+  <ul id="omGates" style="list-style:none;padding:0"></ul>
+  <h3>Add one of your own drawings</h3>
+  <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <input type="text" id="omName" placeholder="name, e.g. chair-sketch" style="width:220px">
+    <label class="hint"><input type="checkbox" id="omOwn"> This is my own drawing or illustration</label>
+    <label class="btn" style="cursor:pointer">Choose image…<input type="file" accept="image/*" id="omFile" style="display:none" onchange="addOwnFile(this)"></label>
+  </div>
+  <p class="hint" id="omMsg"></p>
+  <h3>Recent additions</h3>
+  <ul id="omRecent" class="hint" style="padding-left:18px"></ul>
+  <h3>Feasibility tests</h3>
+  <ul id="omFeas" class="hint" style="padding-left:18px"></ul>
+  <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">
+    <button class="btn" id="omStart" disabled onclick="startOwnTraining()">Start training</button>
+    <span class="hint" id="omStartMsg">Training stays off until every gate above is met.</span>
+  </div>
+</div>
+
 <div class="card" id="style">
   <p class="eyebrow">Look &amp; feel</p><h2>House style</h2>
   <p class="hint">A house style is the text added to every prompt, the looks you switch on, and the words removed from your scene text. Pick a saved style to read its settings in these fields. Press <b>Use this style for new generations</b> to make it active. <b>Save as new house style</b> keeps a named copy you can load again later.</p>
@@ -1338,5 +1362,30 @@ async function toggleArchivePicker(){
     $('refArchive').appendChild(im); });
   $('refMsg').textContent = r.keys.length ? (r.keys.length-added.size)+' archived images available' : 'No archived images.';
 }
+</script>
+<script>
+async function loadOwnModel(){
+  const s=await get('/api/own-model/status');
+  $('omCount').textContent=`${s.count} of ${s.target} own examples`;
+  $('omRules').textContent=s.rules.join(' ');
+  $('omGates').innerHTML=s.gates.map(g=>`<li>${g.ok?'✓':'○'} ${esc(g.name)} <span class="hint">· ${esc(g.detail)}</span></li>`).join('');
+  $('omRecent').innerHTML=s.recent.length?s.recent.map(r=>`<li>${esc(r.name)} · ${esc(r.added)}</li>`).join(''):'<li>None yet.</li>';
+  $('omFeas').innerHTML=Object.entries(s.feasibility).map(([k,v])=>`<li>${esc(k)}: ${esc(v)}</li>`).join('');
+  $('omStart').disabled=!s.can_train;
+}
+async function addOwnFile(input){
+  const f=input.files[0]; if(!f) return;
+  if(!$('omOwn').checked){ $('omMsg').textContent='Tick the box first: confirm this is your own work.'; input.value=''; return; }
+  $('omMsg').textContent='Adding…';
+  const reader=new FileReader();
+  reader.onload=async()=>{
+    const r=await api('/api/own-model/add',{name:$('omName').value||f.name,data:reader.result,declared_own:true});
+    $('omMsg').textContent=r.message||(r.ok?'Added.':'Not added.');
+    input.value=''; await loadOwnModel();
+  };
+  reader.readAsDataURL(f);
+}
+async function startOwnTraining(){ const r=await api('/api/own-model/start',{}); $('omStartMsg').textContent=r.message||''; }
+if($('ownmodel')) loadOwnModel();
 </script>
 </body></html>

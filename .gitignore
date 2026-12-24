@@ -1,2 +1,15 @@
 manager.config.json
 __pycache__/
+
+# Squiggy private data: never commit (taste store, archives, tokens, weights)
+**/taste/
+**/4-Bluesky-reference/
+**/Squiggy Raw Generations/
+**/benchmark/
+bluesky.car
+*.car
+**/token
+taste-app/token
+*.gguf
+*.safetensors
+**/benchmark/

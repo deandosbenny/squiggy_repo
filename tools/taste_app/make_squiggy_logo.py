@@ -66,7 +66,7 @@ def main(argv=None):
     favicon.save(ASSETS / "squiggy-favicon-transparent.png")
 
     ICON_PATH.parent.mkdir(parents=True, exist_ok=True)
-    opaque.save(ICON_PATH)  # opaque paper version: readable on any panel or wallpaper
+    master.resize((512, 512), Image.LANCZOS).save(ICON_PATH)  # desktop icon: same transparent image as the in-app logo
     print(f"saved logo assets in {ASSETS} and desktop icon at {ICON_PATH} (source: {source})")
 
 

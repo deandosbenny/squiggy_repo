@@ -2,6 +2,7 @@
 <html lang="en" data-theme="__THEME__"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Squiggy · Generate (v6)</title>
+<link rel="icon" href="/assets/squiggy-favicon.png" type="image/png">
 <style>
 @font-face{font-family:'Architects Daughter';src:url('/static/fonts/ArchitectsDaughter-Regular.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap}
 :root{--bg:#EEEDE9;--surface:#FBFAF7;--ink:#1F1E1C;--muted:#6E6A63;--line:rgba(31,30,28,.12);--dark:#1F1E1C;--on-dark:#FBFAF7;--field:#FFFFFF;--accent:#7A2E2A;--accent-ink:#FBFAF7;--placeholder:#9A958C;--term-bg:#1F1E1C;--term-ink:#E9E4D8;--r-card:14px;--r-btn:10px;--s1:8px;--s2:16px;--s3:24px;color-scheme:light}
@@ -11,6 +12,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans
 aside.rail{background:var(--surface);border-right:1px solid var(--line);padding:var(--s2);display:flex;flex-direction:column;gap:2px;overflow:auto}
 .brand{font:400 22px/1.2 'Architects Daughter',Georgia,serif;margin:0 0 var(--s2)}
 .brand small{display:block;font:12px system-ui,sans-serif;color:var(--muted)}
+.brand img{width:34px;height:34px;vertical-align:-8px;border-radius:6px;margin-right:2px}
+[data-theme="dark"] .brand .logo-on-light{display:none}
+html:not([data-theme="dark"]) .brand .logo-on-dark{display:none}
 .nav a{display:block;padding:7px 10px;border-radius:var(--r-btn);color:var(--muted);text-decoration:none;font-size:14px}
 .nav a.on{background:var(--bg);color:var(--ink);font-weight:600}
 .nav .sep{height:1px;background:var(--line);margin:8px 0}
@@ -84,7 +88,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 </style></head>
 <body>
 <aside class="rail">
-  <h2 class="brand">Squiggy<small>local image studio</small></h2>
+  <h2 class="brand"><img class="logo-on-light" src="/assets/squiggy-logo-transparent.png" alt="" width="34" height="34"><img class="logo-on-dark" src="/assets/squiggy-logo-transparent-light.png" alt="" width="34" height="34">Squiggy<small>local image studio</small></h2>
   <nav class="nav">
     <a class="on" id="navGen" href="#generate">Generate</a>
     <a href="#curate">Curate</a>

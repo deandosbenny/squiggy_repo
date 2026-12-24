@@ -1,84 +1,73 @@
 #!/usr/bin/env python3
-"""Squiggy logo: the star doodle (8 sharp points, one shaded oval eye, small smile) drawn as hand-drawn ink
-with the app's own hand-finish (wobble, grain, paper). Deterministic: same input -> same logo.
+"""Squiggy logo: the owner's robot drawing (isolated from run 20261224T101119), chosen 2026-12-24.
 
-Local-only, no model needed. Output: assets/squiggy-logo.png (512 px) and squiggy-favicon.png (64 px).
-A generated (diffusion) variant was tried first and did not match the reference shape reliably.
+Builds all logo assets from the transparent isolated PNG: trims to the drawing, pads it onto a
+square transparent canvas, and derives the opaque paper version, the cream-on-transparent light
+version, 64px favicons, and the desktop icon (~/.local/share/icons/squiggy.png).
+Replaces the earlier procedural star logo (kept in taste/archive/logo-backup-20261224 and git history).
+
+Usage: python3 make_squiggy_logo.py [source.png]
 """
-import math, pathlib, random, sys
-from PIL import Image, ImageDraw, ImageFilter
+import pathlib
+import sys
+
 import numpy as np
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-import generate  # noqa: E402
+from PIL import Image
 
 ASSETS = pathlib.Path(__file__).resolve().parent / "assets"
-S = 1024  # draw large, downsample for smooth edges
-INK = (34, 30, 28)
+ICON_PATH = pathlib.Path.home() / ".local/share/icons/squiggy.png"
+DEFAULT_SOURCE = (pathlib.Path.home() / "Documents/Deandos/transparent"
+                  / "small-boxy-handheld-console-robot-stretching-20261224t101119-candidate-00.png")
 PAPER = (243, 236, 220)
 
 
-def wobbly(points, rng, amp=5.0, step=10):
-    """Resample a closed polyline with a small hand wobble on each segment."""
-    out = []
-    n = len(points)
-    for i in range(n):
-        (x0, y0), (x1, y1) = points[i], points[(i + 1) % n]
-        length = math.hypot(x1 - x0, y1 - y0)
-        k = max(2, int(length / step))
-        for j in range(k):
-            t = j / k
-            x = x0 + (x1 - x0) * t + rng.uniform(-amp, amp)
-            y = y0 + (y1 - y0) * t + rng.uniform(-amp, amp)
-            out.append((x, y))
-    return out
+def square_pad(im, size=1024, pad=0.07):
+    """Trim transparent margins, then centre on a transparent square canvas with `pad` of breathing room."""
+    im = im.convert("RGBA")
+    bbox = im.getbbox()
+    if bbox:
+        im = im.crop(bbox)
+    scale = (size * (1 - 2 * pad)) / max(im.size)
+    new_size = (max(1, round(im.width * scale)), max(1, round(im.height * scale)))
+    im = im.resize(new_size, Image.LANCZOS)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.alpha_composite(im, ((size - new_size[0]) // 2, (size - new_size[1]) // 2))
+    return canvas
 
 
-def stroke(draw, pts, rng, width):
-    """Draw a closed line as two slightly offset passes, like a retraced pencil/ink line."""
-    for pass_ in range(2):
-        jitter = [(x + rng.uniform(-2.5, 2.5), y + rng.uniform(-2.5, 2.5)) for x, y in pts]
-        draw.line(jitter + [jitter[0]], fill=INK, width=width + (pass_ * 3 - 2) * 0, joint="curve")
+def cream_variant(im):
+    """Cream-ink version for dark backgrounds: paper-coloured lines, alpha from darkness x original alpha."""
+    arr = np.asarray(im.convert("RGBA")).astype(np.float64)
+    gray = arr[..., 0] * 0.299 + arr[..., 1] * 0.587 + arr[..., 2] * 0.114
+    alpha = np.clip((245 - gray) / 210, 0, 1) * (arr[..., 3] / 255)
+    out = np.zeros_like(arr)
+    out[..., 0], out[..., 1], out[..., 2] = PAPER
+    out[..., 3] = alpha * 255
+    return Image.fromarray(out.astype(np.uint8), "RGBA")
 
 
-def main():
-    rng = random.Random(42)
-    img = Image.new("RGB", (S, S), PAPER)
-    d = ImageDraw.Draw(img)
-    cx, cy = S * 0.5, S * 0.52
-    # 8 sharp points, outer radius varies a little, inner radius sharp
-    pts = []
-    for i in range(16):
-        ang = -math.pi / 2 + i * math.pi / 8 + rng.uniform(-0.03, 0.03)
-        r = (S * 0.40 if i % 2 == 0 else S * 0.19) * rng.uniform(0.96, 1.04)
-        pts.append((cx + r * math.cos(ang), cy + r * math.sin(ang)))
-    outline = wobbly(pts, rng, amp=4.0, step=12)
-    stroke(d, outline, rng, width=11)
-    # one shaded oval eye, filled dark with a small highlight
-    ex, ey, ew, eh = cx - 42, cy - 38, 92, 74
-    eye = [(ex + ew * math.cos(t) / 2 + rng.uniform(-2, 2), ey + eh * math.sin(t) / 2 + rng.uniform(-2, 2))
-           for t in [i * 2 * math.pi / 40 for i in range(41)]]
-    d.polygon(eye, fill=INK)
-    d.ellipse([ex + 16, ey - 10, ex + 36, ey + 8], fill=PAPER)  # highlight
-    # smile: a short downward arc under the eye
-    smile = [(cx - 40 + 80 * i / 20, cy + 52 + 16 * math.sin(math.pi * i / 20) + rng.uniform(-1.5, 1.5)) for i in range(21)]
-    d.line(smile, fill=INK, width=12, joint="curve")
-    # downsample for smooth edges, then the house hand-finish (grain, slight wobble, paper)
-    small = img.resize((512, 512), Image.LANCZOS)
-    gray = np.array(small.convert("L"))
-    finished = Image.fromarray(generate._hand_finish(gray, seed=42), mode="RGB")
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    source = pathlib.Path(argv[0]) if argv else DEFAULT_SOURCE
+    if not source.exists():
+        raise SystemExit(f"source image not found: {source}")
+    master = square_pad(Image.open(source), 1024, 0.07)
     ASSETS.mkdir(parents=True, exist_ok=True)
-    finished.save(ASSETS / "squiggy-logo.png")
-    finished.resize((64, 64), Image.LANCZOS).save(ASSETS / "squiggy-favicon.png")
-    # star only, paper removed: the same drawing through the ink-on-paper transparency step
-    import transparent
-    star = transparent.trim(transparent.ink_on_paper(small), pad=24)
-    star.save(ASSETS / "squiggy-logo-transparent.png", optimize=True)
-    star.resize((64, 64), Image.LANCZOS).save(ASSETS / "squiggy-favicon-transparent.png")
-    # cream ink version for dark backgrounds (same star, paper colour as ink)
-    light = transparent.trim(transparent.ink_on_paper(small, PAPER), pad=24)
-    light.save(ASSETS / "squiggy-logo-transparent-light.png", optimize=True)
-    print("saved", ASSETS / "squiggy-logo.png", "and", ASSETS / "squiggy-logo-transparent.png")
+
+    opaque = Image.new("RGB", (512, 512), PAPER)
+    opaque.paste(master.resize((512, 512), Image.LANCZOS), (0, 0), master.resize((512, 512), Image.LANCZOS))
+    opaque.save(ASSETS / "squiggy-logo.png")
+
+    master.save(ASSETS / "squiggy-logo-transparent.png", optimize=True)
+    cream_variant(master).save(ASSETS / "squiggy-logo-transparent-light.png", optimize=True)
+
+    favicon = master.resize((64, 64), Image.LANCZOS)
+    favicon.save(ASSETS / "squiggy-favicon.png")
+    favicon.save(ASSETS / "squiggy-favicon-transparent.png")
+
+    ICON_PATH.parent.mkdir(parents=True, exist_ok=True)
+    opaque.save(ICON_PATH)  # opaque paper version: readable on any panel or wallpaper
+    print(f"saved logo assets in {ASSETS} and desktop icon at {ICON_PATH} (source: {source})")
 
 
 if __name__ == "__main__":

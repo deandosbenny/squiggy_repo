@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+import feature_capture
 import generate
 from deandos_manager import taste
 
@@ -243,6 +244,7 @@ def status(parent_run: str = "", show_hidden: bool = False) -> dict:
     parent = parent_run or (favs[0]["run"] if favs else "")
     return {"favourites": favs, "parent": parent,
             "children": tree(parent, show_hidden) if parent else [],
+            "captures": feature_capture.list_for_parent(parent) if parent else [],
             "bands": {k: {"min": v[0], "max": v[1]} for k, v in BANDS.items()},
             "queue": queue_status(),
             "last_queue": _load_state().get("last_queue", {})}

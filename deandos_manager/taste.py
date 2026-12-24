@@ -135,6 +135,78 @@ def add_candidate_to_provided(key: str) -> dict:
     return {"ok": True, "message": "Kept in References as Provided Context.", "key": new_key}
 
 
+def add_feature_to_provided(key: str, crop=None, note: str = "") -> dict:
+    """Feature capture (R2): save what the owner likes in a favourite -- a cropped region,
+    a note, or both -- into the reference library, with its source.
+
+    crop is [x0, y0, x1, y1] as fractions of the source image, or None for the whole image.
+    The source candidate is never moved or changed. Repeating the same capture returns the
+    existing entry (and updates its note when a new one is given).
+    """
+    import hashlib
+    import io
+    import math
+    from PIL import Image
+    run, _, name = str(key or "").partition("/")
+    if not (RUN_NAME.match(run) and PNG_NAME.match(name)):
+        raise ValueError("unknown candidate")
+    src = CANDS / key
+    if not src.is_file():
+        raise ValueError("unknown candidate")
+    note = " ".join(str(note or "").split())[:500]
+    box = None
+    if crop is not None:
+        if not isinstance(crop, (list, tuple)) or len(crop) != 4:
+            raise ValueError("mark an area of the image first")
+        try:
+            vals = [float(v) for v in crop]
+        except (TypeError, ValueError):
+            raise ValueError("mark an area of the image first") from None
+        if not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in vals):
+            raise ValueError("the marked area must lie inside the image")
+        x0, y0, x1, y1 = vals
+        if x1 <= x0 or y1 <= y0:
+            raise ValueError("mark an area of the image first")
+        box = [round(v, 4) for v in vals]
+    if box is None and not note:
+        raise ValueError("add a note about what you like, or mark an area of the image")
+    raw = src.read_bytes()
+    im = Image.open(io.BytesIO(raw))
+    im.load()
+    im = im.convert("RGB")
+    if box is not None:
+        left = int(box[0] * im.width)
+        upper = int(box[1] * im.height)
+        right = max(left + 1, int(round(box[2] * im.width)))
+        lower = max(upper + 1, int(round(box[3] * im.height)))
+        right, lower = min(right, im.width), min(lower, im.height)
+        if right - left < 16 or lower - upper < 16:
+            raise ValueError("mark a bigger area -- at least a small patch of the image")
+        im = im.crop((left, upper, right, lower))
+        buf = io.BytesIO()
+        im.save(buf, format="PNG")
+        digest = hashlib.sha256(buf.getvalue()).hexdigest()
+    else:
+        digest = hashlib.sha256(raw).hexdigest()
+    im.thumbnail((1600, 1600))
+    new_key = digest[:16] + ".webp"
+    PROVIDED.mkdir(parents=True, exist_ok=True)
+    im.save(PROVIDED / new_key, format="WEBP", quality=90)
+    data = provided_index()
+    existing = data.get(new_key)
+    if existing and existing.get("source") == "feature-capture" and existing.get("original") == key:
+        if note and note != existing.get("note"):
+            existing["note"] = note
+            _save_provided_index(data)
+            return {"ok": True, "message": "Feature capture updated in References.", "key": new_key, "existed": True}
+        return {"ok": True, "message": "That feature capture is already in References.", "key": new_key, "existed": True}
+    data[new_key] = {"tag": PROVIDED_TAG, "source": "feature-capture", "original": key,
+                     "crop": box, "note": note,
+                     "added": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    _save_provided_index(data)
+    return {"ok": True, "message": "Feature saved to References with its source.", "key": new_key, "existed": False}
+
+
 def references():
     """Reference library: only material you have provided (tagged Provided Context). Archived repost images are not listed."""
     provided = provided_index()
@@ -144,7 +216,9 @@ def references():
     for f, meta in sorted(provided.items(), key=lambda kv: kv[1].get("added", ""), reverse=True):
         rows.append({"key": f, "cluster": None, "relation": "provided", "internal_flag": False,
                      "rating": r.get(f, 0), "policy": pol.get(f, "unset"),
-                     "tag": meta.get("tag", PROVIDED_TAG), "source": meta.get("source", "upload")})
+                     "tag": meta.get("tag", PROVIDED_TAG), "source": meta.get("source", "upload"),
+                     "original": meta.get("original", ""), "note": meta.get("note", ""),
+                     "crop": meta.get("crop")})
     return rows
 
 

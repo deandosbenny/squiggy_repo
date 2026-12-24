@@ -44,6 +44,7 @@ import upscale  # noqa: E402
 import own_model  # noqa: E402
 import refine  # noqa: E402
 import image_checks  # noqa: E402
+import feature_capture  # noqa: E402
 
 
 def export_upscaled(key: str) -> dict:
@@ -369,6 +370,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, refine.keep_child(str(data.get("key", ""))))
             if self.path == "/api/refine/hide":
                 return self._json(200, refine.set_hidden(str(data.get("key", "")), bool(data.get("hidden", True))))
+            if self.path == "/api/feature-capture/create":
+                return self._json(200, feature_capture.create(str(data.get("key", "")), data.get("crop"), str(data.get("note", ""))))
             if self.path == "/api/checks/run":
                 return self._json(200, image_checks.run_checks(list(data.get("keys", []))))
             if self.path == "/api/critic/flag":

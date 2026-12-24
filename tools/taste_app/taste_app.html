@@ -203,7 +203,9 @@ body.embed{background-image:none}
 .pair-wait{opacity:.7}
 .rf-grid{display:grid;grid-template-columns:340px 1fr;gap:24px;align-items:start}
 @media (max-width:900px){.rf-grid{grid-template-columns:1fr}}
-.rf-parent-img{width:100%;aspect-ratio:1/1;object-fit:contain;background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.rf-parent-img{width:100%;height:auto;display:block;background:var(--bg);border:1px solid var(--line);border-radius:12px;cursor:crosshair;touch-action:none}
+.rf-imgwrap{position:relative;margin-top:10px}
+.rf-cropbox{position:absolute;border:2px dashed var(--bad);background:rgba(179,56,46,.14);border-radius:4px;pointer-events:none}
 .rf-seg{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .rf-seg .btn.on{background:var(--ok);color:#fff;border-color:transparent}
 .rf-tree{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px}
@@ -254,8 +256,20 @@ body.embed{background-image:none}
     <section>
       <h3 style="margin-top:0">1 · Your favourite (parent)</h3>
       <select id="rfParent" style="width:100%;padding:8px" onchange="loadRefine()"></select>
-      <img id="rfParentImg" class="rf-parent-img" alt="Parent image" style="margin-top:10px">
+      <div class="rf-imgwrap">
+        <img id="rfParentImg" class="rf-parent-img" alt="Parent image" draggable="false">
+        <div id="rfCropBox" class="rf-cropbox" hidden></div>
+      </div>
       <p class="hint" id="rfParentMeta" style="margin-top:8px">Loading favourites…</p>
+      <h3>Capture a feature you like</h3>
+      <p class="hint">Drag on the image to mark the feature, then save. No mark saves the whole image with your note. Saved to References with its source.</p>
+      <input id="rfFeatureNote" style="width:100%;padding:8px" placeholder="What do you like? e.g. wobbly hatching on the roof">
+      <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+        <button class="btn" onclick="rfCapture()">Save feature capture</button>
+        <button class="btn ghost" onclick="rfCropClear()">Clear mark</button>
+      </div>
+      <p class="hint" id="rfCaptureMsg"></p>
+      <div id="rfCaptures"></div>
     </section>
     <section>
       <h3 style="margin-top:0">2 · How far to change it</h3>
@@ -766,6 +780,8 @@ function render(){const cl=$('fCluster').value, pol=$('fPolicy').value;
   const hidden = refs.length - 16;
   $('refsGrid').innerHTML=displayed.map(x=>`<div class="tile"><img class="thumb" loading="lazy" title="Click to expand" onclick="openLightSrc(this.src,'Reference · '+this.alt)" src="/api/taste/image?kind=ref&key=${encodeURIComponent(x.key)}" alt="${esc(x.key)}">
     <div class="tile-body"><span class="tag ${x.policy}">${x.policy}</span> <span class="tag provided">Provided Context</span>
+    ${x.original?`<div class="hint" style="margin-top:6px">from ${esc(x.original)}${x.source==='feature-capture'?' · feature capture':x.source==='refine-keep'?' · kept from Refine':''}</div>`:''}
+    ${x.note?`<div class="hint" style="margin-top:4px">&ldquo;${esc(x.note)}&rdquo;</div>`:''}
     <div class="row" style="margin-top:8px"><button class="btn ghost ${x.rating>0?'on':''}" onclick="rate('${esc(x.key)}',${x.rating>0?0:1},'ref')">👍</button><button class="btn ghost ${x.rating<0?'bad':''}" onclick="rate('${esc(x.key)}',${x.rating<0?0:-1},'ref')">👎</button></div>
     <div class="row" style="margin-top:6px"><button class="btn ghost free ${x.policy==='free'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='free'?'unset':'free'}')">Free</button><button class="btn ghost excl ${x.policy==='exclude'?'on':''}" onclick="policy('${esc(x.key)}','${x.policy==='exclude'?'unset':'exclude'}')">Exclude</button></div></div></div>`).join('')||'<span class="hint">Nothing matches these filters.</span>';
   // Add scroll indicator if there are more references
@@ -1501,6 +1517,9 @@ function rfRender(s){
   $('rfParentImg').src=fav?fav.url:'';
   $('rfParentMeta').textContent=fav?`Run ${fav.run} · seed ${fav.seed??'—'} · size ${fav.size||'—'}${fav.context?' · '+fav.context:''}`:'No parent selected.';
   $('rfTreeParent').textContent=s.parent||'—';
+  RF.favs=favs;
+  if(s.parent!==RF.parent){ RF.parent=s.parent; RF_CROP=null; rfHideBox(); }
+  $('rfCaptures').innerHTML=(s.captures||[]).length?'<h3>Captured from this favourite</h3>'+s.captures.map(c=>`<div class="critic-row"><img src="${esc(c.url)}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line);cursor:pointer" onclick="openLightSrc('${esc(c.url)}','Feature capture · ${esc(c.original)}')"><span>${esc(c.note||'Whole image')}${c.crop?` <span class="hint">· marked area ${Math.round(c.crop[0]*100)}%,${Math.round(c.crop[1]*100)}% → ${Math.round(c.crop[2]*100)}%,${Math.round(c.crop[3]*100)}%</span>`:''}</span></div>`).join('') : '';
   const kids=s.children||[];
   $('rfTree').innerHTML=kids.length?kids.map((c,i)=>`<div class="tile rf-tile">
     ${c.exists?`<img src="${esc(c.url)}" alt="Child ${i+1}" onclick="openLightSrc('${esc(c.url)}','Child of ${esc(s.parent)} · strength ${c.strength}')">`:'<p class="hint">Image not ready yet.</p>'}
@@ -1535,6 +1554,47 @@ async function rfStart(){
 async function rfRate(key,val){ const r=await api('/api/taste/rate',{kind:'cand',key,value:val}); if(!r.ok)alert(r.message||'Not saved.'); loadRefine(); }
 async function rfKeep(key){ const r=await api('/api/refine/keep',{key}); $('rfMsg').textContent=r.message||''; loadRefine(); }
 async function rfHide(key,hidden){ const r=await api('/api/refine/hide',{key,hidden}); $('rfMsg').textContent=r.message||''; loadRefine(); }
-if($('refine')){ rfSyncBand(); loadRefine(); }
+let RF_CROP=null, rfDrag=null;
+function rfHideBox(){ const b=$('rfCropBox'); if(b) b.hidden=true; }
+function rfBoxPaint(a,b){
+  const box=$('rfCropBox'); if(!box) return;
+  const x0=Math.min(a[0],b[0]), y0=Math.min(a[1],b[1]), x1=Math.max(a[0],b[0]), y1=Math.max(a[1],b[1]);
+  box.hidden=false; box.style.left=(x0*100)+'%'; box.style.top=(y0*100)+'%';
+  box.style.width=((x1-x0)*100)+'%'; box.style.height=((y1-y0)*100)+'%';
+}
+function rfInitCrop(){
+  const img=$('rfParentImg'); if(!img) return;
+  const rel=e=>{ const r=img.getBoundingClientRect(); const cl=v=>Math.max(0,Math.min(1,v));
+    return [cl((e.clientX-r.left)/r.width), cl((e.clientY-r.top)/r.height)]; };
+  img.addEventListener('pointerdown',e=>{ rfDrag=rel(e); try{img.setPointerCapture(e.pointerId);}catch(_){} rfBoxPaint(rfDrag,rfDrag); e.preventDefault(); });
+  img.addEventListener('pointermove',e=>{ if(rfDrag) rfBoxPaint(rfDrag,rel(e)); });
+  const up=e=>{
+    if(!rfDrag) return;
+    const b=rel(e);
+    const x0=Math.min(rfDrag[0],b[0]), y0=Math.min(rfDrag[1],b[1]), x1=Math.max(rfDrag[0],b[0]), y1=Math.max(rfDrag[1],b[1]);
+    rfDrag=null;
+    if(x1-x0>=0.02 && y1-y0>=0.02){
+      RF_CROP=[x0,y0,x1,y1];
+      $('rfCaptureMsg').textContent=`Marked area ${Math.round(x0*100)}%,${Math.round(y0*100)}% → ${Math.round(x1*100)}%,${Math.round(y1*100)}%. Press Save feature capture.`;
+    } else {
+      RF_CROP=null; rfHideBox();
+      $('rfCaptureMsg').textContent='No area marked — saving will use the whole image with your note.';
+    }
+  };
+  img.addEventListener('pointerup',up);
+  img.addEventListener('pointercancel',()=>{ rfDrag=null; });
+}
+function rfCropClear(){ RF_CROP=null; rfHideBox(); $('rfCaptureMsg').textContent='Mark cleared — saving will use the whole image with your note.'; }
+async function rfCapture(){
+  const fav=(RF.favs||[]).find(f=>f.run===$('rfParent').value);
+  if(!fav){ $('rfCaptureMsg').textContent='Pick a favourite first.'; return; }
+  const note=$('rfFeatureNote').value.trim();
+  if(!RF_CROP && !note){ $('rfCaptureMsg').textContent='Drag to mark an area, or write a note about what you like.'; return; }
+  $('rfCaptureMsg').textContent='Saving…';
+  const r=await api('/api/feature-capture/create',{key:fav.key,crop:RF_CROP,note});
+  $('rfCaptureMsg').textContent=r.message||(r.ok?'Saved.':'Not saved.');
+  if(r.ok){ RF_CROP=null; rfHideBox(); loadRefine(); }
+}
+if($('refine')){ rfSyncBand(); rfInitCrop(); loadRefine(); }
 </script>
 </body></html>

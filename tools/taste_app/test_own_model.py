@@ -19,7 +19,7 @@ def _png(seed=1):
     return buf.getvalue()
 
 
-class OwnModelTests(unittest.TestCase):
+class _Setup:
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
@@ -28,14 +28,18 @@ class OwnModelTests(unittest.TestCase):
         own_model.IMAGES = own_model.DATASET / "images"
         own_model.MANIFEST = own_model.DATASET / "manifest.jsonl"
         own_model.STATUS = root / "own_model_status.json"
+        self._drop = own_model.DROP
+        own_model.DROP = root / "drop-here"
         self.mem = mock.patch("critic_flags._memory_safe", return_value=True)
         self.mem.start()
 
     def tearDown(self):
         self.mem.stop()
         own_model.DATASET, own_model.IMAGES, own_model.MANIFEST, own_model.STATUS = self._saved
+        own_model.DROP = self._drop
         self.tmp.cleanup()
 
+class OwnModelTests(_Setup, unittest.TestCase):
     def test_refuses_without_declaration(self):
         with self.assertRaises(ValueError):
             own_model.add_example("chair", _png(), declared_own=False)
@@ -73,6 +77,36 @@ class OwnModelTests(unittest.TestCase):
     def test_bad_feasibility_values_are_ignored(self):
         own_model.STATUS.write_text(json.dumps({"feasibility": {"fits_6gb": "maybe"}}), encoding="utf-8")
         self.assertEqual(own_model._status_file()["feasibility"]["fits_6gb"], "not tested")
+
+
+class DropFolderTests(_Setup, unittest.TestCase):
+    def test_folder_import_copies_new_images_and_keeps_originals(self):
+        own_model._ensure_drop()
+        (own_model.DROP / "a.png").write_bytes(_png(5))
+        (own_model.DROP / "b.jpg").write_bytes(b"not a jpeg")
+        (own_model.DROP / "notes.txt").write_text("ignore me", encoding="utf-8")
+        self.assertEqual(own_model.status()["folder"]["waiting"], 1)
+        r = own_model.scan_folder(True)
+        self.assertEqual(r["added"], 1)
+        self.assertEqual(len(own_model.examples()), 1)
+        self.assertTrue((own_model.DROP / "a.png").exists(), "original must stay in the folder")
+        self.assertEqual(own_model.status()["folder"]["waiting"], 0)
+
+    def test_folder_import_is_idempotent(self):
+        own_model._ensure_drop()
+        (own_model.DROP / "a.png").write_bytes(_png(6))
+        own_model.scan_folder(True)
+        again = own_model.scan_folder(True)
+        self.assertEqual(again["added"], 0)
+        self.assertEqual(len(own_model.examples()), 1)
+
+    def test_folder_import_needs_the_declaration(self):
+        with self.assertRaises(ValueError):
+            own_model.scan_folder(False)
+
+    def test_readme_is_written_for_the_owner(self):
+        own_model._ensure_drop()
+        self.assertIn("own drawings", (own_model.DROP / "README.txt").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

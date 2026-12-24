@@ -20,6 +20,14 @@ from PIL import Image
 
 from deandos_manager import taste
 
+DROP = Path.home() / "Documents/Deandos/own-model/drop-here"
+DROP_NOTE = (
+    "Put only your own drawings and illustrations in this folder.\n"
+    "Then open Squiggy > My model and press 'Import from this folder', after ticking the box that confirms they are your own work.\n"
+    "Importing copies each image into the dataset. Files here are never moved or deleted by Squiggy.\n"
+    "Accepted: PNG, JPG, JPEG, WEBP. Up to 15 MB each.\n"
+)
+DROP_TYPES = (".png", ".jpg", ".jpeg", ".webp")
 DATASET = Path.home() / "Documents/Deandos/own-model/dataset"
 IMAGES = DATASET / "images"
 MANIFEST = DATASET / "manifest.jsonl"
@@ -81,6 +89,59 @@ def add_example(name: str, raw: bytes, declared_own: bool) -> dict:
     return {"ok": True, "message": f"Added to your dataset ({len(examples())} of {TARGET}).", "sha": sha}
 
 
+def _ensure_drop() -> None:
+    DROP.mkdir(parents=True, exist_ok=True)
+    note = DROP / "README.txt"
+    if not note.exists():
+        note.write_text(DROP_NOTE, encoding="utf-8")
+
+
+def _is_picture(raw: bytes) -> bool:
+    try:
+        Image.open(io.BytesIO(raw)).load()
+        return True
+    except Exception:
+        return False
+
+
+def _waiting() -> list:
+    """Images in the drop folder that are not yet in the dataset (by checksum)."""
+    if not DROP.exists():
+        return []
+    have = {row.get("sha") for row in examples()}
+    out = []
+    for f in sorted(DROP.iterdir()):
+        if f.is_file() and f.suffix.lower() in DROP_TYPES:
+            try:
+                raw = f.read_bytes()
+            except OSError:
+                continue
+            sha = hashlib.sha256(raw).hexdigest()
+            if sha in have or not _is_picture(raw):
+                continue
+            out.append((f, raw, sha))
+    return out
+
+
+def scan_folder(declared_own: bool) -> dict:
+    """Import every new image from the drop folder. Originals stay where they are."""
+    if declared_own is not True:
+        raise ValueError("Tick the box to confirm these are your own drawings or illustrations.")
+    _ensure_drop()
+    added, skipped = 0, []
+    for f, raw, _ in _waiting():
+        try:
+            result = add_example(f.name, raw, declared_own=True)
+            if result["message"].startswith("Added"):
+                added += 1
+            else:
+                skipped.append(f.name)
+        except ValueError as exc:
+            skipped.append(f"{f.name} ({exc})")
+    return {"ok": True, "added": added, "skipped": skipped,
+            "message": f"Imported {added} from the folder." + (f" Skipped {len(skipped)}." if skipped else "")}
+
+
 def gates() -> list:
     from critic_flags import _memory_safe
     status = _status_file()
@@ -101,7 +162,9 @@ def gates() -> list:
 def status() -> dict:
     g = gates()
     recent = [{"name": r.get("name", ""), "added": r.get("added", "")} for r in examples()][-12:]
+    _ensure_drop()
     return {"count": len(examples()), "target": TARGET, "gates": g,
+            "folder": {"path": str(DROP), "waiting": len(_waiting())},
             "can_train": all(x["ok"] for x in g), "recent": recent,
             "feasibility": _status_file()["feasibility"],
             "rules": ["Only your own drawings and illustrations are training inputs. Each one needs your declaration.",

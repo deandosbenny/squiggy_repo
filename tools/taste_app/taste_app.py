@@ -337,6 +337,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, own_model.add_from_upload(data.get("name", "image"), data.get("data", ""), data.get("declared_own") is True))
                 except (ValueError, TypeError) as exc:
                     return self._json(200, {"ok": False, "message": str(exc) or "could not read that file"})
+            if self.path == "/api/own-model/scan":
+                try:
+                    return self._json(200, own_model.scan_folder(data.get("declared_own") is True))
+                except ValueError as exc:
+                    return self._json(200, {"ok": False, "message": str(exc)})
             if self.path == "/api/own-model/start":
                 return self._json(200, own_model.start_training())
             if self.path == "/api/upscale/export":

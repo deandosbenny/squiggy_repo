@@ -252,6 +252,13 @@ body.embed{background-image:none}
     <label class="btn" style="cursor:pointer">Choose image…<input type="file" accept="image/*" id="omFile" style="display:none" onchange="addOwnFile(this)"></label>
   </div>
   <p class="hint" id="omMsg"></p>
+  <h3>Drop folder</h3>
+  <p class="hint">Place your own images in this folder, then import them. Originals stay where they are; Squiggy only copies.</p>
+  <p class="hint"><code id="omFolder"></code> · <span id="omWaiting"></span></p>
+  <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button class="btn" onclick="scanOwnFolder()">Import from this folder</button>
+    <span class="hint" id="omScanMsg"></span>
+  </div>
   <h3>Recent additions</h3>
   <ul id="omRecent" class="hint" style="padding-left:18px"></ul>
   <h3>Feasibility tests</h3>
@@ -1372,6 +1379,15 @@ async function loadOwnModel(){
   $('omRecent').innerHTML=s.recent.length?s.recent.map(r=>`<li>${esc(r.name)} · ${esc(r.added)}</li>`).join(''):'<li>None yet.</li>';
   $('omFeas').innerHTML=Object.entries(s.feasibility).map(([k,v])=>`<li>${esc(k)}: ${esc(v)}</li>`).join('');
   $('omStart').disabled=!s.can_train;
+  $('omFolder').textContent=s.folder.path;
+  $('omWaiting').textContent=s.folder.waiting+' waiting to import';
+}
+async function scanOwnFolder(){
+  if(!$('omOwn').checked){ $('omScanMsg').textContent='Tick the box first: confirm these are your own work.'; return; }
+  $('omScanMsg').textContent='Importing…';
+  const r=await api('/api/own-model/scan',{declared_own:true});
+  $('omScanMsg').textContent=r.message||'';
+  await loadOwnModel();
 }
 async function addOwnFile(input){
   const f=input.files[0]; if(!f) return;

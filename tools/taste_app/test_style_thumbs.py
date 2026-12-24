@@ -23,7 +23,11 @@ class StyleThumbTests(unittest.TestCase):
     def test_overview_marks_the_active_style(self):
         data = style_thumbs.overview()
         self.assertIn("styles", data)
-        self.assertEqual(data["active_slug"], "cozy-cosmic-horror-v5-graphite-pencil-only")
+        import generate
+        import presets
+        active_name = generate.load_style().get("style_name")
+        expected = next((p["slug"] for p in presets.list_presets() if p["name"] == active_name), None)
+        self.assertEqual(data["active_slug"], expected)
 
 
 if __name__ == "__main__":

@@ -448,6 +448,11 @@ body.embed{background-image:none}
     <span id="galSelCount" class="hint"></span>
   </div>
   <div id="isoBox" class="iso-box" style="display:none"></div>
+  <div id="galPatternsWrap" class="hidden" style="margin-bottom:14px">
+    <h3 style="margin-top:0">Saved patterns <span class="tag provided">User pattern</span></h3>
+    <p class="hint">Pattern tiles and pattern figures you created in Pattern Studio. Click to enlarge.</p>
+    <div id="galPatterns" class="gal-grid" style="max-height:340px;overflow:auto"></div>
+  </div>
   <div id="galGrid" class="gal-grid"></div>
 </div>
 
@@ -589,6 +594,9 @@ body.embed{background-image:none}
         <label class="hint">Seed <input id="sRandSeed" placeholder="new" style="width:80px"></label></div>
       <div class="row" style="margin-top:6px"><button class="btn ghost" onclick="studioRandomize(false)">Randomize selected</button><button class="btn ghost" onclick="studioRandomize(true)">Randomize all</button></div>
       <h3>Apply</h3>
+      <div class="row"><label class="hint">Save tiles to <select id="sOutDir" onchange="studioOutToggle()"></select></label></div>
+      <input id="sOutCustom" class="hidden" style="width:100%;padding:7px;margin-top:6px" placeholder="Folder path, e.g. ~/Documents/Deandos/my-patterns">
+      <p class="hint">Paper, transparent and 3×3 files go to the chosen folder. Custom folders must be under Documents/Deandos, Desktop or Pictures.</p>
       <div class="row"><button class="btn" onclick="studioApply()">Apply: render seamless tile</button></div>
       <p id="sApplyStatus" class="hint" style="margin-top:6px"></p>
       <div id="sResult" style="margin-top:8px"></div>
@@ -950,10 +958,27 @@ function galleryFitRows(){
   const h=first.getBoundingClientRect().height;
   grid.style.maxHeight=(rows*h+(rows-1)*gap+8)+'px';
 }
+function renderGalPatterns(){
+  const wrap=$('galPatternsWrap'); if(!wrap) return;
+  const rows=(S&&S.patterns)||[];
+  wrap.classList.toggle('hidden',!rows.length);
+  if(!rows.length) return;
+  $('galPatterns').innerHTML=rows.map(p=>{
+    const cap=p.kind==='tile'?('User pattern tile · '+p.name):('User pattern figure · '+p.name);
+    const meta=p.kind==='tile'
+      ? `${p.figures??'—'} figures · seam ${p.seam_score??'—'}${p.created?' · '+esc(p.created.replace('T',' ').replace('Z','')):''}`
+      : `pattern figure · from ${esc(p.source||'—')}${p.created?' · '+esc(p.created.replace('T',' ').replace('Z','')):''}`;
+    return `<div class="tile"><img class="thumb" loading="lazy" src="${esc(p.url)}" alt="" title="Click to enlarge" onclick="openLightSrc('${esc(p.url)}','${esc(cap)}')">
+      <div class="tile-body"><span class="tag provided">User pattern</span> <span class="tag">${p.kind==='tile'?'pattern tile':'pattern figure'}</span>
+      <div style="font-size:12px;word-break:break-all;margin-top:4px">${esc(p.name)}</div>
+      <div class="hint">${meta}</div>
+      <div class="row" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost" onclick="openLightSrc('${esc(p.url)}','${esc(cap)}')">Enlarge</button><a class="btn ghost" href="${esc(p.url)}" download="${esc(p.file||p.name)}" style="text-decoration:none">Download</a></div>
+      </div></div>`;}).join('');
+}
 function renderGallery(keepScroll){
   const key=$('galFilter').value+'|'+$('galSearch').value+'|'+$('galSort').value;
   const grid=$('galGrid'); const top=grid.scrollTop;
-  GAL_VIS=galleryFiltered();
+  GAL_VIS=galleryFiltered(); renderGalPatterns();
   $('galCount').textContent=GAL_VIS.length+' of '+CANDS_ALL.length+' images'+(GAL_VIS.length>16?' · 16 visible at a time, scroll for more':'')+scoreNote(GAL_VIS,$('galSort').value);
   grid.innerHTML=GAL_VIS.length?GAL_VIS.map((c,i)=>galTile(c,i)).join(''):'<span class="hint">No images match these filters.</span>';
   galleryFitRows();
@@ -1149,6 +1174,11 @@ async function studioState(){
   const bgOpts=[['paper','Warm paper (default)'],['transparent','Transparent (figures only)']].concat(STU_BGS.map(b=>['bg:'+b.name,b.name.replace(/-/g,' ')]));
   $('sBgPick').innerHTML=bgOpts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');
   $('sBgPick').value=STU.lay.background||'paper';
+  const outSel=$('sOutDir');
+  if(outSel){ const prev=outSel.value||'manual';
+    outSel.innerHTML=(r.save_locations||[]).map(l=>`<option value="${esc(l.key)}">${esc(l.label)}</option>`).join('')+'<option value="custom">Custom folder…</option>';
+    if([...outSel.options].some(o=>o.value===prev)) outSel.value=prev;
+    studioOutToggle(); }
   studioBgThumb();
   const src=$('sSource'); const prev=src.value;
   src.innerHTML=CANDS_ALL.filter(c=>!c.blank).map(c=>`<option value="${esc(c.key)}">${esc((c.context||c.run).slice(0,60))} · ${esc(c.key.split('/')[1])}</option>`).join('');
@@ -1268,17 +1298,23 @@ async function studioLoad(){
   if(r.message){alert(r.message);return}
   STU.lay=r; STU.sel=-1; $('sLayoutName').value=r.name; $('sBgPick').value=r.background||'paper'; studioBgThumb(); studioCount(); studioSelUI(); studioDraw();
 }
+function studioOutToggle(){ const c=$('sOutCustom'); if(c&&$('sOutDir')) c.classList.toggle('hidden',$('sOutDir').value!=='custom'); }
 async function studioApply(){
   if(!STU.lay.placements.length){alert('Place some figures first.');return}
   const name=$('sLayoutName').value.trim()||STU.lay.name; if(!name){alert('Name and save the layout first.');return}
   const saved=await api('/api/studio/save',{layout:{...STU.lay,name}}); if(!saved.ok){alert(saved.message||'Not saved');return}
   STU.lay=saved.layout; $('sApplyStatus').textContent='Rendering…';
-  const r=await api('/api/studio/apply',{name:saved.layout.name});
+  let outDir=$('sOutDir')?$('sOutDir').value:'manual';
+  if(outDir==='custom'){ const cp=$('sOutCustom').value.trim(); if(!cp){alert('Type the folder path to save to, or pick a preset folder.');return;} outDir='custom:'+cp; }
+  const r=await api('/api/studio/apply',{name:saved.layout.name,out_dir:outDir});
   if(!r.ok){$('sApplyStatus').textContent='';alert(r.message||'Not applied');return}
   $('sApplyStatus').textContent=(r.seam_ok?'Seamless: ':'Check the seam: ')+'seam score '+r.seam_score+' (1–2 is a clean join). '+r.figures+' figures.';
   const base='/api/studio/file?kind=tile&name='+encodeURIComponent(r.name);
-  $('sResult').innerHTML=`<div class="row"><img src="${base}.png&t=${Date.now()}" alt="Tile" style="width:180px;border-radius:10px;border:1px solid var(--line)"><img src="${base}-3x3.jpg&t=${Date.now()}" alt="3 by 3 repeat" style="width:260px;border-radius:10px;border:1px solid var(--line)"></div>
-    <div class="hint" style="margin-top:6px">Files: Documents/Deandos/placeholders/patterns/manual/ · ${esc(r.name)}.png (paper) · -transparent.png · -3x3.jpg</div>`;
+  const urls=r.urls||{};
+  const paper=urls.paper||(base+'.png');
+  const prev3=urls.preview||(base+'-3x3.jpg');
+  $('sResult').innerHTML=`<div class="row"><img src="${paper}&t=${Date.now()}" alt="Tile" style="width:180px;border-radius:10px;border:1px solid var(--line)"><img src="${prev3}&t=${Date.now()}" alt="3 by 3 repeat" style="width:260px;border-radius:10px;border:1px solid var(--line)"></div>
+    <div class="hint" style="margin-top:6px">Files: ${esc(r.dir||'Documents/Deandos/placeholders/patterns/manual/')} · ${esc(r.name)}.png (paper) · -transparent.png · -3x3.jpg</div>`;
 }
 
 // isolate + transparent for gallery images (one run at a time, with progress, log and stop)

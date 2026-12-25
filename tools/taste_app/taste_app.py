@@ -182,6 +182,7 @@ class Handler(BaseHTTPRequestHandler):
                 pairs.attach_scores(run_row.get("files", []), pscores)
                 critic_flags.attach(run_row.get("files", []))
                 image_checks.attach(run_row.get("files", []))
+            snap["patterns"] = studio.saved_patterns()
             self._json(200, snap)
         elif url.path == "/api/refine/status":
             qs = parse_qs(url.query)
@@ -211,7 +212,21 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/isolate/status":
             self._json(200, transparent.isolate_status())
         elif url.path == "/api/studio/state":
-            self._json(200, {"motifs": studio.motifs(), "layouts": studio.layouts(), "backgrounds": studio.backgrounds()})
+            self._json(200, {"motifs": studio.motifs(), "layouts": studio.layouts(), "backgrounds": studio.backgrounds(),
+                             "save_locations": studio.save_locations()})
+        elif url.path == "/api/patterns/file":
+            qs = parse_qs(url.query)
+            try:
+                fp = studio.pattern_file_path(qs.get("dir", ["manual"])[0], qs.get("name", [""])[0])
+            except (ValueError, FileNotFoundError) as exc:
+                return self._json(404, {"ok": False, "message": str(exc)})
+            body = fp.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg" if fp.suffix == ".jpg" else "image/png")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif url.path == "/api/studio/layout":
             try:
                 self._json(200, studio.load_layout(parse_qs(url.query).get("name", [""])[0]))
@@ -440,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
                                        data.get("only_indexes"), bool(data.get("flips", True)))
                 return self._json(200, {"ok": True, "layout": lay})
             if self.path == "/api/studio/apply":
-                return self._json(200, {"ok": True, **studio.apply_layout(data.get("name", ""))})
+                return self._json(200, {"ok": True, **studio.apply_layout(data.get("name", ""), out_dir=data.get("out_dir") or None)})
             if self.path == "/api/bulk/edit":
                 return self._json(200, bulk.edit_item(data.get("id", ""), data.get("n"), data.get("context", "")))
             if self.path == "/api/bulk/retry":

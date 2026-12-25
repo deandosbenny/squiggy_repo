@@ -13,6 +13,7 @@ import random
 import re
 import subprocess
 import tempfile
+from urllib.parse import quote
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,6 +29,7 @@ MOTIF_DIR = HOME / "Documents/Deandos/pattern-motifs"
 LAYOUT_DIR = taste.TASTE / "studio_layouts"
 TILE_DIR = HOME / "Documents/Deandos/placeholders/patterns/manual"
 BG_DIR = HOME / "Documents/Deandos/pattern-backgrounds"
+SAVE_DIRS_FILE = taste.TASTE / "pattern_save_dirs.json"
 BG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 BG_MAX_BYTES = 15 * 1024 * 1024
 PAPER = (243, 236, 220)
@@ -120,7 +122,8 @@ def motifs():
     for name, (p, kind) in sorted(_figure_files().items(), key=lambda kv: (kv[1][1] != "prepared", kv[0])):
         side = p.with_suffix(".json")
         meta = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
-        rows.append({"name": name, "kind": kind, "size": list(Image.open(p).size), "source": meta.get("source", "")})
+        rows.append({"name": name, "kind": kind, "size": list(Image.open(p).size), "source": meta.get("source", ""),
+                     "created": meta.get("created", "")})
     return rows
 
 
@@ -292,7 +295,129 @@ def seam_score(tile):
     return round(max(scores), 3)
 
 
-def apply_layout(name, background=None):
+SAVE_PRESETS = {
+    "manual": "Placeholders/patterns/manual (default)",
+    "deandos-patterns": "Documents/Deandos/patterns",
+    "desktop": "Desktop/Patterns",
+    "pictures": "Pictures/Patterns",
+}
+SAVE_ROOTS = [HOME / "Documents/Deandos", HOME / "Desktop", HOME / "Pictures"]
+PATTERN_FILE = re.compile(r"^[a-z0-9-]{1,80}(-transparent\.png|-3x3\.jpg|\.png|\.jpg)$")
+
+
+def _preset_path(key):
+    return {"manual": TILE_DIR,
+            "deandos-patterns": HOME / "Documents/Deandos/patterns",
+            "desktop": HOME / "Desktop/Patterns",
+            "pictures": HOME / "Pictures/Patterns"}[key]
+
+
+def save_locations() -> list:
+    return [{"key": k, "label": label, "path": str(_preset_path(k))} for k, label in SAVE_PRESETS.items()]
+
+
+def resolve_save_dir(value):
+    """(path, dir_param) for a preset key or a custom folder under the allowed roots."""
+    if not value or value == "manual":
+        return TILE_DIR, "manual"
+    if value in SAVE_PRESETS:
+        return _preset_path(value), value
+    raw = value[len("custom:"):] if str(value).startswith("custom:") else str(value)
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = HOME / path
+    resolved = path.resolve()
+    roots = [r.resolve() for r in SAVE_ROOTS]
+    if not any(resolved == r or r in resolved.parents for r in roots):
+        raise ValueError("save folder must be under ~/Documents/Deandos, ~/Desktop or ~/Pictures")
+    return resolved, "custom:" + str(resolved)
+
+
+def pattern_file_path(dir_param, name):
+    """Resolve a saved tile file for serving: validated dir + plain file name only."""
+    if not PATTERN_FILE.match(name or ""):
+        raise ValueError("unknown pattern file")
+    root, _ = resolve_save_dir(dir_param or "manual")
+    fp = (root / name).resolve()
+    if fp.parent != root.resolve() or not fp.is_file():
+        raise FileNotFoundError(name)
+    return fp
+
+
+def _tile_url(dir_param, filename):
+    return f"/api/patterns/file?dir={quote(dir_param)}&name={quote(filename)}"
+
+
+def _register_custom_dir(dest) -> None:
+    """Remember a custom save folder so its tiles can be listed in Gallery later."""
+    try:
+        current = json.loads(SAVE_DIRS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(current, list):
+            current = []
+    except (OSError, ValueError):
+        current = []
+    entry = str(Path(dest).resolve())
+    if entry not in current:
+        current.append(entry)
+        SAVE_DIRS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SAVE_DIRS_FILE.write_text(json.dumps(current, indent=1), encoding="utf-8")
+
+
+def _registered_dirs() -> list:
+    try:
+        current = json.loads(SAVE_DIRS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    if isinstance(current, list):
+        for entry in current:
+            try:
+                path, param = resolve_save_dir("custom:" + str(entry))
+            except ValueError:
+                continue
+            out.append((param, path))
+    return out
+
+
+def saved_tiles() -> list:
+    """Applied seamless tiles from the save locations (presets + registered custom folders), newest first."""
+    rows = []
+    seen_dirs = set()
+    locations = [(key, _preset_path(key)) for key in SAVE_PRESETS] + _registered_dirs()
+    for param, root in locations:
+        if str(root) in seen_dirs or not root.exists():
+            continue
+        seen_dirs.add(str(root))
+        for f in root.glob("*.png"):
+            if f.stem.endswith("-transparent") or not SLUG.match(f.stem):
+                continue
+            report = {}
+            side = root / f"{f.stem}-report.json"
+            if side.exists():
+                try:
+                    report = json.loads(side.read_text(encoding="utf-8"))
+                except (ValueError, OSError):
+                    report = {}
+            rows.append({"kind": "tile", "name": f.stem, "file": f.name, "dir": str(root), "dir_param": param,
+                         "url": _tile_url(param, f.name), "figures": report.get("figures"),
+                         "seam_score": report.get("seam_score"), "background": report.get("background", ""),
+                         "created": report.get("applied", "")})
+    return sorted(rows, key=lambda r: r["created"], reverse=True)
+
+
+def saved_patterns() -> list:
+    """Everything the owner made in Pattern Studio, for the Gallery strip: applied tiles + prepared figures."""
+    rows = list(saved_tiles())
+    for m in motifs():
+        if m["kind"] != "prepared":
+            continue
+        rows.append({"kind": "figure", "name": m["name"], "file": f"{m['name']}.png", "source": m["source"],
+                     "size": m["size"], "created": m.get("created", ""),
+                     "url": f"/api/studio/file?kind=motif&name={quote(m['name'])}"})
+    return sorted(rows, key=lambda r: r.get("created", ""), reverse=True)
+
+
+def apply_layout(name, background=None, out_dir=None):
     """The Apply button: render, check the seam, and save the tile, 3x3 preview and transparent version."""
     layout = load_layout(name)
     if background:
@@ -300,14 +425,21 @@ def apply_layout(name, background=None):
     if not layout.get("placements"):
         raise ValueError("place at least one figure first")
     tile = render_tile(layout, background=layout.get("background", "paper"))
-    TILE_DIR.mkdir(parents=True, exist_ok=True)
-    tile.save(TILE_DIR / f"{layout['name']}.png", optimize=True)
-    repeat_grid(tile, 3).resize((1024, 1024), Image.LANCZOS).save(TILE_DIR / f"{layout['name']}-3x3.jpg", quality=90)
-    render_tile(layout, background="transparent").save(TILE_DIR / f"{layout['name']}-transparent.png", optimize=True)
+    dest, dir_param = resolve_save_dir(out_dir) if out_dir else (TILE_DIR, "manual")
+    if str(dir_param).startswith("custom:"):
+        _register_custom_dir(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    tile.save(dest / f"{layout['name']}.png", optimize=True)
+    repeat_grid(tile, 3).resize((1024, 1024), Image.LANCZOS).save(dest / f"{layout['name']}-3x3.jpg", quality=90)
+    render_tile(layout, background="transparent").save(dest / f"{layout['name']}-transparent.png", optimize=True)
     score = seam_score(tile)
+    files = {"paper": f"{layout['name']}.png", "transparent": f"{layout['name']}-transparent.png",
+             "preview": f"{layout['name']}-3x3.jpg"}
     report = {"name": layout["name"], "figures": len(layout["placements"]), "background": layout.get("background", "paper"), "seam_score": score,
-              "seam_ok": score < SEAM_LIMIT, "applied": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-    (TILE_DIR / f"{layout['name']}-report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+              "seam_ok": score < SEAM_LIMIT, "applied": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "dir": str(dest), "dir_param": dir_param, "files": files,
+              "urls": {k: _tile_url(dir_param, v) for k, v in files.items()}}
+    (dest / f"{layout['name']}-report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     return report
 
 

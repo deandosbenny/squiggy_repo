@@ -141,24 +141,24 @@ SYMBOL_SHAPES = {
     "+": "one vertical and one horizontal stroke crossing at the centre",
     "=": "two parallel horizontal strokes",
     "-": "one short horizontal dash",
-    "_": "one long low horizontal underline",
+    "_": "one single long horizontal stroke low on the baseline",
     "@": "a spiral with a surrounding loop",
     "$": "an S curve with a vertical stroke through it",
     "%": "two small circles separated by a diagonal slash",
     "*": "six short strokes radiating from one point",
     "?": "a curved hook with a small dot below",
     "!": "a tall stroke with a small dot below",
-    ":": "two vertically stacked dots",
+    ":": "two separate round dots stacked vertically with no connecting stroke",
     ";": "a dot above a curved comma",
-    "/": "one slanted diagonal stroke",
-    "\\": "one back-slanted diagonal stroke",
-    "|": "one straight vertical stroke",
-    "<": "two strokes meeting at a left-pointing angle",
+    "/": "one straight diagonal stroke rising from bottom left to top right",
+    "\\": "one straight diagonal stroke falling from top left to bottom right",
+    "|": "one single unbroken straight vertical stroke",
+    "<": "exactly two strokes meeting at a left-pointing angle, with no horizontal lines",
     ">": "two strokes meeting at a right-pointing angle",
     "^": "two short strokes meeting at a top point",
-    "~": "one wavy horizontal line",
-    "(": "one left curved bracket",
-    ")": "one right curved bracket",
+    "~": "one short wavy horizontal stroke, not a letter",
+    "(": "one curved stroke bulging left and opening toward the right",
+    ")": "one curved stroke bulging right and opening toward the left",
     "[": "one square left bracket",
     "]": "one square right bracket",
     "{": "one curly left brace",
@@ -168,6 +168,22 @@ SYMBOL_SHAPES = {
     "`": "one small slanted tick",
     ",": "one small curved comma",
     ".": "one small round dot",
+}
+SYMBOL_NEGATIVES = {
+    "(": "right parenthesis, paired parentheses, second bracket, extra strokes",
+    ")": "left parenthesis, paired parentheses, second bracket, dash, horizontal line, extra strokes",
+    ",": "ideogram, foreign character, extra strokes, letters, words",
+    ".": "letter, stem, exclamation mark, extra strokes, words",
+    "/": "ideogram, foreign character, second stroke, horizontal line, extra marks",
+    "\\": "ideogram, foreign character, second stroke, horizontal line, extra marks",
+    "_": "ideogram, letters, symbols, vertical strokes, extra marks",
+    "|": "letter, broken segments, horizontal bars, extra marks",
+    "*": "letter x, four-ray cross, missing rays, extra characters",
+    "<": "equals sign, horizontal lines, second glyph, foreign characters",
+    ":": "letter, connecting line, extra marks, foreign characters",
+    ";": "letter, words, second symbol, foreign characters",
+    "~": "letter m, letter w, extra strokes, words",
+    "'": "letter, stem with crossbar, extra glyphs, foreign characters",
 }
 SAMPLE_PARAGRAPH = (
     'The quiet shop on the corner opens at 7:30 a.m. Today\'s note reads: "Bring pencils, '
@@ -238,7 +254,8 @@ def glyph_prompt(ch, style_prompt, house_style=None, font_style=None, font_varia
     house = house_style or generate.load_style()
     preset_neg = FONT_STYLES[font_style]["negative"] if font_style in FONT_STYLES else ""
     style = {"base": str(style_prompt or "").strip()[:800],
-             "negative": ", ".join(x for x in (preset_neg, str(house.get("negative", ""))[:400]) if x),
+             "negative": ", ".join(x for x in (preset_neg, str(house.get("negative", ""))[:400],
+                                                   SYMBOL_NEGATIVES.get(ch, "")) if x),
              "looks": {}, "tool": house.get("tool", "graphite"),
              "surface": house.get("surface", "warm-cream")}
     if not style["base"]:
@@ -251,7 +268,7 @@ def glyph_prompt(ch, style_prompt, house_style=None, font_style=None, font_varia
     if variant_prompt:
         label += ", " + variant_prompt
     prompt = generate.build_prompt(label, False, style)
-    negative, _ = generate.compose_style(style)
+    _, negative = generate.compose_style(style)
     negative = ", ".join(x for x in (negative, FONT_NEGATIVES) if x)
     return {"prompt": prompt, "negative": negative, "style": style}
 

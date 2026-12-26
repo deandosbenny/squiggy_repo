@@ -73,6 +73,16 @@ class CharsetAndPromptTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fl.glyph_prompt("A", "   ")
 
+    def test_parenthesis_prompt_is_explicitly_single_and_opposite_shape_is_negative(self):
+        right = fl.glyph_prompt(")", "display lettering")
+        self.assertIn("bulging right and opening toward the left", right["prompt"])
+        self.assertIn("left parenthesis", right["negative"])
+        self.assertIn("dash", right["negative"])
+        self.assertNotIn("display lettering", right["negative"])
+        left = fl.glyph_prompt("(", "display lettering")
+        self.assertIn("bulging left and opening toward the right", left["prompt"])
+        self.assertIn("right parenthesis", left["negative"])
+
     def test_glyph_label_all_95_unique(self):
         labels = [fl.glyph_label(c) for c in fl.charset_chars("full95")]
         self.assertEqual(len(set(labels)), 95)

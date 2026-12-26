@@ -39,7 +39,11 @@ class SettingsLayoutTests(unittest.TestCase):
             self.assertIn(f"jumpSet(event,'{cid}')", self.html, cid)
 
     def test_narrow_pill_row_and_sticky_nav(self):
-        self.assertIn("#settingsNav{position:sticky", self.html)
+        # Jump-nav is contained in a card-like menu matching the rail tiles.
+        self.assertIn("#settingsNav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px;"
+                      "background:var(--surface);border:1px solid var(--line);"
+                      "border-radius:var(--r-card);padding:10px}", self.html)
+        self.assertIn("#settingsNav a:hover{background:var(--bg)", self.html)
         self.assertIn("@media (max-width:900px)", self.html)
         self.assertIn("#settingsNav .setgroup{display:none}", self.html)
 

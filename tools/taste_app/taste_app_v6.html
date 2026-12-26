@@ -88,18 +88,19 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 /* Settings (10.2): sticky jump-nav + single measured column of cards in DOM order.
    No shared-row grid: every card starts right after the previous one, at any width. */
 #settingsView{display:grid;grid-template-columns:200px minmax(0,840px);gap:var(--s2);align-items:start;width:100%;max-width:1056px}
-#settingsNav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px}
-#settingsNav .setgroup{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:14px 10px 4px}
-#settingsNav .setgroup:first-child{margin-top:2px}
+#settingsNav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:10px}
+#settingsNav .setgroup{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:12px 8px 4px}
+#settingsNav .setgroup:first-child{margin-top:4px}
 #settingsNav a{display:block;padding:7px 10px;border-radius:var(--r-btn);color:var(--muted);text-decoration:none;font-size:13px;line-height:1.35}
-#settingsNav a:hover{background:var(--surface);color:var(--ink)}
+#settingsNav a:hover{background:var(--bg);color:var(--ink)}
+#settingsNav a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 #settingsNav a small{display:block;font-size:11px;color:var(--placeholder);margin-top:1px}
 #settingsCards{display:flex;flex-direction:column;gap:var(--s2);min-width:0}
 #settingsCards .card{max-width:none;scroll-margin-top:12px}
 #settingsCards .card:focus{outline:none}
 @media (max-width:900px){
   #settingsView{grid-template-columns:minmax(0,1fr)}
-  #settingsNav{flex-direction:row;flex-wrap:wrap;align-items:center;z-index:5;background:var(--bg);padding:8px 0}
+  #settingsNav{flex-direction:row;flex-wrap:wrap;align-items:center;z-index:5;background:var(--bg);border:0;border-radius:0;padding:8px 0}
   #settingsNav .setgroup{display:none}
   #settingsNav a{border:1px solid var(--line);border-radius:999px;background:var(--surface);padding:5px 12px}
   #settingsNav a small{display:none}

@@ -95,10 +95,21 @@ class CharsetAndPromptTests(unittest.TestCase):
         underline = fl.glyph_prompt("_", "alien display lettering")
         self.assertIn("letter U", underline["negative"])
         self.assertIn("letter Z", underline["negative"])
+        bracket = fl.glyph_prompt("[", "alien display lettering")
+        self.assertIn("straight left stem", bracket["prompt"])
+        self.assertIn("letter k", bracket["negative"])
 
     def test_glyph_label_all_95_unique(self):
-        labels = [fl.glyph_label(c) for c in fl.charset_chars("full95")]
+        chars = fl.charset_chars("full95")
+        labels = [fl.glyph_label(c) for c in chars]
         self.assertEqual(len(set(labels)), 95)
+        self.assertEqual(len(fl.ASCII_FORM_GUIDES), 62)
+        symbols = {c for c in chars if not c.isalnum() and c != " "}
+        self.assertEqual(symbols, set(fl.SYMBOL_SHAPES))
+        self.assertIn("two slanted stems", fl.glyph_label("A"))
+        self.assertIn("closed oval loop with no slash", fl.glyph_label("0"))
+        self.assertIn("left curly brace", fl.glyph_label("{"))
+        self.assertIn("right curly brace", fl.glyph_label("}"))
 
 
 class LibraryTestBase(unittest.TestCase):
@@ -269,6 +280,20 @@ class CreateAndQaTests(LibraryTestBase):
             qa = fl.english_ascii_check(image, ",")
         self.assertEqual(qa["status"], "mismatch")
         self.assertIn("not target ','", qa["reason"])
+
+    def test_punctuation_ocr_threshold_catches_low_confidence_wrong_latin_read(self):
+        image = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+        header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+        row = "5\t1\t1\t1\t1\t1\t4\t4\t20\t20\t36.5\t1k\n"
+        fake = type("Proc", (), {"returncode": 0, "stdout": (header + row).encode()})()
+        with mock.patch.object(fl, "TESSERACT", "/usr/bin/tesseract"), \
+             mock.patch.object(fl.subprocess, "run", return_value=fake):
+            qa = fl.english_ascii_check(image, "{")
+        self.assertEqual(qa["status"], "mismatch")
+
+    def test_wide_k_like_square_bracket_is_flagged_by_frame_proportions(self):
+        metrics = {"width_fraction": 0.63, "height_fraction": 0.65, "center_y": 0.5}
+        self.assertIn("narrow, upright ASCII bracket", fl.ascii_proportion_check(metrics, "["))
 
     def test_failed_glyph_cannot_be_approved_and_review_glyph_can(self):
         fl.create("Approval Test", "hand lettered pencil font", "core26")

@@ -78,7 +78,75 @@ FONT_VARIANTS = {
 }
 ASCII_SHAPE_COMPONENTS = {
     "(": 1, ")": 1, "'": 1, ",": 1, ".": 1, "/": 1, "\\": 1, "_": 1, "-": 1, "|": 1,
+    "[": 1, "]": 1, "{": 1, "}": 1,
     ":": 2, ";": 2,
+}
+ASCII_FORM_GUIDES = {
+    # Uppercase Latin letter silhouettes.
+    "A": "two slanted stems meeting at the top and joined by one middle crossbar",
+    "B": "one upright spine with two rounded bowls on its right",
+    "C": "one open curved stroke, open on the right",
+    "D": "one upright spine with one rounded bowl on its right",
+    "E": "one upright spine with top, middle, and bottom horizontal bars",
+    "F": "one upright spine with top and middle horizontal bars, no lower bowl",
+    "G": "one open round bowl with a short inward crossbar on the right",
+    "H": "two upright stems joined by one middle crossbar",
+    "I": "one upright stem with short top and bottom bars",
+    "J": "one upright stem with a short top bar and a curved hook at the bottom",
+    "K": "one upright spine with two diagonals meeting at its middle",
+    "L": "one upright stem joined to a bottom horizontal foot",
+    "M": "two upright outer stems joined by two diagonals meeting in the middle",
+    "N": "two upright stems joined by one diagonal",
+    "O": "one closed oval loop",
+    "P": "one upright spine with one upper bowl and no lower bowl",
+    "Q": "one closed oval loop with a short diagonal tail at lower right",
+    "R": "one upright spine with an upper bowl and one diagonal leg",
+    "S": "one continuous upper-and-lower curve",
+    "T": "one top horizontal bar with a centered upright stem descending from it",
+    "U": "two upright sides joined by a rounded bottom curve, open at the top",
+    "V": "two diagonals meeting at one low point",
+    "W": "four diagonals forming two joined low points",
+    "X": "two diagonals crossing at their centers",
+    "Y": "two upper diagonals meeting a single lower upright stem",
+    "Z": "top and bottom horizontal bars joined by one diagonal",
+    # Lowercase Latin letter silhouettes.
+    "a": "one rounded lower bowl with a right-side upright stem",
+    "b": "one tall left ascender with a rounded lower bowl on its right",
+    "c": "one small open curve, open on the right",
+    "d": "one rounded lower bowl with a tall right ascender",
+    "e": "one small rounded bowl with a middle crossbar and a right opening",
+    "f": "one tall curved stem with a short middle crossbar",
+    "g": "one rounded lower bowl with a descender below the baseline",
+    "h": "one tall left stem joined to a rounded shoulder on the right",
+    "i": "one short upright stem with a separate dot directly above",
+    "j": "one short descender hook with a separate dot above",
+    "k": "one upright stem with two diagonals meeting at its middle",
+    "l": "one short plain upright stroke",
+    "m": "three upright stems joined by two rounded shoulders",
+    "n": "one upright stem joined to one rounded shoulder",
+    "o": "one closed rounded oval loop",
+    "p": "one upright stem with a rounded bowl on the right and a descender",
+    "q": "one rounded bowl with a right-side descender",
+    "r": "one upright stem with one short shoulder on the right",
+    "s": "one continuous small upper-and-lower curve",
+    "t": "one upright stem with a short crossbar near the top and a small lower foot",
+    "u": "two short upright sides joined by a rounded bottom curve",
+    "v": "two diagonals meeting at one low point",
+    "w": "four diagonals forming two joined low points",
+    "x": "two diagonals crossing at their centers",
+    "y": "two upper branches meeting one descending lower stem",
+    "z": "top and bottom horizontal bars joined by one diagonal",
+    # Arabic numerals.
+    "0": "one closed oval loop with no slash",
+    "1": "one upright stem with a small angled top and a short base",
+    "2": "one upper curve flowing into a diagonal and a flat bottom bar",
+    "3": "two open right-facing curves joined at the middle",
+    "4": "one diagonal and one upright joined by a middle crossbar",
+    "5": "one top bar and upright flowing into a rounded lower curve",
+    "6": "one upper hook flowing into a closed lower bowl",
+    "7": "one top bar with one descending diagonal and no crossbar",
+    "8": "two closed rounded bowls joined at the middle",
+    "9": "one closed upper bowl with a descending right-side stem",
 }
 
 # Google Fonts-style categories (legacy 5 categories + stroke/subclassification,
@@ -153,7 +221,7 @@ SYMBOL_SHAPES = {
     "!": "a tall stroke with a small dot below",
     ":": "two small separate round dots stacked vertically with no connecting stroke",
     ";": "a dot above a curved comma",
-    "/": "one single straight diagonal line rising from bottom left to top right, not a letter",
+    "/": "one single straight rising diagonal stroke from bottom left to top right, with no crossbar or other character",
     "\\": "one straight diagonal stroke falling from top left to bottom right",
     "|": "one single unbroken straight vertical stroke",
     "<": "exactly two strokes meeting at a left-pointing angle, with no horizontal lines",
@@ -162,10 +230,10 @@ SYMBOL_SHAPES = {
     "~": "one compact low wavy horizontal stroke with no vertical turns, not a letter",
     "(": "one curved stroke bulging left and opening toward the right",
     ")": "one curved stroke bulging right and opening toward the left",
-    "[": "one square left bracket",
-    "]": "one square right bracket",
-    "{": "one left curly brace with two inward curves and no dots",
-    "}": "one curly right brace",
+    "[": "one left square bracket: a short top bar and bottom bar joined by one straight left stem",
+    "]": "one right square bracket: a short top bar and bottom bar joined by one straight right stem",
+    "{": "one narrow continuous left curly brace with two inward bends meeting at the middle",
+    "}": "one narrow continuous right curly brace with two inward bends meeting at the middle",
     '"': "two short upright double ticks",
     "'": "one tiny detached apostrophe tick near the top, shorter than a letter stroke, with no crossbar",
     "`": "one small slanted tick",
@@ -177,7 +245,7 @@ SYMBOL_NEGATIVES = {
     ")": "left parenthesis, paired parentheses, second bracket, dash, horizontal line, extra strokes",
     ",": "ideogram, foreign character, letter g, letter q, closed bowl, extra strokes, letters, words",
     ".": "letter t, letter i, stem, exclamation mark, vertical line, extra strokes, words",
-    "/": "ideogram, foreign character, letter a, letter A, triangle, crossbar, second stroke, horizontal line, extra marks",
+    "/": "ideogram, foreign character, letter t, letter a, letter A, triangle, crossbar, second stroke, horizontal line, extra marks",
     "\\": "ideogram, foreign character, second stroke, horizontal line, extra marks",
     "_": "ideogram, letters, symbols, letter u, letter U, letter z, letter Z, zigzag, curves, vertical strokes, diagonal strokes, brackets, extra marks",
     "|": "letter, broken segments, horizontal bars, extra marks",
@@ -187,8 +255,11 @@ SYMBOL_NEGATIVES = {
     ";": "letter, words, second symbol, foreign characters",
     "~": "letter m, letter w, letter j, letter u, vertical turns, extra strokes, words",
     "'": "letter t, tall stem, stem with crossbar, full letter, extra glyphs, foreign characters",
-    "{": "euro sign, currency sign, dots, letters, extra strokes, foreign characters",
+    "{": "right curly brace, euro sign, currency sign, dots, multiple independent strokes, letters, extra strokes, foreign characters",
     "@": "open or cropped loop, touching the image edge, extra letters, foreign characters",
+    "[": "letter k, letter K, diagonal, crossbar, ideogram, foreign character, extra strokes",
+    "]": "letter, diagonal, crossbar, ideogram, foreign character, extra strokes",
+    "}": "foreign character, ideogram, multiple independent strokes, dots, horizontal bars, extra marks",
 }
 SAMPLE_PARAGRAPH = (
     'The quiet shop on the corner opens at 7:30 a.m. Today\'s note reads: "Bring pencils, '
@@ -240,12 +311,11 @@ def glyph_label(ch):
     instead of lettering the prompt text onto the paper."""
     if ch == " ":
         return "an empty space"
-    if ch in string.ascii_uppercase:
-        return f"one isolated upright capital letter {ch}, no other letters"
-    if ch in string.ascii_lowercase:
-        return f"one isolated upright lowercase letter {ch}, no other letters"
-    if ch in string.digits:
-        return f"one isolated upright digit {ch}, no other numbers"
+    if ch in ASCII_FORM_GUIDES:
+        form = ASCII_FORM_GUIDES[ch]
+        kind = ("capital letter" if ch in string.ascii_uppercase else
+                "lowercase letter" if ch in string.ascii_lowercase else "digit")
+        return f"one isolated upright English {kind} {ch}, formed from {form}, no other letters or numbers"
     name = SYMBOL_NAMES.get(ch, "punctuation mark")
     shape = SYMBOL_SHAPES.get(ch, "simple bold strokes")
     return f"one isolated hand-drawn {name} made of {shape}, no other marks"
@@ -269,7 +339,8 @@ def glyph_prompt(ch, style_prompt, house_style=None, font_style=None, font_varia
         raise ValueError("choose a supported font variant")
     variant_prompt = FONT_VARIANTS[font_variant]["prompt"]
     label = (glyph_label(ch) +
-             ", exactly one printable English ASCII glyph, Latin alphabet only, no other writing system")
+             ", exactly one printable English ASCII glyph, Latin alphabet only, no other writing system, "
+             "keep this recognizable conventional character silhouette while letting the chosen font style vary the hand-drawn strokes and texture")
     if variant_prompt:
         label += ", " + variant_prompt
     prompt = generate.build_prompt(label, False, style)
@@ -646,7 +717,7 @@ def english_ascii_check(clean_rgba, ch):
         return {"available": True, "status": "unrecognized", "text": "", "confidence": None,
                 "reason": ""}
     recognized, confidence = max(words, key=lambda row: row[1])
-    threshold = 45.0 if not ch.isalnum() else 80.0
+    threshold = 35.0 if not ch.isalnum() else 80.0
     expected = recognized.casefold() == ch.casefold() if ch.isalpha() else recognized == ch
     mismatch = confidence >= threshold and not expected
     return {
@@ -721,6 +792,8 @@ def ascii_proportion_check(metrics, ch):
         return "ASCII shape check: vertical bar should be tall, narrow, and unadorned"
     if ch == "~" and (width < 0.35 or height > 0.30):
         return "ASCII shape check: tilde should be one short wavy horizontal stroke"
+    if ch in "[]{}" and (width > 0.52 or height < 0.42):
+        return "ASCII shape check: bracket/brace should be one narrow, upright ASCII bracket shape"
     return ""
 
 

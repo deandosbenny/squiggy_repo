@@ -76,7 +76,10 @@ FONT_VARIANTS = {
     "bold-italic": {"name": "Bold Italic", "weight": 700, "italic": True,
                     "prompt": "bold italic letterforms, strong even strokes and a consistent 12-degree right slant, preserve open counters"},
 }
-ASCII_SHAPE_COMPONENTS = {"(": 1, ")": 1, ",": 1, "/": 1, "\\": 1, "_": 1, "-": 1, "|": 1}
+ASCII_SHAPE_COMPONENTS = {
+    "(": 1, ")": 1, "'": 1, ",": 1, ".": 1, "/": 1, "\\": 1, "_": 1, "-": 1, "|": 1,
+    ":": 2, ";": 2,
+}
 
 # Google Fonts-style categories (legacy 5 categories + stroke/subclassification,
 # verified from Google Fonts Metadata docs 2025-12). Each preset is concrete
@@ -668,7 +671,56 @@ def ascii_shape_check(clean_rgba, ch):
     return {"checked": True, "components": significant, "reason": reason}
 
 
-def qa_glyph(clean_rgba, ch=None):
+def ascii_shape_metrics(rgba):
+    """Measure ink against the original generation frame before tight trimming."""
+    alpha = np.array(rgba.convert("RGBA"))[..., 3]
+    mask = alpha > 90
+    h, w = mask.shape
+    ys, xs = np.where(mask)
+    if not len(xs):
+        return {"frame": [w, h], "width_fraction": 0.0, "height_fraction": 0.0,
+                "center_x": 0.5, "center_y": 0.5, "components": 0}
+    import cv2
+    _, _, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    floor = max(16, int(mask.sum() * 0.02))
+    components = sum(1 for area in stats[1:, cv2.CC_STAT_AREA] if int(area) >= floor)
+    return {
+        "frame": [w, h],
+        "width_fraction": round((int(xs.max()) - int(xs.min()) + 1) / w, 3),
+        "height_fraction": round((int(ys.max()) - int(ys.min()) + 1) / h, 3),
+        "center_x": round(float(xs.mean()) / w, 3),
+        "center_y": round(float(ys.mean()) / h, 3),
+        "components": components,
+    }
+
+
+def ascii_proportion_check(metrics, ch):
+    """Catch punctuation accidentally rendered at letter scale or the wrong place."""
+    if not metrics or ch is None:
+        return ""
+    width = metrics["width_fraction"]
+    height = metrics["height_fraction"]
+    center_y = metrics["center_y"]
+    if ch == "'" and (height > 0.38 or center_y > 0.50):
+        return "ASCII shape check: apostrophe is too large or too low for a punctuation tick"
+    if ch == "." and (width > 0.16 or height > 0.16):
+        return "ASCII shape check: full stop should be one small dot, not a letter or stem"
+    if ch == "," and (width > 0.34 or height > 0.38):
+        return "ASCII shape check: comma is too large for a single punctuation mark"
+    if ch == "_" and (width < 0.35 or height > 0.18 or center_y < 0.65):
+        return "ASCII shape check: underscore should be one wide, flat stroke at the bottom of the frame"
+    if ch == ":" and (width > 0.24 or height > 0.42):
+        return "ASCII shape check: colon should be two small dots, not a letter-sized mark"
+    if ch == ";" and (width > 0.34 or height > 0.42):
+        return "ASCII shape check: semicolon should be a compact dot-and-comma mark"
+    if ch == "|" and (height < 0.50 or width > 0.20):
+        return "ASCII shape check: vertical bar should be tall, narrow, and unadorned"
+    if ch == "~" and (width < 0.35 or height > 0.30):
+        return "ASCII shape check: tilde should be one short wavy horizontal stroke"
+    return ""
+
+
+def qa_glyph(clean_rgba, ch=None, source_metrics=None):
     """Glyph-specific checks on the isolated ink image, including detection
     of prompt-text leakage, foreign-script output, and wrong ASCII stroke topology."""
     arr = np.array(clean_rgba.convert("RGBA"))
@@ -700,6 +752,9 @@ def qa_glyph(clean_rgba, ch=None):
     shape_check = ascii_shape_check(clean_rgba, ch) if ch else {"checked": False, "reason": ""}
     if shape_check["reason"]:
         reasons.append(shape_check["reason"])
+    proportion_reason = ascii_proportion_check(source_metrics, ch)
+    if proportion_reason:
+        reasons.append(proportion_reason)
     english_check = english_ascii_check(clean_rgba, ch) if ch else None
     if english_check and english_check.get("reason"):
         reasons.append(english_check["reason"])
@@ -708,7 +763,8 @@ def qa_glyph(clean_rgba, ch=None):
             "edge_touch": touch, "bands": bands, "aspect": round(aspect, 2),
             "reason": "; ".join(reasons), "size": [w, h],
             "recovery": qa_recovery("; ".join(reasons)),
-            "shape_check": shape_check, "english_check": english_check}
+            "shape_check": shape_check, "proportion_check": proportion_reason,
+            "source_shape_metrics": source_metrics, "english_check": english_check}
 
 
 def qa_recovery(reason):
@@ -740,8 +796,9 @@ def isolate_glyph(raw_path, tool="graphite", ch=""):
     rgba, art = clean_glyph_ink(im)
     rgba, comp = transparent.clean_components(rgba)
     rgba, angle = orient_glyph(rgba, ch)
+    source_metrics = ascii_shape_metrics(rgba)
     rgba, badge = transparent.qa_badge(rgba, pad=12)
-    qa = qa_glyph(rgba, ch=ch)
+    qa = qa_glyph(rgba, ch=ch, source_metrics=source_metrics)
     qa["components_removed"] = comp["removed"]
     qa["artifact_cleanup"] = art
     qa["orientation_deg"] = angle

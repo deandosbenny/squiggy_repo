@@ -198,6 +198,7 @@ class CreateAndQaTests(LibraryTestBase):
         rgba, qa = fl.isolate_glyph(p)
         self.assertEqual(qa["status"], "ok")
         self.assertIn("artifact_cleanup", qa)
+        self.assertIn("source_shape_metrics", qa)
         self.assertEqual(qa["status"], "ok")
 
     def test_flagged_glyphs_include_specific_recovery_guidance(self):
@@ -249,6 +250,14 @@ class CreateAndQaTests(LibraryTestBase):
         qa = fl.ascii_shape_check(im, ")")
         self.assertIn("expected 1", qa["reason"])
         self.assertEqual(qa["components"], 2)
+
+    def test_ascii_proportions_reject_letter_sized_punctuation_and_raised_underline(self):
+        tall_tick = {"width_fraction": 0.38, "height_fraction": 0.68, "center_y": 0.50}
+        self.assertIn("apostrophe is too large", fl.ascii_proportion_check(tall_tick, "'"))
+        raised_line = {"width_fraction": 0.48, "height_fraction": 0.26, "center_y": 0.51}
+        self.assertIn("underscore should be one wide, flat stroke", fl.ascii_proportion_check(raised_line, "_"))
+        ordinary_cap = {"width_fraction": 0.48, "height_fraction": 0.70, "center_y": 0.48}
+        self.assertEqual(fl.ascii_proportion_check(ordinary_cap, "A"), "")
 
     def test_english_ocr_flags_confident_wrong_ascii_character(self):
         image = Image.new("RGBA", (48, 48), (0, 0, 0, 0))

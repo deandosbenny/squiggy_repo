@@ -279,6 +279,22 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <p class="note">Start from the active style, change the name and text, and save it as a new saved style. Saving does not change the active style unless you press “Save and use it”. Saved styles are chosen in the Style page and the panel on Generate.</p>
   <div class="lbl">Style name</div>
   <input id="hsName" class="box" style="width:100%;padding:8px" placeholder="e.g. Dean's night-market ink">
+  <div class="lbl">Tool (drawing medium)</div>
+  <!-- Keep options in sync with generate.TOOLS -->
+  <select id="hsTool" class="box" style="padding:8px">
+    <option value="graphite">Graphite pencil — monochrome, hand-finished</option>
+    <option value="charcoal">Charcoal — warm dark grain</option>
+    <option value="coloured-pencil">Coloured pencil — colour kept</option>
+    <option value="crayon">Crayon — colour kept, waxy grain</option>
+  </select>
+  <div class="lbl">Surface (paper)</div>
+  <!-- Keep options in sync with generate.SURFACES -->
+  <select id="hsSurface" class="box" style="padding:8px">
+    <option value="warm-cream">Warm cream paper</option>
+    <option value="white">White paper</option>
+    <option value="toned-tan">Toned tan paper</option>
+  </select>
+  <p class="note">Tool and surface shape every prompt and the finish applied afterwards: graphite stays monochrome with the hand finish, charcoal gets a warm grain, coloured pencil and crayon keep their colour. Pen and ink are not offered.</p>
   <div class="lbl">Base style (added to every prompt)</div>
   <textarea id="hsBase" class="box" rows="4" style="width:100%"></textarea>
   <div class="lbl">Negative prompt (avoid)</div>
@@ -651,6 +667,8 @@ async function loadHouseCreate(){
   const r=await api('/api/style'); const st=r.style||{};
   HS_LOOKS=st.looks||{};
   $('hsName').value=''; $('hsBase').value=st.base||''; $('hsNeg').value=st.negative||'';
+  $('hsTool').value=['graphite','charcoal','coloured-pencil','crayon'].includes(st.tool)?st.tool:'graphite';
+  $('hsSurface').value=['warm-cream','white','toned-tan'].includes(st.surface)?st.surface:'warm-cream';
   $('hsAvoid').value=(st.avoid_words||[]).join(', ');
   renderHsLooks();
 }
@@ -663,7 +681,7 @@ function collectHs(){
     const cb=document.querySelector('input[data-hslook="'+k.replace(/"/g,'')+'"]');
     looks[k]={on:cb?cb.checked:!!c.on,prompt:c.prompt,negative:c.negative};
   });
-  return {style_name:$('hsName').value.trim(),base:$('hsBase').value,negative:$('hsNeg').value,looks,
+  return {style_name:$('hsName').value.trim(),tool:$('hsTool').value,surface:$('hsSurface').value,base:$('hsBase').value,negative:$('hsNeg').value,looks,
     avoid_words:$('hsAvoid').value.split(',').map(x=>x.trim()).filter(Boolean),cat_default:false,hand_finish:true};
 }
 async function saveHouse(use){

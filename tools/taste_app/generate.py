@@ -57,6 +57,8 @@ RUN_ID = re.compile(r"\b\d{8}T\d{6}\b")
 # revive the old ink-based defaults. Stored style file itself is untouched.
 DEFAULT_STYLE = {
     "style_name": "Cozy Cosmic Horror v5 (graphite pencil only)",
+    "tool": "graphite",
+    "surface": "warm-cream",
     "base": ('soft graphite pencil drawing on warm cream paper, visible pencil strokes, slight wobble, '
              'sparse parallel hatching, paper grain, monochrome graphite grey, no colour, single unframed '
              'vignette on open paper, rounded soft forms, gently exaggerated features, quiet cosmic details, '
@@ -89,6 +91,48 @@ DEFAULT_STYLE = {
     "cat_default": False,
     "hand_finish": True,
 }
+
+# ---------- Mediums: Tool x Surface (Step 1) ----------
+# MVP tools: graphite (default, behaviour unchanged), charcoal, coloured
+# pencil, crayon. Pen & ink deferred (owner avoids pen aesthetics for now);
+# acrylic/watercolour advanced (later). Post-processing is gated by tool in
+# _apply_medium_postprocess(); graphite keeps the exact current BW path.
+TOOLS = {
+    "graphite": {"label": "Graphite pencil",
+                 "fragment": ("soft graphite pencil drawing, visible pencil strokes, slight wobble, "
+                              "sparse parallel hatching, monochrome graphite grey, no colour"),
+                 "negative": ""},
+    "charcoal": {"label": "Charcoal",
+                 "fragment": ("charcoal drawing, soft smudged charcoal strokes, deep matte black tones, "
+                              "dusty grain, broad blended shading"),
+                 "negative": "ink, pen, colour, saturated colour, graphite shine, smooth digital gradients"},
+    "coloured-pencil": {"label": "Coloured pencil",
+                        "fragment": ("coloured pencil drawing, layered coloured pencil strokes, "
+                                     "visible pencil texture, gently blended colours"),
+                        "negative": "ink, pen, monochrome, greyscale, neon, airbrushed digital painting"},
+    "crayon": {"label": "Crayon",
+               "fragment": ("crayon drawing, waxy crayon strokes, grainy texture showing the paper "
+                            "tooth, bold simple colour shapes"),
+               "negative": "ink, pen, monochrome, greyscale, neon, smooth digital painting"},
+}
+SURFACES = {
+    "warm-cream": {"label": "Warm cream paper", "key": "warm cream paper",
+                   "fragment": "on warm cream paper with visible paper grain"},
+    "white": {"label": "White paper", "key": "white paper",
+              "fragment": "on plain white paper with visible paper grain"},
+    "toned-tan": {"label": "Toned tan paper", "key": "toned tan paper",
+                  "fragment": "on toned tan paper with visible paper grain"},
+}
+DEFAULT_TOOL = "graphite"
+DEFAULT_SURFACE = "warm-cream"
+
+
+def _valid_tool(tool):
+    return tool if tool in TOOLS else DEFAULT_TOOL
+
+
+def _valid_surface(surface):
+    return surface if surface in SURFACES else DEFAULT_SURFACE
 
 
 # ---------- Blank-image guard helpers ----------
@@ -199,6 +243,47 @@ def _enforce_bw_postprocess(image_path: Path) -> dict:
         return {"ok": False, "message": str(e)}
 
 
+def _charcoal_finish(arr, seed: int = 7):
+    """Warm dark-grain finish for charcoal: luminance remapped onto a warm
+    charcoal-to-paper ramp with paper-tooth grain (strongest in the lights).
+    Deterministic for a given seed (seed comes from the file size, like the
+    graphite hand-finish)."""
+    rng = np.random.default_rng(seed)
+    lum = arr[:, :, 0] * 0.299 + arr[:, :, 1] * 0.587 + arr[:, :, 2] * 0.114
+    t = np.clip((lum / 255.0 - 0.5) * 1.08 + 0.5, 0, 1)
+    grain = rng.normal(0, 10.0, lum.shape) * (0.35 + 0.65 * t)
+    t = np.clip(t + grain / 255.0, 0, 1)
+    lo = np.array([34.0, 29.0, 24.0])      # warm near-black charcoal
+    hi = np.array([240.0, 230.0, 208.0])   # warm paper
+    out = lo + (hi - lo)[None, None, :] * t[:, :, None]
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def _apply_medium_postprocess(image_path: Path, tool=None) -> dict:
+    """Finish a generated image for its style's tool (Step 1 medium gating).
+
+    graphite        -> the exact pre-Step-1 BW + hand-finish path.
+    charcoal        -> warm monochrome ramp + grain (_charcoal_finish).
+    coloured-pencil / crayon -> colour-preserving: the image is left
+    untouched (no greyscale conversion, no hand-finish).
+    """
+    tool = _valid_tool(tool) if tool else _valid_tool(load_style().get("tool"))
+    if tool == "graphite":
+        return _enforce_bw_postprocess(image_path)
+    if not image_path.exists():
+        return {"ok": False, "message": "image not found"}
+    if tool == "charcoal":
+        try:
+            img = Image.open(image_path).convert("RGB")
+            seed = (image_path.stat().st_size * 2654435761) % 100000
+            out = Image.fromarray(_charcoal_finish(np.array(img, dtype=np.float32), seed=seed), mode="RGB")
+            out.save(image_path, compresslevel=6)
+            return {"ok": True, "message": "charcoal-postprocessed"}
+        except Exception as e:
+            return {"ok": False, "message": str(e)}
+    return {"ok": True, "message": "colour-preserved (no bw conversion)"}
+
+
 WH_RE = re.compile(r"^(\d{3,4})x(\d{3,4})$")
 
 
@@ -239,7 +324,8 @@ def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
     - First run with CFG 1.0, euler sampler (default in sd-cli)
     - If blank image detected, retry once with new random seed
     - On retry, optionally apply --linear-scale 0.0078125 --attn-scale 0.0078125
-    - After successful generation, apply post-process BW conversion
+    - After successful generation, apply the medium finish for the style's
+      tool (graphite BW path unchanged; charcoal warm grain; colour tools kept)
     """
     w, h = _gen_dims(size)
     out = run / "candidate-00.png"
@@ -289,22 +375,22 @@ def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
 
         if check["action"] == "blank":
             # Still blank after retry - apply post-process BW so we have a valid file
-            bw = _enforce_bw_postprocess(out)
+            bw = _apply_medium_postprocess(out)
             return {"ok": False, "blank_after_retry": True, "postprocessed": True,
                     "mean_luma": check.get("mean_luma"), "std_luma": check.get("std_luma"), "seed_used": new_seed,
-                    "message": "Image was blank after retry; post-processed BW saved instead"}
+                    "message": "Image was blank after retry; medium finish applied to the blank frame instead"}
 
         # Image accepted after retry - apply post-process BW
         if check["ok"]:
-            bw = _enforce_bw_postprocess(out)
+            bw = _apply_medium_postprocess(out)
             return {"ok": True, "postprocessed": True, "mean_luma": check.get("mean_luma"), "std_luma": check.get("std_luma"),
-                    "seed_used": new_seed, "message": "Generation successful; post-processed BW applied"}
+                    "seed_used": new_seed, "message": "Generation successful; medium finish applied"}
 
     # Image accepted on first run - apply post-process BW
     if check["ok"]:
-        bw = _enforce_bw_postprocess(out)
+        bw = _apply_medium_postprocess(out)
         return {"ok": True, "postprocessed": True, "mean_luma": check.get("mean_luma"), "std_luma": check.get("std_luma"),
-                "seed_used": seed, "message": "Generation successful; post-processed BW applied"}
+                "seed_used": seed, "message": "Generation successful; medium finish applied"}
 
     # Should not reach here, but fallback
     return {"ok": False, "message": "Generation failed after retry"}
@@ -375,9 +461,11 @@ def load_style():
     style = json.loads(json.dumps(DEFAULT_STYLE))
     if STYLE_FILE.exists():
         data = json.loads(STYLE_FILE.read_text(encoding="utf-8"))
-        for key in ("base", "negative", "avoid_words", "cat_default", "hand_finish", "style_name"):
+        for key in ("base", "negative", "avoid_words", "cat_default", "hand_finish", "style_name", "tool", "surface"):
             if key in data:
                 style[key] = data[key]
+        style["tool"] = _valid_tool(style.get("tool"))
+        style["surface"] = _valid_surface(style.get("surface"))
         for name, cfg in data.get("looks", {}).items():
             style["looks"][name] = {**style["looks"].get(name, {}), **cfg}
     return style
@@ -391,6 +479,7 @@ def clean_style(style: dict) -> dict:
             "looks": {k: {"on": bool(v.get("on")), "prompt": str(v.get("prompt", ""))[:300],
                           "negative": str(v.get("negative", ""))[:300]} for k, v in style.get("looks", {}).items()},
             "avoid_words": [w.strip().lower() for w in style.get("avoid_words", []) if w.strip()][:50],
+            "tool": _valid_tool(style.get("tool")), "surface": _valid_surface(style.get("surface")),
             "cat_default": bool(style.get("cat_default", False)), "hand_finish": bool(style.get("hand_finish", True))}
 
 
@@ -416,6 +505,13 @@ def compose_style(style=None):
         term = term.strip()
         if term and term not in neg_terms:
             neg_terms.append(term)
+    # Medium negatives (Step 1): only when a style is actually applied, so
+    # house-style-off stays scene-only. Graphite adds none (unchanged).
+    if style.get("base") or style.get("negative"):
+        for term in TOOLS[_valid_tool(style.get("tool"))]["negative"].split(","):
+            term = term.strip()
+            if term and term not in neg_terms:
+                neg_terms.append(term)
     for cfg in style["looks"].values():
         if cfg.get("on"):
             words.append(cfg.get("prompt", ""))
@@ -494,6 +590,19 @@ def build_prompt(context: str, include_cat: bool = True, style=None, pattern: bo
 
     # 2. Core base style only (compose_style adds looks; adding them again would duplicate tokens)
     parts.append(style["base"])
+
+    # 2b. Medium (Step 1): tool + surface fragments, only when a style base is
+    # actually applied (house-style-off sends scene text only). Wording the
+    # base already carries (graphite v5 phrasing) is not duplicated, so the
+    # current graphite prompt is unchanged.
+    if style.get("base"):
+        base_low = (style.get("base") or "").lower()
+        tool = _valid_tool(style.get("tool"))
+        if not (tool == "graphite" and "graphite" in base_low and "pencil" in base_low):
+            parts.append(TOOLS[tool]["fragment"])
+        surf = SURFACES[_valid_surface(style.get("surface"))]
+        if surf["key"] not in base_low:
+            parts.append(surf["fragment"])
 
     # 3. Enabled looks, in style-file order — the UI toggles are authoritative.
     #    Fallback defaults have every look OFF (graphite v5); the stored style decides.

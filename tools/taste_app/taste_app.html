@@ -364,6 +364,22 @@ body.embed{background-image:none}
   </div>
   <h3>Style name</h3>
   <input id="sName" style="width:100%" placeholder="Name of this house style">
+  <h3>Tool (drawing medium)</h3>
+  <!-- Keep options in sync with generate.TOOLS -->
+  <select id="sTool" style="width:100%">
+    <option value="graphite">Graphite pencil — monochrome, hand-finished</option>
+    <option value="charcoal">Charcoal — warm dark grain</option>
+    <option value="coloured-pencil">Coloured pencil — colour kept</option>
+    <option value="crayon">Crayon — colour kept, waxy grain</option>
+  </select>
+  <h3>Surface (paper)</h3>
+  <!-- Keep options in sync with generate.SURFACES -->
+  <select id="sSurface" style="width:100%">
+    <option value="warm-cream">Warm cream paper</option>
+    <option value="white">White paper</option>
+    <option value="toned-tan">Toned tan paper</option>
+  </select>
+  <p class="hint">Tool and surface shape every prompt and the finish applied afterwards: graphite stays monochrome with the hand finish, charcoal gets a warm grain, coloured pencil and crayon keep their colour. Pen and ink are not offered.</p>
   <h3>Base style (prompt added to every image)</h3>
   <textarea id="sBase" rows="4" style="width:100%"></textarea>
   <h3>Negative prompt (avoid)</h3>
@@ -1351,13 +1367,15 @@ function fillStyle(style,name){
   STYLE=JSON.parse(JSON.stringify(style));
   STYLE.looks=STYLE.looks||{};
   $('sName').value=name||'';
+  $('sTool').value=['graphite','charcoal','coloured-pencil','crayon'].includes(style.tool)?style.tool:'graphite';
+  $('sSurface').value=['warm-cream','white','toned-tan'].includes(style.surface)?style.surface:'warm-cream';
   $('sBase').value=style.base||'';
   $('sNeg').value=style.negative||'';
   $('sAvoid').value=(style.avoid_words||[]).join(', ');
   $('sLooks').innerHTML=Object.entries(STYLE.looks).map(([n,c])=>`<label class="btn ghost ${c.on?'on':''}" style="cursor:pointer"><input type="checkbox" data-look="${esc(n)}" ${c.on?'checked':''} style="display:none" onchange="toggleLook(this)"> ${esc(n)}</label>`).join('');
 }
 function toggleLook(cb){STYLE.looks[cb.dataset.look].on=cb.checked;cb.parentElement.classList.toggle('on',cb.checked)}
-function collectStyle(){return {style_name:$('sName').value.trim(),base:$('sBase').value,negative:$('sNeg').value,
+function collectStyle(){return {style_name:$('sName').value.trim(),tool:$('sTool').value,surface:$('sSurface').value,base:$('sBase').value,negative:$('sNeg').value,
   looks:Object.fromEntries(Object.entries(STYLE.looks).map(([k,c])=>[k,{on:c.on,prompt:c.prompt,negative:c.negative}])),
   avoid_words:$('sAvoid').value.split(',').map(s=>s.trim()).filter(Boolean),cat_default:false,hand_finish:true}}
 async function loadPresetList(selectName){

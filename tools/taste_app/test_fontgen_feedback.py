@@ -162,6 +162,9 @@ class CreateAndRetryTests(unittest.TestCase):
         with mock.patch.object(fl.generate.subprocess, "run", side_effect=fake_side_effect), \
              mock.patch.object(fl.memguard, "generation_guard", mock.MagicMock()), \
              mock.patch.object(fl.generate, "_apply_medium_postprocess", return_value={"ok": True}), \
+             mock.patch.object(fl, "english_ascii_check", return_value={"available": True, "status": "recognized",
+                                                                        "text": "a", "confidence": 95.0,
+                                                                        "reason": ""}), \
              mock.patch.object(fl, "generate_glyph", wraps=fl.generate_glyph):
             res = fl.generate_glyph("retry-test", "a", attempts=3)
         self.assertTrue(res["ok"], res["qa"])

@@ -311,7 +311,9 @@ class Handler(BaseHTTPRequestHandler):
                              "categories": ["serif", "sans-serif", "display", "handwriting", "monospace"],
                              "styles": [{"id": k, **v,
                                          "prompt": font_library.font_style_prompt(k)}
-                                        for k, v in font_library.FONT_STYLES.items()]})
+                                        for k, v in font_library.FONT_STYLES.items()],
+                             "variants": [{"id": k, **v}
+                                          for k, v in font_library.FONT_VARIANTS.items()]})
         elif url.path == "/api/fontgen/status":
             qs = parse_qs(url.query)
             slug = qs.get("slug", [""])[0]
@@ -428,7 +430,11 @@ class Handler(BaseHTTPRequestHandler):
                                                            data.get("charset", font_library.DEFAULT_CHARSET),
                                                            data.get("style_anchor"),
                                                            data.get("font_style") or None,
-                                                           data.get("extra_prompt", "")))
+                                                           data.get("extra_prompt", ""),
+                                                           data.get("font_variant", "regular")))
+            if self.path == "/api/fontgen/variant":
+                return self._json(200, font_library.create_variant(data.get("slug", ""),
+                                                                   data.get("font_variant", "")))
             if self.path == "/api/fontgen/apply-style":
                 return self._json(200, font_library.apply_style(data.get("slug", ""),
                                                                  data.get("font_style", ""),

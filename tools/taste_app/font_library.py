@@ -7,6 +7,8 @@ QA badges, and Bulk/Isolation worker pattern (one job at a time, memguard
 gate, progress/ETA/log/stop, resume after restart). No model is trained,
 nothing is uploaded, and no book/reference text is ever used as sample copy.
 """
+import csv
+import io
 import json
 import re
 import shutil
@@ -34,6 +36,7 @@ BULK_MIRROR = taste.TASTE / "fontgen_bulk"
 SLUG = re.compile(r"^[a-z0-9-]{1,80}$")
 RUN_ID = re.compile(r"^\d{8}T\d{6}$")
 POTRACE = shutil.which("potrace") or "/usr/bin/potrace"
+TESSERACT = shutil.which("tesseract")
 LOG = Path.home() / ".local/state/squiggy-fontgen.log"
 
 CHARSETS = {
@@ -53,7 +56,27 @@ SYMBOL_NAMES = {
     "|": "vertical bar", "}": "right curly brace", "~": "tilde",
 }
 FONT_NEGATIVES = ("no text, no words, no sentences, no prompt text, no quoted character, no instructions, "
-                  "no labels, no border, no watermark, no franchise likenesses")
+                  "no labels, no border, no watermark, no franchise likenesses, no non-Latin script, "
+                  "no foreign-language characters, no CJK characters, no calligraphy, no extra glyphs")
+
+# Separate, reviewable face libraries keep Regular intact. These are familiar
+# website variants; each one receives its own per-glyph generation and approval.
+FONT_VARIANTS = {
+    "regular": {"name": "Regular", "weight": 400, "italic": False, "prompt": ""},
+    "medium": {"name": "Medium", "weight": 500, "italic": False,
+               "prompt": "medium font weight, moderately fuller strokes, preserve counters and letter proportions"},
+    "semibold": {"name": "SemiBold", "weight": 600, "italic": False,
+                 "prompt": "semi-bold font weight, visibly fuller strokes, preserve counters and letter proportions"},
+    "bold": {"name": "Bold", "weight": 700, "italic": False,
+             "prompt": "bold font weight, strong even strokes, preserve open counters and the original letter shapes"},
+    "extrabold": {"name": "ExtraBold", "weight": 800, "italic": False,
+                  "prompt": "extra-bold font weight, very strong strokes, preserve open counters and legibility"},
+    "italic": {"name": "Italic", "weight": 400, "italic": True,
+               "prompt": "italic letterforms with a consistent 12-degree right slant, preserve the original strokes"},
+    "bold-italic": {"name": "Bold Italic", "weight": 700, "italic": True,
+                    "prompt": "bold italic letterforms, strong even strokes and a consistent 12-degree right slant, preserve open counters"},
+}
+ASCII_SHAPE_COMPONENTS = {"(": 1, ")": 1, ",": 1, "/": 1, "\\": 1, "_": 1, "-": 1, "|": 1}
 
 # Google Fonts-style categories (legacy 5 categories + stroke/subclassification,
 # verified from Google Fonts Metadata docs 2025-12). Each preset is concrete
@@ -207,7 +230,7 @@ def glyph_label(ch):
     return f"one isolated hand-drawn {name} made of {shape}, no other marks"
 
 
-def glyph_prompt(ch, style_prompt, house_style=None, font_style=None):
+def glyph_prompt(ch, style_prompt, house_style=None, font_style=None, font_variant="regular"):
     """Build one glyph prompt through generate.build_prompt so BLOCKED names,
     avoid-words and tool x surface fragments stay authoritative."""
     if len(ch) != 1 or ch not in "".join(CHARSETS["full95"]):
@@ -220,7 +243,14 @@ def glyph_prompt(ch, style_prompt, house_style=None, font_style=None):
              "surface": house.get("surface", "warm-cream")}
     if not style["base"]:
         raise ValueError("describe the font style first")
-    prompt = generate.build_prompt(glyph_label(ch), False, style)
+    if font_variant not in FONT_VARIANTS:
+        raise ValueError("choose a supported font variant")
+    variant_prompt = FONT_VARIANTS[font_variant]["prompt"]
+    label = (glyph_label(ch) +
+             ", exactly one printable English ASCII glyph, Latin alphabet only, no other writing system")
+    if variant_prompt:
+        label += ", " + variant_prompt
+    prompt = generate.build_prompt(label, False, style)
     negative, _ = generate.compose_style(style)
     negative = ", ".join(x for x in (negative, FONT_NEGATIVES) if x)
     return {"prompt": prompt, "negative": negative, "style": style}
@@ -265,8 +295,12 @@ def _log(msg):
 
 
 def create(family, style_prompt="", charset_name=DEFAULT_CHARSET, style_anchor=None,
-           font_style=None, extra_prompt=""):
-    name = slug(family)
+           font_style=None, extra_prompt="", font_variant="regular"):
+    if font_variant not in FONT_VARIANTS:
+        raise ValueError("choose a supported font variant")
+    family = " ".join(str(family).split())[:80]
+    name = slug(family if font_variant == "regular" else
+                f"{family}-{font_variant}")
     chars = charset_chars(charset_name)
     if _doc_path(name).exists():
         raise ValueError(f"a font library called {name} already exists; choose another name")
@@ -284,7 +318,7 @@ def create(family, style_prompt="", charset_name=DEFAULT_CHARSET, style_anchor=N
     # Keep only the drawing medium from the scene house style — never its
     # scene base ("cat", "neighbourhood", etc.) inside glyph prompts.
     medium_style = {k: house.get(k) for k in ("tool", "surface", "style_name")}
-    doc = {"name": name, "family": " ".join(str(family).split())[:80], "prompt": prompt,
+    doc = {"name": name, "family": family, "font_variant": font_variant, "prompt": prompt,
            "extra_prompt": extra,
            "charset": charset_name, "chars": chars, "style_anchor": style_anchor or "active",
            "font_style": font_style or "", "house_style": medium_style,
@@ -301,6 +335,43 @@ def create(family, style_prompt="", charset_name=DEFAULT_CHARSET, style_anchor=N
     write_doc(name, doc)
     sync_bulk_job(name)
     return {"ok": True, **status(name)}
+
+
+def create_variant(source_name, font_variant):
+    """Create an independent full-character variant library; never replace its source."""
+    if font_variant not in FONT_VARIANTS:
+        raise ValueError("choose a supported font variant")
+    source = read_doc(source_name)
+    if _state["state"] == "running" and _state["slug"] == slug(source_name):
+        raise ValueError("wait for this font's current generation to finish first")
+    source_base = source.get("parent") or source["name"]
+    new_name = (slug(source_base) if font_variant == "regular" else
+                slug(f"{source_base}-{font_variant}"))
+    if new_name == slug(source_name):
+        raise ValueError("this library already uses that font variant")
+    if _doc_path(new_name).exists():
+        raise ValueError(f"the {FONT_VARIANTS[font_variant]['name']} variant already exists")
+    chars = list(source["chars"])
+    now = _now()
+    doc = {
+        "name": new_name, "family": source["family"], "font_variant": font_variant,
+        "parent": slug(source_base), "prompt": source["prompt"],
+        "extra_prompt": source.get("extra_prompt", ""), "font_style": source.get("font_style", ""),
+        "house_style": source.get("house_style", {}), "charset": source["charset"],
+        "chars": chars, "style_anchor": source.get("style_anchor", "active"),
+        "created": now, "updated": now, "compiled": None, "glyphs": {}, "queue": [],
+    }
+    for ch in chars:
+        if ch == " ":
+            doc["glyphs"][ch] = {"status": "approved", "approved": True,
+                                 "attempts": 0, "qa": {"auto": True}}
+        else:
+            doc["glyphs"][ch] = {"status": "pending", "approved": False,
+                                 "attempts": 0, "seed": None, "qa": None}
+            doc["queue"].append(ch)
+    write_doc(new_name, doc)
+    sync_bulk_job(new_name)
+    return {"ok": True, **status(new_name)}
 
 
 def status(name):
@@ -325,7 +396,8 @@ def status(name):
                                    else None)})
     return {"name": doc["name"], "family": doc["family"], "prompt": doc["prompt"],
             "extra_prompt": doc.get("extra_prompt", ""),
-            "font_style": doc.get("font_style", ""), "charset": doc["charset"],
+            "font_style": doc.get("font_style", ""), "font_variant": doc.get("font_variant", "regular"),
+            "charset": doc["charset"],
             "total": len(doc["chars"]), "done": done,
             "approved": approved, "needs_review": needs_review, "glyphs": rows,
             "compiled": doc.get("compiled"), "compile_issues": doc.get("compile_issues", []),
@@ -428,6 +500,7 @@ def libraries():
             g = d.get("glyphs", {})
             out.append({"name": d["name"], "family": d.get("family", ""),
                         "charset": d.get("charset", ""), "font_style": d.get("font_style", ""),
+                        "font_variant": d.get("font_variant", "regular"),
                         "created": d.get("created", ""), "compiled": d.get("compiled"),
                         "compile_issues": d.get("compile_issues", []),
                         "approved": sum(1 for v in g.values() if v.get("approved")),
@@ -512,9 +585,73 @@ def orient_glyph(rgba, ch="", max_deg=12.0):
     return rgba, 0.0
 
 
-def qa_glyph(clean_rgba):
+def english_ascii_check(clean_rgba, ch):
+    """Local, English-only OCR advisory. It never approves a glyph on its own."""
+    if not TESSERACT:
+        return {"available": False, "status": "unavailable", "text": "", "confidence": None,
+                "reason": "English OCR unavailable; visually inspect this glyph."}
+    im = clean_rgba.convert("RGBA")
+    paper = Image.new("RGBA", im.size, (255, 255, 255, 255))
+    paper.alpha_composite(im)
+    gray = paper.convert("L")
+    gray = gray.resize((gray.width * 3, gray.height * 3), Image.Resampling.LANCZOS)
+    framed = Image.new("L", (gray.width + 80, gray.height + 80), 255)
+    framed.paste(gray, (40, 40))
+    buf = io.BytesIO()
+    framed.save(buf, format="PNG")
+    try:
+        proc = subprocess.run(
+            [TESSERACT, "stdin", "stdout", "--psm", "10", "-l", "eng", "tsv"],
+            input=buf.getvalue(), capture_output=True, timeout=8,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"available": False, "status": "unavailable", "text": "", "confidence": None,
+                "reason": f"English OCR could not run ({str(exc)[:100]}); visually inspect this glyph."}
+    if proc.returncode:
+        return {"available": False, "status": "unavailable", "text": "", "confidence": None,
+                "reason": "English OCR could not read this glyph; visually inspect it."}
+    try:
+        rows = csv.DictReader(io.StringIO(proc.stdout.decode("utf-8", errors="replace")), delimiter="\t")
+        words = [(str(row.get("text", "")).strip(), float(row.get("conf", -1) or -1))
+                 for row in rows if row.get("level") == "5" and str(row.get("text", "")).strip()]
+    except (ValueError, TypeError):
+        words = []
+    if not words:
+        return {"available": True, "status": "unrecognized", "text": "", "confidence": None,
+                "reason": ""}
+    recognized, confidence = max(words, key=lambda row: row[1])
+    threshold = 45.0 if not ch.isalnum() else 80.0
+    expected = recognized.casefold() == ch.casefold() if ch.isalpha() else recognized == ch
+    mismatch = confidence >= threshold and not expected
+    return {
+        "available": True, "status": "mismatch" if mismatch else "recognized",
+        "text": recognized[:16], "confidence": round(confidence, 1),
+        "reason": (f"English OCR read {recognized[:16]!r}, not target {ch!r}"
+                   if mismatch else ""),
+    }
+
+
+def ascii_shape_check(clean_rgba, ch):
+    expected = ASCII_SHAPE_COMPONENTS.get(ch)
+    if expected is None:
+        return {"checked": False, "components": None, "reason": ""}
+    import cv2
+    alpha = np.array(clean_rgba.convert("RGBA"))[..., 3]
+    mask = (alpha > 90).astype(np.uint8)
+    ink_count = int(mask.sum())
+    if not ink_count:
+        return {"checked": True, "components": 0, "reason": "empty"}
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    significant_floor = max(16, int(ink_count * 0.02))
+    significant = sum(1 for area in stats[1:, cv2.CC_STAT_AREA] if int(area) >= significant_floor)
+    reason = (f"ASCII shape check expected {expected} connected stroke/component(s) for {ch!r}, "
+              f"but found {significant}" if significant != expected else "")
+    return {"checked": True, "components": significant, "reason": reason}
+
+
+def qa_glyph(clean_rgba, ch=None):
     """Glyph-specific checks on the isolated ink image, including detection
-    of prompt-text leakage (many small marks arranged in horizontal bands)."""
+    of prompt-text leakage, foreign-script output, and wrong ASCII stroke topology."""
     arr = np.array(clean_rgba.convert("RGBA"))
     a = arr[..., 3]
     ink = a > 90
@@ -522,7 +659,8 @@ def qa_glyph(clean_rgba):
     ys, xs = np.where(ink)
     if not len(xs):
         return {"status": "failed", "reason": "empty after isolation", "coverage": 0,
-                "recovery": "Regenerate this glyph. If it remains empty, inspect the raw image and simplify the prompt."}
+                "recovery": qa_recovery("empty after isolation"),
+                "english_check": (english_ascii_check(clean_rgba, ch) if ch else None)}
     box = [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
     h, w = a.shape
     edge = max(1, round(min(h, w) * 0.01))
@@ -540,11 +678,18 @@ def qa_glyph(clean_rgba):
         reasons.append("touches crop edge (possible clipping)")
     if bands >= 3 and (aspect > 2.2 or coverage < 0.12):
         reasons.append("looks like prompt text or multiple marks, not one glyph")
+    shape_check = ascii_shape_check(clean_rgba, ch) if ch else {"checked": False, "reason": ""}
+    if shape_check["reason"]:
+        reasons.append(shape_check["reason"])
+    english_check = english_ascii_check(clean_rgba, ch) if ch else None
+    if english_check and english_check.get("reason"):
+        reasons.append(english_check["reason"])
     status = "ok" if not reasons else "needs_review"
     return {"status": status, "coverage": round(coverage, 4), "bbox": box,
             "edge_touch": touch, "bands": bands, "aspect": round(aspect, 2),
             "reason": "; ".join(reasons), "size": [w, h],
-            "recovery": qa_recovery("; ".join(reasons))}
+            "recovery": qa_recovery("; ".join(reasons)),
+            "shape_check": shape_check, "english_check": english_check}
 
 
 def qa_recovery(reason):
@@ -558,6 +703,10 @@ def qa_recovery(reason):
         return "Regenerate this glyph; repeated edge contact means the character may be too large for the frame."
     if "prompt text" in reason or "multiple marks" in reason:
         return "Regenerate with a shorter, single-character prompt; do not approve text-like output."
+    if "english ocr" in reason or "foreign" in reason:
+        return "Regenerate with the English/ASCII-only prompt; if flagged again, inspect and correct this character before approving."
+    if "ascii shape check" in reason or "connected stroke" in reason:
+        return "Regenerate this character; it should have only its described ASCII strokes, with no companion glyph."
     if "fills too much" in reason:
         return "Regenerate with more open space around the character."
     if reason:
@@ -573,7 +722,7 @@ def isolate_glyph(raw_path, tool="graphite", ch=""):
     rgba, comp = transparent.clean_components(rgba)
     rgba, angle = orient_glyph(rgba, ch)
     rgba, badge = transparent.qa_badge(rgba, pad=12)
-    qa = qa_glyph(rgba)
+    qa = qa_glyph(rgba, ch=ch)
     qa["components_removed"] = comp["removed"]
     qa["artifact_cleanup"] = art
     qa["orientation_deg"] = angle
@@ -625,7 +774,8 @@ def generate_glyph(name, ch, size=384, steps=8, seed=None, dry_cmd=False, attemp
     Up to `attempts` tries with different seeds when QA flags a bad glyph;
     stops early on the first clean glyph. `dry_cmd` returns the command."""
     doc = read_doc(name)
-    built = glyph_prompt(ch, doc["prompt"], doc["house_style"], doc.get("font_style"))
+    built = glyph_prompt(ch, doc["prompt"], doc["house_style"], doc.get("font_style"),
+                         doc.get("font_variant", "regular"))
     w = h = int(size)
     raw = glyph_path(name, ch, ".png")
     raw.parent.mkdir(parents=True, exist_ok=True)
@@ -680,7 +830,7 @@ def generate_glyph(name, ch, size=384, steps=8, seed=None, dry_cmd=False, attemp
 
 # ---------- queue worker ----------
 
-def start_queue(name, only=None):
+def start_queue(name, only=None, retry_attempts=None, reset_chars=None):
     doc = read_doc(name)
     if _state["state"] == "running":
         raise ValueError("a font generation is already running; stop it or wait")
@@ -689,8 +839,24 @@ def start_queue(name, only=None):
         raise ValueError(str(check.get("reason") or check.get("message") or "memory guard refuses generation"))
     with _lock:
         if only is not None:
-            chars = [ch for ch in only if ch in doc["chars"] and ch != " "]
-            doc["queue"] = list(dict.fromkeys(chars)) + [c for c in doc.get("queue", []) if c not in chars]
+            chars = list(dict.fromkeys(ch for ch in only if ch in doc["chars"] and ch != " "))
+            if not chars:
+                raise ValueError("no valid non-space characters were selected")
+            later = list(doc.get("queue", [])) + list(doc.get("_deferred_queue", []))
+            doc["_deferred_queue"] = list(dict.fromkeys(c for c in later if c not in chars))
+            doc["queue"] = chars
+            if not doc["_deferred_queue"]:
+                doc.pop("_deferred_queue", None)
+        elif doc.get("_deferred_queue"):
+            doc["queue"] = list(dict.fromkeys(
+                list(doc.get("queue", [])) + list(doc.pop("_deferred_queue", []))))
+        if retry_attempts is not None:
+            doc["retry_attempts"] = max(1, min(int(retry_attempts), 5))
+        for ch in (reset_chars or []):
+            if ch not in doc["chars"] or ch == " ":
+                raise ValueError("that character is not in this font's character set")
+            doc["glyphs"].setdefault(ch, {}).update(status="pending", approved=False, qa=None)
+            doc["compiled"] = None
         if not doc.get("queue"):
             raise ValueError("every character is already queued or generated")
         doc["auto_resume"] = True  # an explicit start always resumes on restart
@@ -741,6 +907,12 @@ def _worker(name):
             with _lock:
                 _state.update(done=done, total=max(len(doc.get("queue", [])), 0),
                               message=f"Glyph {ch} · {msg}")
+        doc = read_doc(name)
+        deferred = doc.pop("_deferred_queue", [])
+        if deferred:
+            doc["queue"] = list(dict.fromkeys(list(doc.get("queue", [])) + deferred))
+            doc["updated"] = _now()
+            write_doc(name, doc)
         stopped = _state["stop"]
         left = len(read_doc(name).get("queue", []))
         _state.update(state="stopped" if stopped else "done", slug=name, current=None,
@@ -774,15 +946,9 @@ def regenerate(name, ch, attempts=3):
     doc = read_doc(name)
     if ch not in doc["chars"] or ch == " ":
         raise ValueError("that character is not in this font's character set")
-    if _state["state"] == "running" and _state["slug"] == name:
+    if _state["state"] == "running" and _state["slug"] == slug(name):
         raise ValueError("wait for the current run to finish, then regenerate")
-    doc["retry_attempts"] = max(1, min(int(attempts), 5))
-    doc["queue"] = [ch] + [c for c in doc.get("queue", []) if c != ch]
-    doc["glyphs"][ch].update(status="pending", approved=False, qa=None)
-    doc["compiled"] = None
-    doc["updated"] = _now()
-    write_doc(name, doc)
-    return start_queue(name, only=[ch])
+    return start_queue(name, only=[ch], retry_attempts=attempts, reset_chars=[ch])
 
 
 def approve(name, ch=None, all_ready=False):
@@ -790,6 +956,16 @@ def approve(name, ch=None, all_ready=False):
     targets = [ch] if ch is not None else (doc["chars"] if all_ready else [])
     if ch is not None and ch not in doc["chars"]:
         raise ValueError("unknown character")
+    if ch is not None and ch != " ":
+        glyph = doc["glyphs"].get(ch, {})
+        if glyph.get("status") not in ("ok", "needs_review", "approved"):
+            return {"ok": False, "saved": 0,
+                    "message": f"Cannot approve {ch!r}: it is {glyph.get('status', 'not generated')}. Regenerate it first.",
+                    **status(name)}
+        if not glyph_path(name, ch, "-clean.png").is_file():
+            return {"ok": False, "saved": 0,
+                    "message": f"Cannot approve {ch!r}: its cleaned glyph image is missing. Regenerate it first.",
+                    **status(name)}
     saved = 0
     for c in targets:
         g = doc["glyphs"].get(c)
@@ -806,6 +982,9 @@ def approve(name, ch=None, all_ready=False):
             saved += 1
     doc["updated"] = _now()
     write_doc(name, doc)
+    if ch is None and all_ready and saved == 0:
+        return {"ok": False, "saved": 0, "message": "No generated glyphs are currently eligible for approval.",
+                **status(name)}
     return {"ok": True, "saved": saved, **status(name)}
 
 
@@ -1145,16 +1324,27 @@ def _compile_font(name, woff2=False):
     fb.setupHorizontalMetrics(metrics)
     fb.setupHorizontalHeader(ascent=asc_em + 80, descent=-max(desc_em, 160))
     fam = doc["family"]
-    fb.setupNameTable({"familyName": {"en": fam}, "styleName": {"en": "Regular"},
-                       "fullName": {"en": fam + " Regular"},
-                       "psName": {"en": re.sub(r"[^A-Za-z0-9]", "", fam) or "SquiggyFont"},
+    variant_id = doc.get("font_variant", "regular")
+    variant = FONT_VARIANTS.get(variant_id, FONT_VARIANTS["regular"])
+    style_name = variant["name"]
+    ps_name = re.sub(r"[^A-Za-z0-9]", "", fam + style_name) or "SquiggyFont"
+    fb.setupNameTable({"familyName": {"en": fam}, "styleName": {"en": style_name},
+                       "fullName": {"en": fam + " " + style_name},
+                       "psName": {"en": ps_name[:63]},
                        "version": {"en": "Version 1.0"}})
     fb.setupOS2(sTypoAscender=asc_em + 80, sTypoDescender=-max(desc_em, 160),
-                usWinAscent=asc_em + 80, usWinDescent=max(desc_em, 160), sxHeight=x_em, sCapHeight=asc_em)
+                usWinAscent=asc_em + 80, usWinDescent=max(desc_em, 160), sxHeight=x_em, sCapHeight=asc_em,
+                usWeightClass=variant["weight"])
     fb.setupPost()
+    fb.font["post"].italicAngle = -12.0 if variant["italic"] else 0.0
+    fb.font["head"].macStyle = (1 if variant["weight"] >= 700 else 0) | (2 if variant["italic"] else 0)
+    fb.font["OS/2"].fsSelection = ((1 if variant["italic"] else 0) |
+                                   (1 << 5 if variant["weight"] >= 700 else 0) |
+                                   (1 << 6 if variant_id == "regular" else 0))
     out = lib_dir(name) / f"{name}.ttf"
     fb.save(str(out))
     result = {"ttf": out.name, "path": str(out), "glyphs": len(order),
+              "font_variant": variant_id,
               "metrics": {"upm": UPM, "cap_height": asc_em, "x_height": x_em, "descent": desc_em},
               "url": f"/api/fontgen/file?slug={name}&fmt=ttf"}
     try:

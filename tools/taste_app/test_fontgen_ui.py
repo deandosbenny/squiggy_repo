@@ -11,6 +11,7 @@ class FontgenUiTests(unittest.TestCase):
     def setUp(self):
         self.v6 = (HERE / "taste_app_v6.html").read_text(encoding="utf-8")
         self.app = (HERE / "taste_app.py").read_text(encoding="utf-8")
+        self.library = (HERE / "font_library.py").read_text(encoding="utf-8")
 
     def test_rail_entry_and_route(self):
         self.assertIn('<a href="#fontgen">Font Generator</a>', self.v6)
@@ -34,13 +35,21 @@ class FontgenUiTests(unittest.TestCase):
         self.assertIn('body:has(#fontgenView:not(.hidden)) .nav{display:flex;', self.v6)
 
     def test_controls_and_actions(self):
-        for cid in ('fgFamily', 'fgPrompt', 'fgCharset', 'fgStyle', 'fgStart', 'fgFailed',
+        for cid in ('fgFamily', 'fgPrompt', 'fgCharset', 'fgStyle', 'fgVariant', 'fgCreateVariant',
+                    'fgStart', 'fgFailed',
                     'fgStop', 'fgNew', 'fgArchive', 'fgBar', 'fgProgress', 'fgGrid',
                     'fgCompile', 'fgSample', 'fgPreview', 'fgSize', 'fgDlTtf', 'fgDlWoff2',
                     'fgCopyCss', 'fgExport'):
             self.assertIn(f'id="{cid}"', self.v6, cid)
         self.assertIn("fgRegenerate(", self.v6)
         self.assertIn("fgApprove(", self.v6)
+        self.assertIn("fgGlyphAction(", self.v6)
+        self.assertIn("g.status==='needs_review'&&g.image_url", self.v6)
+        self.assertNotIn("g.image_url?`<button class=\"btn\" onclick=\"event.stopPropagation();fgApprove", self.v6)
+        self.assertIn("Regenerate required", self.v6)
+        self.assertIn("font_variant:$('fgVariant').value", self.v6)
+        self.assertIn("font-weight:${variant.weight}", self.v6)
+        self.assertIn("font-style:${variant.italic?'italic':'normal'}", self.v6)
         self.assertIn("@font-face{font-family:'SquiggyFontGen'", self.v6)
         # Owner feedback controls: style presets, progress/Finished, empty preview
         for cid in ('fgStyle', 'fgStyleHint', 'fgProgressCard', 'fgPhaseBadge',
@@ -95,13 +104,17 @@ class FontgenUiTests(unittest.TestCase):
     def test_all_endpoints_present(self):
         for route in ('/api/fontgen/status', '/api/fontgen/glyph', '/api/fontgen/file',
                       '/api/fontgen/create', '/api/fontgen/start', '/api/fontgen/stop',
-                      '/api/fontgen/regenerate', '/api/fontgen/approve', '/api/fontgen/apply-style',
+                      '/api/fontgen/variant', '/api/fontgen/regenerate', '/api/fontgen/approve', '/api/fontgen/apply-style',
                       '/api/fontgen/compile', '/api/fontgen/archive', '/api/export/fontgen'):
             self.assertIn(route, self.app, route)
         self.assertIn("font_library.bulk_job_summaries()", self.app)
         self.assertIn("font_library.bulk_job_detail(jid)", self.app)
         self.assertIn("/api/fontgen/styles", self.app)
         self.assertIn("font_library.resume_pending()", self.app)
+        self.assertIn("font_library.create_variant(", self.app)
+        self.assertIn("font_library.FONT_VARIANTS.items()", self.app)
+        self.assertIn("def english_ascii_check(", self.library)
+        self.assertIn("ASCII_SHAPE_COMPONENTS", self.library)
 
 
 if __name__ == "__main__":

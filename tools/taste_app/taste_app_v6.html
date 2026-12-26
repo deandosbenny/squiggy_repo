@@ -423,6 +423,10 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
         <option value="core26">Core 26 lowercase (quick test)</option>
       </select></label>
     </div>
+    <div class="lbl">Font face variant</div>
+    <select id="fgVariant" class="box" style="padding:8px"></select>
+    <p class="note">Regular is the default. Medium, SemiBold, Bold, ExtraBold, Italic, and Bold Italic faces are separate sibling libraries. Creating a variant from a saved font keeps its Regular source untouched and queues the same character set for generation.</p>
+    <button class="btn hidden" id="fgCreateVariant">Create and generate this sibling variant…</button>
     <div class="kvg" style="margin-top:var(--s1)">
       <div>Generation</div><div id="fgGenInfo">1 character at a time · defaults from Settings card 1</div>
       <div>Safety</div><div>Memory guard gate · one job device-wide · resumable queue with Stop</div>
@@ -430,7 +434,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     </div>
     <div class="btns" style="margin-top:var(--s1)">
       <button class="btn on" id="fgStart">Generate all characters</button>
-      <button class="btn" id="fgFailed">Regenerate failed only</button>
+      <button class="btn" id="fgFailed">Regenerate flagged only</button>
       <button class="btn" id="fgStop" disabled>Stop after current</button>
       <button class="btn ghost" id="fgNew">New library</button>
       <button class="btn ghost" id="fgArchive">Archive this library</button>
@@ -812,7 +816,7 @@ function route(){
   else if(!emb){ loadStyle(); loadThumbs(); loadStyles(); }
 }
 // ---------- Font Generator ----------
-let FG={slug:null,state:null,filter:'all',timer:null,styles:[],libraries:[]};
+let FG={slug:null,state:null,filter:'all',timer:null,styles:[],variants:[],libraries:[],busyChar:null,busyAction:null};
 const fgCharArg=ch=>"decodeURIComponent('"+encodeURIComponent(ch)+"')";
 function fgUpdateEta(n){
   const count=n||({core26:26,standard62:62,full95:94}[$('fgCharset').value]||94);
@@ -822,6 +826,10 @@ async function loadFontgen(){
   const r=await api('/api/fontgen/status');
   const st=await api('/api/fontgen/styles');
   FG.styles=st.styles||[];
+  FG.variants=st.variants||[];
+  $('fgVariant').innerHTML=FG.variants.map(v=>
+    `<option value="${esc(v.id)}">${esc(v.name)} · ${v.weight}${v.italic?' italic':''}</option>`).join('');
+  $('fgVariant').value='regular';
   const groups=st.categories||[];
   $('fgStyle').innerHTML='<option value="">Choose a font style…</option>'+groups.map(cat=>
     `<optgroup label="${esc(cat)}">`+FG.styles.filter(s=>s.category===cat).map(s=>
@@ -853,6 +861,15 @@ function fgUpdatePromptApply(){
   b.classList.toggle('hidden',!changed);
   $('fgLegacyStyleNote').classList.toggle('hidden',!changed);
 }
+function fgUpdateVariantButton(){
+  const b=$('fgCreateVariant'); if(!b)return;
+  const current=(FG.state&&FG.state.font_variant)||'regular';
+  const selected=$('fgVariant').value||'regular';
+  const changed=!!FG.slug&&!!FG.state&&selected!==current;
+  b.classList.toggle('hidden',!changed);
+  b.textContent=`Create and generate ${((FG.variants.find(v=>v.id===selected)||{}).name)||selected} sibling variant…`;
+  b.disabled=!!(FG.state&&FG.state.runner&&FG.state.runner.state==='running');
+}
 async function fgLoadLib(slug,quiet){
   if(!slug){FG.slug=null;FG.state=null;$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');return;}
   const s=await api('/api/fontgen/status?slug='+encodeURIComponent(slug));
@@ -863,6 +880,7 @@ async function fgLoadLib(slug,quiet){
     $('fgFamily').value=s.family||''; $('fgCharset').value=s.charset||'full95';
     $('fgTheme').value=s.extra_prompt||'';
     $('fgStyle').value=s.font_style||'';
+    $('fgVariant').value=s.font_variant||'regular';
     if(s.font_style){
       $('fgPrompt').value=s.prompt||'';
       $('fgLegacyStyleNote').classList.add('hidden');
@@ -877,13 +895,15 @@ async function fgLoadLib(slug,quiet){
     }
   }
   fgUpdatePromptApply();
+  fgUpdateVariantButton();
   fgUpdateEta(s.total-1);
   $('fgProgressCard').classList.remove('hidden'); $('fgReviewCard').classList.remove('hidden'); $('fgPreviewCard').classList.remove('hidden');
   $('fgCounts').textContent=`${s.approved} of ${s.total} approved · ${s.done} generated · ${s.needs_review.length} need review`;
   const runner=s.runner||{};
   const pct=s.total?Math.round(100*s.done/s.total):0;
   $('fgBar').style.width=pct+'%';
-  $('fgProgress').textContent=`${s.family} · ${s.done} of ${s.total} characters generated · ${s.approved} approved · ${s.needs_review.length} need review`+(runner.state==='running'&&runner.current?' · now: '+runner.current:'');
+  const variantName=(FG.variants.find(v=>v.id===(s.font_variant||'regular'))||{}).name||'Regular';
+  $('fgProgress').textContent=`${s.family} · ${variantName} · ${s.done} of ${s.total} characters generated · ${s.approved} approved · ${s.needs_review.length} need review`+(runner.state==='running'&&runner.current?' · now: '+runner.current:'');
   // Dedicated progress section: running / review / ready / finished states
   const finished=!!s.compiled;
   const running=runner.state==='running';
@@ -905,7 +925,7 @@ async function fgLoadLib(slug,quiet){
   $('fgFinishedRow').style.display=finished?'flex':'none';
   if(finished){
     $('fgFinishedDownload').href='/api/fontgen/file?slug='+encodeURIComponent(s.name)+'&fmt=ttf';
-    fgApplyFontFace(s.name);
+    fgApplyFontFace(s.name,s.font_variant);
   }
   const issues=s.compile_issues||[];
   $('fgCompileIssues').classList.toggle('hidden',!issues.length);
@@ -919,6 +939,7 @@ async function fgLoadLib(slug,quiet){
   $('fgStop').disabled=!running;
   $('fgStart').disabled=running;
   $('fgFailed').disabled=running||!s.needs_review.length;
+  $('fgFailed').title=running?'Wait for the current generation to finish':'Regenerate only glyphs flagged for review or marked failed';
   $('fgArchive').disabled=running;
   fgRenderGrid(); fgRenderPreview(s);
   clearTimeout(FG.timer);
@@ -935,26 +956,58 @@ function fgRenderGrid(){
     return true;});
   $('fgGrid').innerHTML=rows.map(g=>{
     const cell=g.image_url?`<img loading="lazy" src="${esc(g.image_url)}&t=${g.attempts}" alt="glyph ${esc(g.label)}" onclick="openV6Lb('${esc(g.image_url)}','${esc(g.label)}')">`:`<span class="placeholder">${esc(g.char===' '?'␣':g.char)}</span>`;
+    const runner=FG.state.runner||{};
+    const running=runner.state==='running';
+    const busy=FG.busyChar===g.char;
+    const locked=running||!!FG.busyChar;
     let action='<span class="note" style="margin:0">queued</span>';
     if(g.approved) action='<span class="tag ok">✓</span>';
-    else if(['needs_review','failed'].includes(g.status)) action=`<button class="btn" style="color:var(--bad)" onclick="event.stopPropagation();fgRegenerate(${fgCharArg(g.char)})">Regenerate</button>`+(g.image_url?`<button class="btn" onclick="event.stopPropagation();fgApprove(${fgCharArg(g.char)})">Approve</button>`:'');
-    else if(g.status==='ok'&&g.image_url) action=`<button class="btn" onclick="event.stopPropagation();fgApprove(${fgCharArg(g.char)})">Approve</button>`;
+    else if(running&&runner.current===g.char) action='<span class="note" style="margin:0">Generating…</span>';
+    else if(['needs_review','failed'].includes(g.status)){
+      action=`<button class="btn" style="color:var(--bad)" ${locked?'disabled':''} aria-label="Regenerate ${esc(g.label)}" onclick="event.stopPropagation();fgRegenerate(${fgCharArg(g.char)})">${busy&&FG.busyAction==='regenerate'?'Starting…':'Regenerate'}</button>`;
+      if(g.status==='needs_review'&&g.image_url)
+        action+=`<button class="btn" ${locked?'disabled':''} aria-label="Approve ${esc(g.label)}" onclick="event.stopPropagation();fgApprove(${fgCharArg(g.char)})">${busy&&FG.busyAction==='approve'?'Saving…':'Approve'}</button>`;
+      else if(g.status==='failed') action+='<span class="note" style="margin:0">Regenerate required</span>';
+    }
+    else if(g.status==='ok'&&g.image_url) action=`<button class="btn" ${locked?'disabled':''} aria-label="Approve ${esc(g.label)}" onclick="event.stopPropagation();fgApprove(${fgCharArg(g.char)})">${busy&&FG.busyAction==='approve'?'Saving…':'Approve'}</button>`;
     const reason=(g.qa&&g.qa.reason)||'';
     const badge=reason?` title="${esc(reason)}"`:'';
     const recovery=g.qa&&g.qa.recovery;
     const hint=reason&&!g.approved?`<div class="hint" style="font-size:10px;color:var(--bad)">${esc(reason)}${recovery?`<br><span style="color:var(--muted)">Next: ${esc(recovery)}</span>`:''}</div>`:'';
-    return `<div class="fg-glyph"${badge}><div class="cell">${cell}</div><div class="foot"><b>${esc(g.char===' '?'space':g.char)}</b>${action}</div>${hint}</div>`;}).join('')||'<span class="note">No glyphs match this filter.</span>';
+  return `<div class="fg-glyph"${badge}><div class="cell">${cell}</div><div class="foot"><b>${esc(g.char===' '?'space':g.char)}</b>${action}</div>${hint}</div>`;}).join('')||'<span class="note">No glyphs match this filter.</span>';
 }
 async function fgCreateStart(){
   const family=$('fgFamily').value.trim();
   if(!family){$('fgNote').textContent='Give the font a family name first.';return}
   const styleId=$('fgStyle').value;
   if(!styleId&&!$('fgPrompt').value.trim()){$('fgNote').textContent='Choose a font style first, or write concrete letterform properties in the prompt.';return}
-  const r=await api('/api/fontgen/create',{family,prompt:$('fgPrompt').value.trim(),extra_prompt:$('fgTheme').value.trim(),charset:$('fgCharset').value,font_style:styleId||null});
+  const r=await api('/api/fontgen/create',{family,prompt:$('fgPrompt').value.trim(),extra_prompt:$('fgTheme').value.trim(),charset:$('fgCharset').value,font_style:styleId||null,font_variant:$('fgVariant').value||'regular'});
   if(!r.ok){$('fgNote').textContent=r.message||'Could not create the library.';return}
   FG.slug=r.name; FG.state=r;
   FG.libraries=[r, ...(FG.libraries||[])]; fgRenderSaved();
   await fgStartLib();
+}
+async function fgCreateVariant(){
+  if(!FG.slug||!FG.state)return;
+  const variant=$('fgVariant').value;
+  const info=FG.variants.find(v=>v.id===variant);
+  if(!info||variant===(FG.state.font_variant||'regular'))return;
+  const count=Math.max(0,FG.state.total-1);
+  if(!confirm(`Create the ${info.name} face for "${FG.state.family}"?\n\nThis creates a separate sibling library with ${count} non-space characters, preserving this source library unchanged. Generation runs one character at a time under Memguard; you can stop and resume the queue.`))return;
+  let made;
+  try{made=await api('/api/fontgen/variant',{slug:FG.slug,font_variant:variant});}
+  catch(e){$('fgNote').textContent=`Could not create variant: ${e.message||e}`;return}
+  if(!made.ok){$('fgNote').textContent=made.message||'Could not create variant.';return}
+  FG.slug=made.name; FG.state=made;
+  FG.libraries=[made,...(FG.libraries||[])]; fgRenderSaved();
+  await fgLoadLib(made.name,false);
+  let started;
+  try{started=await api('/api/fontgen/start',{slug:made.name});}
+  catch(e){$('fgNote').textContent=`Variant created; start was blocked: ${e.message||e}. The queued glyphs are preserved.`;await fgLoadLib(made.name,true);return}
+  $('fgNote').textContent=started.ok
+    ?`Started ${info.name}; generating ${count} characters serially.`
+    :`Variant created with ${count} queued characters, but generation did not start: ${started.message||'check Memguard and press Generate all characters'}`;
+  await fgLoadLib(made.name,true);
 }
 async function fgApplyStyle(){
   if(!FG.slug) return;
@@ -975,16 +1028,25 @@ async function fgStartLib(only){
   $('fgNote').textContent=r.ok?('Started: '+r.message):(r.message||'Could not start.');
   await fgLoadLib(FG.slug,true);
 }
-async function fgRegenerate(ch){
-  const r=await api('/api/fontgen/regenerate',{slug:FG.slug,char:ch,attempts:3});
-  $('fgNote').textContent=r.ok?(`Regenerating ${ch} — up to 3 attempts with fresh seeds.`):(r.message||'Could not regenerate.');
-  await fgLoadLib(FG.slug,true);
+async function fgGlyphAction(ch,kind){
+  if(!FG.slug||FG.busyChar)return;
+  const slug=FG.slug;
+  FG.busyChar=ch; FG.busyAction=kind; fgRenderGrid();
+  try{
+    const r=kind==='regenerate'
+      ? await api('/api/fontgen/regenerate',{slug,char:ch,attempts:3})
+      : await api('/api/fontgen/approve',{slug,char:ch});
+    $('fgNote').textContent=kind==='regenerate'
+      ?(r.ok?`Regeneration started for ${ch}; up to 3 fresh-seed attempts. Other queued glyphs stay waiting.`:(r.message||'Could not regenerate.'))
+      :(r.ok&&r.saved>0?`Approved ${ch}.`:(r.message||`Could not approve ${ch}.`));
+  }catch(e){$('fgNote').textContent=`${kind==='regenerate'?'Regenerate':'Approve'} ${ch} failed: ${e.message||e}`;}
+  finally{
+    FG.busyChar=null; FG.busyAction=null;
+    if(FG.slug===slug){await fgLoadLib(slug,true);fgRenderGrid();}
+  }
 }
-async function fgApprove(ch){
-  const r=await api('/api/fontgen/approve',{slug:FG.slug,char:ch});
-  $('fgNote').textContent=r.ok?('Approved '+ch+'.'):(r.message||'Could not approve.');
-  await fgLoadLib(FG.slug,true);
-}
+async function fgRegenerate(ch){return fgGlyphAction(ch,'regenerate');}
+async function fgApprove(ch){return fgGlyphAction(ch,'approve');}
 async function fgApproveAll(){
   if(!FG.slug) return;
   const flagged=(FG.state&&FG.state.needs_review)||[];
@@ -1002,9 +1064,10 @@ async function fgArchive(){
   if(!r.ok){$('fgNote').textContent=r.message||'Could not archive.';return}
   $('fgNote').textContent=r.message; FG.slug=null; FG.state=null; await loadFontgen();
 }
-function fgApplyFontFace(slug){
+function fgApplyFontFace(slug,variantId='regular'){
   let st=document.getElementById('fgFontFace'); if(!st){st=document.createElement('style');st.id='fgFontFace';document.head.appendChild(st)}
-  st.textContent=`@font-face{font-family:'SquiggyFontGen';src:url('/api/fontgen/file?slug=${encodeURIComponent(slug)}&fmt=ttf&t=${Date.now()}') format('truetype');}`;
+  const variant=FG.variants.find(v=>v.id===variantId)||{weight:400,italic:false};
+  st.textContent=`@font-face{font-family:'SquiggyFontGen';src:url('/api/fontgen/file?slug=${encodeURIComponent(slug)}&fmt=ttf&t=${Date.now()}') format('truetype');font-weight:${variant.weight};font-style:${variant.italic?'italic':'normal'};}`;
 }
 async function fgCompile(){
   $('fgPhaseBadge').textContent='● Compiling'; $('fgPhaseText').textContent='Tracing glyphs and compiling the font…';
@@ -1020,8 +1083,9 @@ async function fgCompile(){
   }
   $('fgNote').textContent=`Compiled ${r.glyphs} glyphs into ${r.ttf}${r.woff2?' + '+r.woff2:''}.`;
   $('fgCompileLog').textContent+=`\nFinished: ${r.ttf} (${r.glyphs} glyphs)${r.woff2?' + '+r.woff2:''}.`;
-  fgApplyFontFace(FG.slug);
-  $('fgCssBox').textContent=`@font-face{font-family:'${FG.state.family}';src:url('/api/fontgen/file?slug=${FG.slug}&fmt=ttf') format('truetype');}`;
+  const variant=FG.variants.find(v=>v.id===(FG.state.font_variant||'regular'))||{weight:400,italic:false};
+  fgApplyFontFace(FG.slug,FG.state.font_variant);
+  $('fgCssBox').textContent=`@font-face{font-family:'${FG.state.family}';src:url('/api/fontgen/file?slug=${encodeURIComponent(FG.slug)}&fmt=ttf') format('truetype');font-weight:${variant.weight};font-style:${variant.italic?'italic':'normal'};}`;
   await fgLoadLib(FG.slug,true);
 }
 function fgRenderSaved(){
@@ -1032,7 +1096,7 @@ function fgRenderSaved(){
     const dl=l.compiled?`<a class="btn" href="/api/fontgen/file?slug=${encodeURIComponent(l.name)}&fmt=ttf" download>Download .ttf</a>`:'';
     const issues=(l.compile_issues||[]).length?`<span class="tag warn">${l.compile_issues.length} compile issue(s)</span>`:'';
     return `<div class="row" style="border:1px solid var(--line);border-radius:var(--r-btn);padding:10px;justify-content:space-between">
-      <div><b>${esc(l.family||l.name)}</b> <span class="hint">· ${esc((l.font_style||'custom').replace(/-/g,' '))} · ${esc(l.charset||'')}</span><br>${badge} ${issues}</div>
+      <div><b>${esc(l.family||l.name)}</b> <span class="hint">· ${esc(((FG.variants.find(v=>v.id===(l.font_variant||'regular'))||{}).name)||'Regular')} · ${esc((l.font_style||'custom').replace(/-/g,' '))} · ${esc(l.charset||'')}</span><br>${badge} ${issues}</div>
       <div class="row"><button class="btn ${l.name===FG.slug?'on':''}" onclick="fgLoadLib('${esc(l.name)}',false)">Open</button>${dl}<button class="btn ghost" onclick="fgArchiveOne('${esc(l.name)}')">Archive</button></div>
     </div>`;}).join(''):'<span class="note">No saved fonts yet. Create your first one above.</span>';
 }
@@ -1051,8 +1115,9 @@ function fgRenderPreview(s){
   box.style.background='var(--paper)'; box.style.minHeight='140px';
   if(compiled){
     box.style.fontFamily="'SquiggyFontGen','Architects Daughter',cursive";
-    box.innerHTML=`<div class="fg-para" style="font-size:${$('fgSize').value}px">${esc($('fgSample').value||st.sample_paragraph||'')}</div>`
-      +`<div class="fg-sym" style="font-size:${Math.max(14,parseInt($('fgSize').value,10)-6)}px">${esc(st.sample_symbols||'')}</div>`;
+    const variant=FG.variants.find(v=>v.id===(st.font_variant||'regular'))||{weight:400,italic:false};
+    box.innerHTML=`<div class="fg-para" style="font-size:${$('fgSize').value}px;font-weight:${variant.weight};font-style:${variant.italic?'italic':'normal'}">${esc($('fgSample').value||st.sample_paragraph||'')}</div>`
+      +`<div class="fg-sym" style="font-size:${Math.max(14,parseInt($('fgSize').value,10)-6)}px;font-weight:${variant.weight};font-style:${variant.italic?'italic':'normal'}">${esc(st.sample_symbols||'')}</div>`;
   } else {
     box.style.fontFamily="'Architects Daughter',Georgia,serif";
     box.innerHTML='<div class="fg-para" style="font-size:18px;opacity:.75">Font not completed yet, will preview once completed</div>';
@@ -1080,9 +1145,11 @@ function fgRenderPreview(s){
   $('fgCompileReason').textContent=reason;
 }
 $('fgStart').addEventListener('click',()=>FG.slug?fgStartLib():fgCreateStart());
-$('fgNew').addEventListener('click',()=>{FG.slug=null;FG.state=null;fgRenderSaved();$('fgFamily').value='';$('fgStyle').value='';$('fgPrompt').value='';$('fgTheme').value='';fgSetStyle('');$('fgLegacyStyleNote').classList.add('hidden');$('fgApplyStyle').classList.add('hidden');$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');$('fgDownloadCard').classList.add('hidden');$('fgProgress').textContent='New library: choose a font style and press "Generate all characters".';$('fgNote').textContent='';});
+$('fgNew').addEventListener('click',()=>{FG.slug=null;FG.state=null;fgRenderSaved();$('fgFamily').value='';$('fgStyle').value='';$('fgPrompt').value='';$('fgTheme').value='';$('fgVariant').value='regular';fgSetStyle('');fgUpdateVariantButton();$('fgLegacyStyleNote').classList.add('hidden');$('fgApplyStyle').classList.add('hidden');$('fgCreateVariant').classList.add('hidden');$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');$('fgDownloadCard').classList.add('hidden');$('fgProgress').textContent='New library: choose a font style and press "Generate all characters".';$('fgNote').textContent='';});
 $('fgApproveAllBtn').addEventListener('click',fgApproveAll);
 $('fgApplyStyle').addEventListener('click',fgApplyStyle);
+$('fgVariant').addEventListener('change',fgUpdateVariantButton);
+$('fgCreateVariant').addEventListener('click',fgCreateVariant);
 $('fgPrompt').addEventListener('input',()=>{if(FG.slug)$('fgStyle').value='';fgUpdatePromptApply();});
 $('fgTheme').addEventListener('input',fgUpdatePromptApply);
 $('fgProgressCompile').addEventListener('click',fgCompile);

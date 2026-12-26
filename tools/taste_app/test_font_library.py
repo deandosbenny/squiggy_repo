@@ -54,6 +54,18 @@ class CharsetAndPromptTests(unittest.TestCase):
         self.assertIn("no watermark", out["negative"])
         self.assertIn("no franchise likenesses", out["negative"])
         self.assertIn("graphite", out["prompt"])
+        self.assertIn("printable English ASCII glyph", out["prompt"])
+        self.assertIn("no non-Latin script", out["negative"])
+
+    def test_variant_prompt_modifiers_cover_web_faces(self):
+        labels = {v["name"] for v in fl.FONT_VARIANTS.values()}
+        self.assertTrue({"Bold", "Italic", "Bold Italic", "Medium", "SemiBold", "ExtraBold"} <= labels)
+        bold = fl.glyph_prompt("t", "alien display lettering", font_variant="bold")
+        italic = fl.glyph_prompt("t", "alien display lettering", font_variant="italic")
+        self.assertIn("bold font weight", bold["prompt"])
+        self.assertIn("12-degree right slant", italic["prompt"])
+        with self.assertRaises(ValueError):
+            fl.glyph_prompt("t", "alien display lettering", font_variant="unknown")
 
     def test_prompt_refuses_bad_char_and_short_style(self):
         with self.assertRaises(ValueError):
@@ -189,6 +201,75 @@ class CreateAndQaTests(LibraryTestBase):
         self.assertFalse(doc["glyphs"]["a"]["approved"])
         self.assertEqual(p.read_bytes(), before)
 
+    def test_variant_library_is_sibling_and_keeps_regular_source_untouched(self):
+        fl.create("Alien Disco", "expressive display letterforms", "core26")
+        source_before = fl.read_doc("alien-disco")
+        variant = fl.create_variant("alien-disco", "bold")
+        source_after = fl.read_doc("alien-disco")
+        child = fl.read_doc("alien-disco-bold")
+        self.assertEqual(variant["name"], "alien-disco-bold")
+        self.assertEqual(child["family"], "Alien Disco")
+        self.assertEqual(child["parent"], "alien-disco")
+        self.assertEqual(child["font_variant"], "bold")
+        self.assertEqual(child["chars"], source_before["chars"])
+        self.assertEqual(len(child["queue"]), 26)
+        self.assertEqual(source_after, source_before)
+        self.assertFalse(fl.glyph_path("alien-disco-bold", "a", "-clean.png").exists())
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            fl.create_variant("alien-disco", "bold")
+
+    def test_ascii_shape_check_flags_companion_parenthesis_and_extra_marks(self):
+        im = Image.new("RGBA", (150, 100), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.arc([15, 8, 55, 92], 280, 80, fill=(20, 20, 20, 255), width=7)
+        d.arc([90, 8, 130, 92], 100, 260, fill=(20, 20, 20, 255), width=7)
+        qa = fl.ascii_shape_check(im, ")")
+        self.assertIn("expected 1", qa["reason"])
+        self.assertEqual(qa["components"], 2)
+
+    def test_english_ocr_flags_confident_wrong_ascii_character(self):
+        image = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+        header = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+        row = "5\t1\t1\t1\t1\t1\t4\t4\t20\t20\t57.8\ti\n"
+        fake = type("Proc", (), {"returncode": 0, "stdout": (header + row).encode()})()
+        with mock.patch.object(fl, "TESSERACT", "/usr/bin/tesseract"), \
+             mock.patch.object(fl.subprocess, "run", return_value=fake):
+            qa = fl.english_ascii_check(image, ",")
+        self.assertEqual(qa["status"], "mismatch")
+        self.assertIn("not target ','", qa["reason"])
+
+    def test_failed_glyph_cannot_be_approved_and_review_glyph_can(self):
+        fl.create("Approval Test", "hand lettered pencil font", "core26")
+        p = fl.glyph_path("approval-test", "t", "-clean.png")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (40, 50), (25, 25, 25, 255)).save(p)
+        doc = fl.read_doc("approval-test")
+        doc["glyphs"]["t"].update(status="failed", approved=False)
+        fl.write_doc("approval-test", doc)
+        refused = fl.approve("approval-test", "t")
+        self.assertFalse(refused["ok"])
+        self.assertIn("Regenerate it first", refused["message"])
+        doc = fl.read_doc("approval-test")
+        doc["glyphs"]["t"].update(status="needs_review", approved=False)
+        fl.write_doc("approval-test", doc)
+        accepted = fl.approve("approval-test", "t")
+        self.assertTrue(accepted["ok"])
+        self.assertEqual(accepted["saved"], 1)
+
+    def test_memguard_refusal_leaves_regenerate_state_unchanged(self):
+        fl.create("Guard Test", "hand lettered pencil font", "core26")
+        doc = fl.read_doc("guard-test")
+        doc["queue"] = []
+        doc["glyphs"]["a"].update(status="ok", approved=True)
+        fl.write_doc("guard-test", doc)
+        with mock.patch.object(fl, "memguard", check=lambda *a, **kw: {"ok": False, "reason": "need more free memory"}):
+            with self.assertRaisesRegex(ValueError, "need more free memory"):
+                fl.regenerate("guard-test", "a")
+        after = fl.read_doc("guard-test")
+        self.assertEqual(after["queue"], [])
+        self.assertEqual(after["glyphs"]["a"]["status"], "ok")
+        self.assertTrue(after["glyphs"]["a"]["approved"])
+
 
 class TraceAndCompileTests(LibraryTestBase):
     def test_trace_glyph_parses_potrace_svg(self):
@@ -258,6 +339,34 @@ class TraceAndCompileTests(LibraryTestBase):
         self.assertEqual(ttf.read_bytes(), original_ttf)
         self.assertIn("Update Squiggy and recompile", fl.read_doc("test-font")["compile_issues"][0])
 
+    def test_bold_and_italic_faces_compile_with_matching_open_type_metadata(self):
+        for variant, style_name, weight, italic in (
+            ("bold", "Bold", 700, False), ("italic", "Italic", 400, True),
+            ("bold-italic", "Bold Italic", 700, True),
+        ):
+            made = fl.create("Variant Face", "soft graphite display lettering", "core26",
+                             font_variant=variant)
+            name = made["name"]
+            for ch in fl.charset_chars("core26"):
+                p = fl.glyph_path(name, ch, "-clean.png")
+                p.parent.mkdir(parents=True, exist_ok=True)
+                im = Image.open(io.BytesIO(glyph_png(ch))).convert("RGB")
+                arr = np.array(im.convert("L")).astype(int)
+                alpha = np.clip((235 - arr) * 4, 0, 255).astype(np.uint8)
+                rgba = np.dstack([np.full(arr.shape, 34, np.uint8)] * 3 + [alpha])
+                Image.fromarray(rgba, "RGBA").save(p)
+                doc = fl.read_doc(name)
+                doc["glyphs"][ch].update(status="approved", approved=True)
+                fl.write_doc(name, doc)
+            result = fl.compile_font(name)
+            font = TTFont(fl.file_path(name, "ttf"))
+            self.assertEqual(font["name"].getDebugName(2), style_name)
+            self.assertEqual(font["OS/2"].usWeightClass, weight)
+            self.assertEqual(font["post"].italicAngle != 0, italic)
+            self.assertEqual(bool(font["head"].macStyle & 1), weight >= 700)
+            self.assertEqual(bool(font["head"].macStyle & 2), italic)
+            self.assertEqual(result["font_variant"], variant)
+
 
 class QueueTests(LibraryTestBase):
     def test_worker_marks_glyphs_and_regenerate_queues_only_one(self):
@@ -290,6 +399,28 @@ class QueueTests(LibraryTestBase):
                 time.sleep(0.02)
             self.assertEqual(calls[-1], "a")
             self.assertEqual(len(calls), 27)
+
+    def test_targeted_regeneration_leaves_other_waiting_characters_queued(self):
+        fl.create("Targeted Queue", "soft graphite pencil lettering on warm cream paper", "core26")
+        calls = []
+
+        def fake_gen(name, ch, **kw):
+            calls.append(ch)
+            return {"ok": True, "seed": 88, "qa": {"status": "ok", "ok": True, "coverage": 0.1}}
+
+        with mock.patch.object(fl, "generate_glyph", fake_gen), \
+             mock.patch.object(fl.memguard, "check", return_value={"ok": True}):
+            fl.start_queue("targeted-queue", only=["a"], reset_chars=["a"])
+            for _ in range(60):
+                if fl._state["state"] != "running":
+                    break
+                import time
+                time.sleep(0.02)
+        doc = fl.read_doc("targeted-queue")
+        self.assertEqual(calls, ["a"])
+        self.assertEqual(doc["glyphs"]["a"]["status"], "ok")
+        self.assertEqual(len(doc["queue"]), 25)
+        self.assertNotIn("_deferred_queue", doc)
 
 
 if __name__ == "__main__":

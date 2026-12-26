@@ -26,7 +26,9 @@ class SettingsLayoutTests(unittest.TestCase):
         self.html = (HERE / "taste_app_v6.html").read_text(encoding="utf-8")
 
     def test_no_two_column_shared_row_grid(self):
-        self.assertNotIn("grid-template-columns:repeat(2,minmax(0,1fr))", self.html)
+        # A two-column Review grid is fine; the Settings *content cards* must
+        # remain a single DOM-order stack without shared row tracks.
+        self.assertNotIn("#settingsCards{display:grid;grid-template-columns", self.html)
         self.assertIn("#settingsCards{display:flex;flex-direction:column", self.html)
         self.assertIn("grid-template-columns:200px minmax(0,840px)", self.html)
 

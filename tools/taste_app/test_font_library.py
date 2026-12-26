@@ -83,6 +83,14 @@ class CharsetAndPromptTests(unittest.TestCase):
         self.assertIn("bulging left and opening toward the right", left["prompt"])
         self.assertIn("right parenthesis", left["negative"])
 
+    def test_punctuation_prompts_block_known_companion_shapes_and_clipping(self):
+        apostrophe = fl.glyph_prompt("'", "alien display lettering")
+        self.assertIn("detached apostrophe tick", apostrophe["prompt"])
+        self.assertIn("letter t", apostrophe["negative"])
+        at_sign = fl.glyph_prompt("@", "alien display lettering")
+        self.assertIn("clear paper margin", at_sign["prompt"])
+        self.assertIn("cropped loop", at_sign["negative"])
+
     def test_glyph_label_all_95_unique(self):
         labels = [fl.glyph_label(c) for c in fl.charset_chars("full95")]
         self.assertEqual(len(set(labels)), 95)

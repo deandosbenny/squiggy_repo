@@ -142,10 +142,10 @@ SYMBOL_SHAPES = {
     "=": "two parallel horizontal strokes",
     "-": "one short horizontal dash",
     "_": "one single long horizontal stroke low on the baseline",
-    "@": "a spiral with a surrounding loop",
+    "@": "a complete centered spiral enclosed by a full surrounding loop, with clear paper margin on all sides",
     "$": "an S curve with a vertical stroke through it",
     "%": "two small circles separated by a diagonal slash",
-    "*": "six short strokes radiating from one point",
+    "*": "six short spokes radiating from one shared centre",
     "?": "a curved hook with a small dot below",
     "!": "a tall stroke with a small dot below",
     ":": "two separate round dots stacked vertically with no connecting stroke",
@@ -164,10 +164,10 @@ SYMBOL_SHAPES = {
     "{": "one curly left brace",
     "}": "one curly right brace",
     '"': "two short upright double ticks",
-    "'": "one short upright tick",
+    "'": "one short detached apostrophe tick with no crossbar",
     "`": "one small slanted tick",
     ",": "one small curved comma",
-    ".": "one small round dot",
+    ".": "one single small round dot and nothing else",
 }
 SYMBOL_NEGATIVES = {
     "(": "right parenthesis, paired parentheses, second bracket, extra strokes",
@@ -183,7 +183,8 @@ SYMBOL_NEGATIVES = {
     ":": "letter, connecting line, extra marks, foreign characters",
     ";": "letter, words, second symbol, foreign characters",
     "~": "letter m, letter w, extra strokes, words",
-    "'": "letter, stem with crossbar, extra glyphs, foreign characters",
+    "'": "letter t, stem with crossbar, full letter, extra glyphs, foreign characters",
+    "@": "open or cropped loop, touching the image edge, extra letters, foreign characters",
 }
 SAMPLE_PARAGRAPH = (
     'The quiet shop on the corner opens at 7:30 a.m. Today\'s note reads: "Bring pencils, '

@@ -500,6 +500,32 @@ class QueueTests(LibraryTestBase):
         self.assertEqual(len(doc["queue"]), 25)
         self.assertNotIn("_deferred_queue", doc)
 
+    def test_flagged_batch_regenerates_only_selected_flags_and_defers_rest(self):
+        fl.create("Flagged Queue", "soft graphite pencil lettering on warm cream paper", "core26")
+        doc = fl.read_doc("flagged-queue")
+        doc["glyphs"]["a"].update(status="needs_review", approved=False)
+        doc["glyphs"]["b"].update(status="failed", approved=False)
+        fl.write_doc("flagged-queue", doc)
+        calls = []
+
+        def fake_gen(name, ch, **kw):
+            calls.append(ch)
+            return {"ok": True, "seed": 99, "qa": {"status": "ok", "ok": True, "coverage": 0.1}}
+
+        with mock.patch.object(fl, "generate_glyph", fake_gen), \
+             mock.patch.object(fl.memguard, "check", return_value={"ok": True}):
+            fl.start_queue("flagged-queue", only=["a", "b"])
+            for _ in range(60):
+                if fl._state["state"] != "running":
+                    break
+                import time
+                time.sleep(0.02)
+        after = fl.read_doc("flagged-queue")
+        self.assertEqual(calls, ["a", "b"])
+        self.assertEqual(after["glyphs"]["a"]["status"], "ok")
+        self.assertEqual(after["glyphs"]["b"]["status"], "ok")
+        self.assertEqual(len(after["queue"]), 24)
+
 
 if __name__ == "__main__":
     unittest.main()

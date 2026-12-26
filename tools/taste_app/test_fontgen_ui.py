@@ -41,7 +41,7 @@ class FontgenUiTests(unittest.TestCase):
 
     def test_controls_and_actions(self):
         for cid in ('fgFamily', 'fgPrompt', 'fgCharset', 'fgStyle', 'fgVariant', 'fgCreateVariant',
-                    'fgStart', 'fgFailed',
+                    'fgStart', 'fgFailed', 'fgFlaggedSummary',
                     'fgStop', 'fgNew', 'fgArchive', 'fgBar', 'fgProgress', 'fgGrid',
                     'fgCompile', 'fgSample', 'fgPreview', 'fgSize', 'fgDlTtf', 'fgDlWoff2',
                     'fgCopyCss', 'fgExport'):
@@ -49,6 +49,11 @@ class FontgenUiTests(unittest.TestCase):
         self.assertIn("fgRegenerate(", self.v6)
         self.assertIn("fgApprove(", self.v6)
         self.assertIn("fgGlyphAction(", self.v6)
+        self.assertIn("async function fgRegenerateFlagged()", self.v6)
+        self.assertIn("fgStartLib(flagged)", self.v6)
+        self.assertIn("Regenerate all flagged images</button>", self.v6)
+        self.assertIn('role="status" aria-live="polite" aria-atomic="true"', self.v6)
+        self.assertIn("Regenerating…", self.v6)
         self.assertIn("s.approvable<=0", self.v6)
         self.assertIn("Approve all generated (${s.approvable||0})", self.v6)
         self.assertNotIn("s.done-1", self.v6)
@@ -87,6 +92,7 @@ class FontgenUiTests(unittest.TestCase):
         review_start = self.v6.index('id="fgReviewCard"')
         preview_start = self.v6.index('id="fgPreviewCard"')
         self.assertTrue(review_start < self.v6.index('id="fgApproveAllBtn"') < preview_start)
+        self.assertTrue(review_start < self.v6.index('id="fgFailed"') < self.v6.index('id="fgGrid"'))
         self.assertIn("fgApproveAllBtn').disabled", self.v6)
         self.assertIn('id="fgProgressCompile"', self.v6)
         self.assertIn('id="fgCompileIssues"', self.v6)

@@ -439,7 +439,6 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     </div>
     <div class="btns" style="margin-top:var(--s1)">
       <button class="btn on" id="fgStart">Generate all characters</button>
-      <button class="btn" id="fgFailed">Regenerate flagged only</button>
       <button class="btn" id="fgStop" disabled>Stop after current</button>
       <button class="btn ghost" id="fgNew">New library</button>
       <button class="btn ghost" id="fgArchive">Archive this library</button>
@@ -473,6 +472,10 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <p class="lbl" style="margin-top:0">Review · 3</p>
     <h2>Generated characters (before compiling the library)</h2>
     <p class="note">Inspect each generated glyph before the font is built. A wrong or mangled character can be regenerated on its own without touching the others; approved characters are locked for the compile.</p>
+    <div class="btns" style="margin-top:var(--s1)">
+      <button class="btn on" id="fgFailed">Regenerate all flagged images</button>
+      <span class="note" id="fgFlaggedSummary" aria-live="polite" style="margin:0"></span>
+    </div>
     <div class="row" style="margin-top:var(--s1)">
       <button class="btn on" id="fgFilterAll" onclick="fgSetFilter('all')">All</button>
       <button class="btn" id="fgFilterReview" onclick="fgSetFilter('review')">Needs review</button>
@@ -954,7 +957,11 @@ async function fgLoadLib(slug,quiet){
   $('fgStop').disabled=!running;
   $('fgStart').disabled=running;
   $('fgFailed').disabled=running||!s.needs_review.length;
-  $('fgFailed').title=running?'Wait for the current generation to finish':'Regenerate only glyphs flagged for review or marked failed';
+  $('fgFailed').title=running?'Wait for the current generation to finish':
+    (s.needs_review.length?`Queue only these ${s.needs_review.length} flagged images; each runs under Memguard`:'No flagged images are waiting');
+  $('fgFlaggedSummary').textContent=running
+    ?`Queue progress: ${runIndex} of ${runTotal} · now ${runner.current||'starting'}`
+    :(s.needs_review.length?`${s.needs_review.length} flagged image(s) ready for a targeted retry`:'No flagged images');
   $('fgArchive').disabled=running;
   fgRenderGrid(); fgRenderPreview(s);
   clearTimeout(FG.timer);
@@ -974,10 +981,18 @@ function fgRenderGrid(){
     const runner=FG.state.runner||{};
     const running=runner.state==='running';
     const busy=FG.busyChar===g.char;
+    const activeJob=running&&runner.current===g.char;
+    const actionInProgress=busy||activeJob;
+    const isRegenerating=(busy&&FG.busyAction==='regenerate')||
+      (activeJob&&(['needs_review','failed'].includes(g.status)||!!g.image_url));
+    const busyText=busy?(FG.busyAction==='regenerate'?'Starting regeneration…':'Saving approval…')
+      :(isRegenerating?'Regenerating…':'Generating…');
+    const busyIndicator=actionInProgress
+      ?`<span class="busy" role="status" aria-live="polite" aria-atomic="true"><span class="busy-spin" aria-hidden="true"></span>${busyText}</span>`:'';
     const locked=running||!!FG.busyChar;
     let action='<span class="note" style="margin:0">queued</span>';
     if(g.approved) action='<span class="tag ok">✓</span>';
-    else if(running&&runner.current===g.char) action='<span class="note" style="margin:0">Generating…</span>';
+    else if(actionInProgress) action=`<span class="note" style="margin:0">${busyText}</span>`;
     else if(['needs_review','failed'].includes(g.status)){
       action=`<button class="btn" style="color:var(--bad)" ${locked?'disabled':''} aria-label="Regenerate ${esc(g.label)}" onclick="event.stopPropagation();fgRegenerate(${fgCharArg(g.char)})">${busy&&FG.busyAction==='regenerate'?'Starting…':'Regenerate'}</button>`;
       if(g.status==='needs_review'&&g.image_url)
@@ -989,7 +1004,7 @@ function fgRenderGrid(){
     const badge=reason?` title="${esc(reason)}"`:'';
     const recovery=g.qa&&g.qa.recovery;
     const hint=reason&&!g.approved?`<div class="hint" style="color:var(--bad)">${esc(reason)}${recovery?`<br><span style="color:var(--muted)">Next: ${esc(recovery)}</span>`:''}</div>`:'';
-  return `<div class="fg-glyph"${badge}><div class="cell">${cell}</div><div class="foot"><b>${esc(g.char===' '?'space':g.char)}</b>${action}</div>${hint}</div>`;}).join('')||'<span class="note">No glyphs match this filter.</span>';
+  return `<div class="fg-glyph"${badge}><div class="cell">${cell}${busyIndicator}</div><div class="foot"><b>${esc(g.char===' '?'space':g.char)}</b>${action}</div>${hint}</div>`;}).join('')||'<span class="note">No glyphs match this filter.</span>';
 }
 async function fgCreateStart(){
   const family=$('fgFamily').value.trim();
@@ -1046,6 +1061,17 @@ async function fgStartLib(only){
     ?`Started ${r.queue_len??r.total??0} glyph(s), one at a time under Memguard. Stop after the current glyph is available.`
     :(r.message||'Could not start.');
   await fgLoadLib(FG.slug,true);
+  return r;
+}
+async function fgRegenerateFlagged(){
+  if(!FG.slug||!FG.state)return;
+  const flagged=[...new Set(FG.state.needs_review||[])];
+  if(!flagged.length){$('fgFlaggedSummary').textContent='No flagged images are waiting';return}
+  if(FG.state.runner&&FG.state.runner.state==='running')return;
+  const shown=flagged.map(ch=>JSON.stringify(ch)).join(' ');
+  if(!confirm(`Regenerate all ${flagged.length} flagged images (${shown})?\n\nOnly those flagged glyphs will be queued, one at a time under Memguard. Unflagged glyphs are untouched; replacements remain unapproved for your review. Use Stop after current to pause the queue.`))return;
+  const r=await fgStartLib(flagged);
+  if(!r||!r.ok){$('fgFlaggedSummary').textContent=(r&&r.message)||'The flagged queue did not start; existing glyphs were left unchanged.';}
 }
 async function fgGlyphAction(ch,kind){
   if(!FG.slug||FG.busyChar)return;
@@ -1174,7 +1200,7 @@ $('fgTheme').addEventListener('input',fgUpdatePromptApply);
 $('fgProgressCompile').addEventListener('click',fgCompile);
 $('fgRecompileBtn').addEventListener('click',fgCompile);
 $('fgSavedNew').addEventListener('click',()=>$('fgNew').click());
-$('fgFailed').addEventListener('click',()=>fgStartLib(FG.state?FG.state.needs_review:[]));
+$('fgFailed').addEventListener('click',fgRegenerateFlagged);
 $('fgStop').addEventListener('click',fgStop);
 $('fgArchive').addEventListener('click',fgArchive);
 $('fgCompile').addEventListener('click',fgCompile);

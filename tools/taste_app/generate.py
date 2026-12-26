@@ -52,30 +52,40 @@ if _GPU_BACKEND:
 STYLE_FILE = HOME / "Pictures/Kyron Repost History/taste/house_style.json"
 RUN_ID = re.compile(r"\b\d{8}T\d{6}\b")
 
-# Curated defaults (Gemini handoff): lean base, streamlined negative, 3 looks ON.
+# Fallback defaults: mirror the active stored style (Cozy Cosmic Horror v5,
+# graphite pencil only) so a missing/reset house_style.json cannot silently
+# revive the old ink-based defaults. Stored style file itself is untouched.
 DEFAULT_STYLE = {
-    "base": ('black-and-white ink drawing on warm cream paper, neighbourhood feel, one small interaction, crude wobbly outlines with visible strokes and slight wobble, solid shading blocks with sparse hatching, exaggerated mismatched proportions, goofy asymmetrical faces, simple shapes, one small subject on lots of empty paper, loose unfinished background with stray sketch lines, human mistakes, no panels, no frames, no text'),
-    "negative": ('color, sepia, saturated, neon, 3d render, CGI, photorealistic, plastic, airbrushed, watermark, signature, text, border, frame, panel, speech bubble, franchise characters, cartoon characters from franchises'),
+    "style_name": "Cozy Cosmic Horror v5 (graphite pencil only)",
+    "base": ('soft graphite pencil drawing on warm cream paper, visible pencil strokes, slight wobble, '
+             'sparse parallel hatching, paper grain, monochrome graphite grey, no colour, single unframed '
+             'vignette on open paper, rounded soft forms, gently exaggerated features, quiet cosmic details, '
+             'faint unease in the shadows, no panels, no borders, no text'),
+    "negative": ('ink, pen, anime, manga, kawaii, chibi, cel-shaded, 3d render, photorealistic, watermark, '
+                 'border, panels, text'),
     "looks": {
-        "Hand-drawn pen": {"on": True, "prompt": "uneven ink pressure, retraced wobbly strokes, crude sketchy lines",
+        "Hand-drawn pen": {"on": False, "prompt": "uneven pencil pressure, retraced wobbly strokes, crude sketchy lines",
                            "negative": "perfectly smooth vector line, digital clean lines"},
-        "Paper grain texture": {"on": True, "prompt": "visible paper grain, analog tooth, faint toner speckle",
+        "Paper grain texture": {"on": False, "prompt": "visible paper grain, analog tooth, faint toner speckle",
                                 "negative": "perfectly smooth, digital clean lines"},
         "Focal silhouette": {"on": False, "prompt": "one dominant silhouette, clear figure-ground separation, single focal element",
                              "negative": "multiple figures, complex composition, busy scene"},
         "Atmospheric fog": {"on": False, "prompt": "soft low-contrast fog fade, atmospheric depth", "negative": ""},
-        "Minimal detail": {"on": True, "prompt": "background left loose and unfinished, focal subject finished, uneven detail, stray sketch lines",
+        "Minimal detail": {"on": False, "prompt": "background left loose and unfinished, focal subject finished, uneven detail, stray sketch lines",
                            "negative": "dense rendering, hyperdetailed, over-worked"},
         "Cool gray tone": {"on": False, "prompt": "muted cool gray tones, charcoal gradient",
                            "negative": "warm tones, sepia, vibrant colors"},
-        "Asymmetric composition": {"on": True, "prompt": "random uneven spacing, varied sizes and rotations, off-centre placement",
+        "Asymmetric composition": {"on": False, "prompt": "random uneven spacing, varied sizes and rotations, off-centre placement",
                                    "negative": "perfectly symmetrical, centred, mirror image"},
         "Tile-friendly edges": {"on": False, "prompt": "subjects kept away from the edges, even tone at the borders",
                                 "negative": "objects cut off by the edges, buildings at the edges"},
         "Individual faces": {"on": False, "prompt": "each figure with a different face and expression",
                              "negative": "identical faces, copy-pasted characters, kawaii faces"},
+        "Graphite pencil strokes": {"on": False, "prompt": "visible pencil strokes, slight wobble, sparse parallel hatching",
+                                    "negative": "ink, pen, inked lines"},
     },
-    "avoid_words": ["cute", "kawaii", "adorable", "chibi", "sparkles", "hearts", "polished", "realistic", "photorealistic"],
+    "avoid_words": ["kawaii", "chibi", "anime", "manga", "ink", "pen", "inked", "adorable", "sparkles", "hearts",
+                    "polished", "realistic", "photorealistic"],
     "cat_default": False,
     "hand_finish": True,
 }
@@ -486,7 +496,7 @@ def build_prompt(context: str, include_cat: bool = True, style=None, pattern: bo
     parts.append(style["base"])
 
     # 3. Enabled looks, in style-file order — the UI toggles are authoritative.
-    #    Defaults: Hand-drawn pen, Paper grain texture, Focal silhouette ON; rest OFF.
+    #    Fallback defaults have every look OFF (graphite v5); the stored style decides.
     for cfg in style.get("looks", {}).values():
         if cfg.get("on") and cfg.get("prompt"):
             parts.append(cfg["prompt"])

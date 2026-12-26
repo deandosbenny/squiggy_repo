@@ -13,9 +13,11 @@ class AssetSpecTests(unittest.TestCase):
         self.rows = a.registry()
         self.by_id = {r["id"]: r for r in self.rows}
 
-    def test_manifest_has_all_38_assets_with_unique_ids(self):
-        self.assertEqual(len(self.rows), 46)
-        self.assertEqual(len(self.by_id), 46)
+    def test_manifest_has_47_assets_with_unique_ids(self):
+        # 47 since A1-07 (recipes/beef-stew.webp) was appended to the manifest
+        # 2026-12-21; recount here whenever the website manifest gains a row.
+        self.assertEqual(len(self.rows), 47)
+        self.assertEqual(len(self.by_id), 47)
 
     def test_every_class_is_known(self):
         self.assertTrue(all(r["class"] in a.CLASSES for r in self.rows))

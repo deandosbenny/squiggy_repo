@@ -28,6 +28,21 @@ class HouseSwitchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app_settings.update({"house_style_on_start": "no"})
 
+    def test_default_fallback_is_graphite_first_not_ink(self):
+        # Step 0c: a missing/reset house_style.json must not revive ink/pen defaults.
+        d = generate.DEFAULT_STYLE
+        self.assertIn("graphite pencil", d["base"])
+        self.assertNotIn("ink drawing", d["base"])
+        self.assertIn("ink", d["negative"])
+        self.assertIn("pen", d["negative"])
+        self.assertFalse(d["looks"]["Hand-drawn pen"]["on"])
+        self.assertIn("pencil", d["looks"]["Hand-drawn pen"]["prompt"])
+        self.assertNotIn("ink pressure", d["looks"]["Hand-drawn pen"]["prompt"])
+        for word in ("ink", "pen", "inked"):
+            self.assertIn(word, d["avoid_words"])
+        self.assertFalse(d["cat_default"])
+        self.assertTrue(d["hand_finish"])
+
     def test_off_sends_only_scene_text(self):
         # Synthetic style: this test must not depend on whichever style is currently active.
         style = {"base": "ink drawing on warm paper", "negative": "", "looks": {}, "cat_default": False}

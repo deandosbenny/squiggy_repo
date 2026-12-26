@@ -1131,7 +1131,7 @@ async function loadBatches(){
   const r=await get('/api/bulk/jobs'); const J=r.jobs||[];
   $('bList').innerHTML=J.length?J.map(j=>`<div class="bj bj-click" role="button" tabindex="0" onclick="openBatch('${esc(j.id)}')" onkeydown="if(event.key==='Enter')openBatch('${esc(j.id)}')"><span class="pill ${j.state.replace(/ /g,'-')}">${esc(j.state)}</span>
     <b>${esc(j.name)}</b>${j.font_generator?'<span class="tag provided">Font Generator</span>':''}<span class="hint">${j.counts.done} done · ${j.counts.failed} failed · ${j.counts.pending} waiting of ${j.total}</span>
-    <span class="hint">Open to view and edit prompts</span></div>`).join(''):'<span class="hint">No batches yet. Paste scenes above and press Create batch.</span>';
+    <span class="hint">${j.font_generator?'Open to review glyph queue and resume':'Open to view and edit prompts'}</span></div>`).join(''):'<span class="hint">No batches yet. Paste scenes above and press Create batch.</span>';
   if(BATCH_OPEN && J.some(j=>j.id===BATCH_OPEN && j.state==='running'))return; // detail poll keeps it fresh
 }
 let EDITING=null; // number of the waiting prompt currently open for editing
@@ -1139,6 +1139,7 @@ async function openBatch(id,poll){
   const r=await get('/api/bulk/job?id='+encodeURIComponent(id));
   if(!r.job){$('bDetail').innerHTML=`<p class="hint">${esc(r.message||'Batch not found')}</p>`;return}
   const j=r.job;
+  const fontgen=!!j.font_generator;
   if(poll&&EDITING!==null){ // never redraw under an open editor; drop the lock if that prompt has started
     const open=j.items.find(x=>x.n===EDITING);
     if(open&&open.status==='pending')return;
@@ -1159,7 +1160,7 @@ async function openBatch(id,poll){
       text=(it.label?`<div class="hint" style="margin-bottom:2px">${esc(it.label)}</div>`:'')+`<div class="ptext">${esc(it.context)}</div>`+(it.message&&it.status!=='pending'?`<div class="hint">${esc(it.message)}${it.seconds?' · '+it.seconds+' s':''}</div>`:'');
     }
     let action='';
-    if(it.status==='pending'&&!editing)action=`<button class="btn ghost" onclick="bStartEdit('${esc(id)}',${it.n})" aria-label="Edit prompt ${it.n}">Edit</button>`;
+    if(it.status==='pending'&&!editing&&!fontgen)action=`<button class="btn ghost" onclick="bStartEdit('${esc(id)}',${it.n})" aria-label="Edit prompt ${it.n}">Edit</button>`;
     else if(it.status==='running')action='<span class="hint">in progress</span>';
     else if(it.status==='done')action='<span class="hint">finished</span>';
     return `<tr><td style="width:44px">${it.n}</td><td style="width:92px"><span class="pill ${it.status}">${it.status}</span></td><td>${text}</td><td style="width:90px;text-align:right">${action}</td></tr>`;
@@ -1169,14 +1170,14 @@ async function openBatch(id,poll){
       <span class="hint">${fin} of ${total} finished · ${c.done} done · ${c.failed} failed · ${c.pending} waiting · ETA ${eta}</span></div>
     <div class="bar"><div style="width:${Math.round(100*fin/Math.max(total,1))}%"></div></div>
     <div class="row">
-      ${canStart?`<button class="btn" onclick="bStart('${esc(id)}')">${j.state==='ready'?'Start batch':'Resume batch'}</button>`:''}
-      ${running?`<button class="btn ghost" onclick="bStop('${esc(id)}','after')">Stop after current image</button><button class="btn bad" onclick="bStop('${esc(id)}','now')">Stop now</button>`:''}
-      ${!running&&c.failed?`<button class="btn ghost" onclick="bRetry('${esc(id)}')">Retry ${c.failed} failed</button>`:''}
-      ${!running?`<button class="btn danger-ghost" onclick="bDelete('${esc(id)}')">Delete batch</button>`:''}
+       ${canStart?`<button class="btn" onclick="${fontgen?`bStartFontgen('${esc(j.slug)}')`:`bStart('${esc(id)}')`}">${fontgen?'Resume font generation':(j.state==='ready'?'Start batch':'Resume batch')}</button>`:''}
+       ${running?fontgen?`<button class="btn ghost" onclick="bStopFontgen()">Stop after current glyph</button>`:`<button class="btn ghost" onclick="bStop('${esc(id)}','after')">Stop after current image</button><button class="btn bad" onclick="bStop('${esc(id)}','now')">Stop now</button>`:''}
+       ${!running&&!fontgen&&c.failed?`<button class="btn ghost" onclick="bRetry('${esc(id)}')">Retry ${c.failed} failed</button>`:''}
+       ${!running&&!fontgen?`<button class="btn danger-ghost" onclick="bDelete('${esc(id)}')">Delete batch</button>`:''}
       <button class="btn ghost" onclick="openBatch('${esc(id)}')">Refresh</button>
     </div>
-    <h3>Prompts in this batch (${total})</h3>
-    <p class="hint" style="margin:0 0 6px">Waiting prompts can be edited with Edit, then Save. A saved change is used when that prompt's turn starts. Started and finished prompts are locked.</p>
+     <h3>${fontgen?'Characters in this font run':'Prompts in this batch'} (${total})</h3>
+      <p class="hint" style="margin:0 0 6px">${fontgen?'This is a read-only mirror of the Font Generator queue. Resume here to continue the pending glyphs; prompt/style changes are made on the Font Generator page.':"Waiting prompts can be edited with Edit, then Save. A saved change is used when that prompt's turn starts. Started and finished prompts are locked."}</p>
     <table class="items"><tbody>${rows}</tbody></table>
     <h3>Log</h3><div class="logbox">${r.log.length?esc(r.log.join('\n')):'No log lines yet.'}</div>
   </div>`;
@@ -1195,7 +1196,9 @@ async function bSaveEdit(id,n){
   if(!r.ok){alert(r.message||'Not saved');return}
   EDITING=null; openBatch(id);
 }
-async function bStart(id){const r=await api('/api/bulk/start',{id});if(!r.ok){alert(r.message||'Not started');return}openBatch(id)}
+ async function bStart(id){const r=await api('/api/bulk/start',{id});if(!r.ok){alert(r.message||'Not started');return}openBatch(id)}
+ async function bStartFontgen(slug){const r=await api('/api/fontgen/start',{slug});if(!r.ok){alert(r.message||'Font generation not started');return}openBatch('fontgen-'+slug)}
+ async function bStopFontgen(){const r=await api('/api/fontgen/stop',{});if(!r.ok)alert(r.message||'Font generation not stopped');openBatch(BATCH_OPEN)}
 async function bStop(id,mode){
   const msg=mode==='now'?'Stop now? The image in progress is cancelled (it will be marked failed). Remaining scenes stay waiting.':'Stop after the image in progress? Remaining scenes stay waiting.';
   if(!confirm(msg))return; const r=await api('/api/bulk/stop',{id,mode});if(!r.ok)alert(r.message||'Not stopped');openBatch(id)}

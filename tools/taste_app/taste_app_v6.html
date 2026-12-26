@@ -389,8 +389,8 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <div class="lbl">Font style (standard type category)</div>
     <select id="fgStyle" class="box" style="padding:8px" onchange="fgSetStyle(this.value)"><option value="">Choose a font style…</option></select>
     <p class="note" id="fgStyleHint">Pick a standard type category first (serif, sans-serif, display, handwriting or monospace); it fills the prompt below with concrete letterform properties.</p>
-    <button class="btn hidden" id="fgApplyStyle">Apply selected style to this library…</button>
-    <p class="note hidden" id="fgLegacyStyleNote">This saved library uses a custom prompt from before style presets. Applying a preset will preserve current images but queue every character for regeneration before compiling.</p>
+    <button class="btn hidden" id="fgApplyStyle">Save prompt changes &amp; queue glyph regeneration…</button>
+    <p class="note hidden" id="fgLegacyStyleNote">Applying changed font prompts preserves existing glyph images, but queues every character for regeneration before compiling so the font stays stylistically consistent.</p>
     <div class="lbl">Style prompt — predefined letterform properties</div>
     <textarea id="fgPrompt" class="box" rows="3" placeholder="Choose a font style above to load its concrete letterform properties"></textarea>
     <div class="lbl">Your theme / additional prompt detail (optional)</div>
@@ -453,7 +453,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
       <span id="fgCounts" class="note" style="margin:0"></span>
     </div>
     <div id="fgGrid" class="fg-grid"></div>
-    <p class="note">Click a glyph to enlarge it. "Regenerate" queues just that character with a new seed, one job at a time. QA checks flag blank, clipped or multi-glyph cells.</p>
+    <p class="note">Click a glyph to enlarge it. "Regenerate" queues just that character with a new seed, one job at a time. QA flags empty/very sparse, clipped, or text-like results and gives a next step.</p>
   </div>
 
   <div class="card hidden" id="fgPreviewCard">
@@ -469,7 +469,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <div id="fgCompileIssues" class="hidden" style="margin-top:var(--s1);border:1px solid var(--bad);border-radius:var(--r-btn);padding:10px 12px;background:var(--bg)">
       <b style="color:var(--bad)">Compilation issues</b>
       <ul id="fgCompileIssuesList" style="margin:6px 0 0;padding-left:18px;font-size:12px"></ul>
-      <p class="hint" style="margin-bottom:0">Regenerate the flagged characters above, approve them, then try Compile again.</p>
+      <p class="hint" id="fgCompileIssueHelp" style="margin-bottom:0">Regenerate the flagged characters above, approve reviewed results, then try Compile again.</p>
     </div>
     <div class="lbl">Compile log (progress and issues)</div>
     <div class="term" id="fgCompileLog" style="height:96px">No compilation has been run for this library yet.</div>
@@ -822,8 +822,16 @@ function fgSetStyle(id){
   const s=FG.styles.find(x=>x.id===id);
   if(s){ $('fgPrompt').value=s.prompt||''; $('fgStyleHint').textContent=`${s.category} · ${s.stroke} · avoids: ${s.negative||'—'}`; }
   else { $('fgStyleHint').textContent='Pick a standard type category first (serif, sans-serif, display, handwriting or monospace).'; }
-  const apply=$('fgApplyStyle');
-  if(apply) apply.classList.toggle('hidden',!(FG.slug&&id&&FG.state&&id!==FG.state.font_style));
+  fgUpdatePromptApply();
+}
+function fgUpdatePromptApply(){
+  const b=$('fgApplyStyle'); if(!b)return;
+  const changed=!!FG.slug&&!!FG.state&&(
+    $('fgPrompt').value.trim()!==(FG.state.prompt||'').trim() ||
+    $('fgTheme').value.trim()!==(FG.state.extra_prompt||'').trim() ||
+    $('fgStyle').value!==(FG.state.font_style||''));
+  b.classList.toggle('hidden',!changed);
+  $('fgLegacyStyleNote').classList.toggle('hidden',!changed);
 }
 async function fgLoadLib(slug,quiet){
   if(!slug){FG.slug=null;FG.state=null;$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');return;}
@@ -848,6 +856,7 @@ async function fgLoadLib(slug,quiet){
       $('fgLegacyStyleNote').classList.toggle('hidden',!s.prompt);
     }
   }
+  fgUpdatePromptApply();
   fgUpdateEta(s.total-1);
   $('fgProgressCard').classList.remove('hidden'); $('fgReviewCard').classList.remove('hidden'); $('fgPreviewCard').classList.remove('hidden');
   $('fgCounts').textContent=`${s.approved} of ${s.total} approved · ${s.done} generated · ${s.needs_review.length} need review`;
@@ -881,6 +890,9 @@ async function fgLoadLib(slug,quiet){
   const issues=s.compile_issues||[];
   $('fgCompileIssues').classList.toggle('hidden',!issues.length);
   $('fgCompileIssuesList').innerHTML=issues.map(x=>`<li>${esc(x)}</li>`).join('');
+  $('fgCompileIssueHelp').textContent=issues.some(x=>x.includes('outline scale check failed'))
+    ?'This is a compiler/version issue, not bad glyph art. Do not regenerate the characters; update Squiggy, reopen this library, and compile again.'
+    :'Regenerate the flagged characters above, approve reviewed results, then try Compile again.';
   $('fgCompileLog').textContent=(s.compile_log||[]).join('\n')||'No compilation has been run for this library yet.';
   $('fgDownloadCard').classList.remove('hidden');
   fgRenderSaved();
@@ -909,7 +921,8 @@ function fgRenderGrid(){
     else if(g.status==='ok'&&g.image_url) action=`<button class="btn" onclick="event.stopPropagation();fgApprove(${fgCharArg(g.char)})">Approve</button>`;
     const reason=(g.qa&&g.qa.reason)||'';
     const badge=reason?` title="${esc(reason)}"`:'';
-    const hint=reason&&!g.approved?`<div class="hint" style="font-size:10px;color:var(--bad)">${esc(reason)}</div>`:'';
+    const recovery=g.qa&&g.qa.recovery;
+    const hint=reason&&!g.approved?`<div class="hint" style="font-size:10px;color:var(--bad)">${esc(reason)}${recovery?`<br><span style="color:var(--muted)">Next: ${esc(recovery)}</span>`:''}</div>`:'';
     return `<div class="fg-glyph"${badge}><div class="cell">${cell}</div><div class="foot"><b>${esc(g.char===' '?'space':g.char)}</b>${action}</div>${hint}</div>`;}).join('')||'<span class="note">No glyphs match this filter.</span>';
 }
 async function fgCreateStart(){
@@ -927,12 +940,14 @@ async function fgApplyStyle(){
   if(!FG.slug) return;
   const id=$('fgStyle').value;
   const preset=FG.styles.find(s=>s.id===id);
-  if(!preset){$('fgNote').textContent='Choose a font style first.';return}
-  const ok=confirm(`Apply "${preset.name}" to this font library?\n\nExisting glyph images are preserved, but all characters will be marked unapproved and queued for regeneration so the compiled font has one consistent style. Nothing is deleted.`);
+  const custom=$('fgPrompt').value.trim();
+  if(!preset&&!custom){$('fgNote').textContent='Choose a font style or enter concrete letterform properties first.';return}
+  const label=preset?`"${preset.name}"`:'the custom font prompt';
+  const ok=confirm(`Save ${label} and the theme detail to this font library?\n\nExisting glyph images are preserved, but all characters will be marked unapproved and queued for regeneration so the compiled font uses one consistent prompt. Nothing is deleted.`);
   if(!ok)return;
-  const r=await api('/api/fontgen/apply-style',{slug:FG.slug,font_style:id,extra_prompt:$('fgTheme').value.trim()});
+  const r=await api('/api/fontgen/apply-prompt',{slug:FG.slug,font_style:id||null,style_prompt:custom,extra_prompt:$('fgTheme').value.trim()});
   $('fgNote').textContent=r.message||(r.ok?'Style applied.':'Could not apply style.');
-  if(r.ok){$('fgPrompt').value=r.prompt||$('fgPrompt').value;await fgLoadLib(FG.slug,true);}
+  if(r.ok){$('fgPrompt').value=r.prompt||$('fgPrompt').value;await fgLoadLib(FG.slug,false);}
 }
 async function fgStartLib(only){
   if(!FG.slug){await fgCreateStart();return}
@@ -1048,6 +1063,8 @@ $('fgStart').addEventListener('click',()=>FG.slug?fgStartLib():fgCreateStart());
 $('fgNew').addEventListener('click',()=>{FG.slug=null;FG.state=null;fgRenderSaved();$('fgFamily').value='';$('fgStyle').value='';$('fgPrompt').value='';$('fgTheme').value='';fgSetStyle('');$('fgLegacyStyleNote').classList.add('hidden');$('fgApplyStyle').classList.add('hidden');$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');$('fgDownloadCard').classList.add('hidden');$('fgProgress').textContent='New library: choose a font style and press "Generate all characters".';$('fgNote').textContent='';});
 $('fgApproveAllBtn').addEventListener('click',fgApproveAll);
 $('fgApplyStyle').addEventListener('click',fgApplyStyle);
+$('fgPrompt').addEventListener('input',()=>{if(FG.slug)$('fgStyle').value='';fgUpdatePromptApply();});
+$('fgTheme').addEventListener('input',fgUpdatePromptApply);
 $('fgProgressCompile').addEventListener('click',fgCompile);
 $('fgRecompileBtn').addEventListener('click',fgCompile);
 $('fgSavedNew').addEventListener('click',()=>$('fgNew').click());

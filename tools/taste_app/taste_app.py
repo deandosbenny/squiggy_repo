@@ -433,6 +433,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, font_library.apply_style(data.get("slug", ""),
                                                                  data.get("font_style", ""),
                                                                  data.get("extra_prompt")))
+            if self.path == "/api/fontgen/apply-prompt":
+                return self._json(200, font_library.apply_prompt(data.get("slug", ""),
+                                                                 data.get("font_style") or None,
+                                                                 data.get("style_prompt", ""),
+                                                                 data.get("extra_prompt", "")))
             if self.path == "/api/export/fontgen":
                 return self._json(200, font_library.export_glyphs(data.get("slug", "")))
             if self.path == "/api/fontgen/start":

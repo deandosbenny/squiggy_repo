@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import font_library as fl
+import transparent
 
 
 class StylePresetTests(unittest.TestCase):
@@ -95,6 +96,29 @@ class QaTextLeakTests(unittest.TestCase):
         ImageDraw.Draw(im).ellipse([30, 26, 98, 102], outline=(30, 30, 30, 255), width=12)
         qa = fl.qa_glyph(im)
         self.assertEqual(qa["status"], "ok")
+
+
+class PaperCleanupTests(unittest.TestCase):
+    def test_paper_grain_halo_removed_while_strokes_remain(self):
+        rng = np.random.default_rng(42)
+        base = np.full((160, 160, 3), (236, 229, 214), dtype=np.int16)
+        noise = rng.normal(0, 7, (160, 160, 1))
+        arr = np.clip(base + noise, 0, 255).astype(np.uint8)
+        im = Image.fromarray(arr, "RGB")
+        d = ImageDraw.Draw(im)
+        d.line([(50, 130), (80, 28), (112, 130)], fill=(52, 48, 42), width=7)
+        d.line([(61, 90), (101, 90)], fill=(52, 48, 42), width=6)
+        old = transparent.ink_on_paper(im)
+        cleaned, report = fl.clean_glyph_ink(im)
+        old_a = np.array(old.split()[3])
+        new_a = np.array(cleaned.split()[3])
+        # Inspect paper far outside glyph bbox; new method should suppress the
+        # random-grain halo while retaining a substantial connected stroke.
+        mask = np.ones((160, 160), bool)
+        mask[18:140, 40:122] = False
+        self.assertLess(int((new_a[mask] > 20).sum()), int((old_a[mask] > 20).sum()) * 0.1)
+        self.assertGreater(int((new_a > 160).sum()), 500)
+        self.assertIn("modified Otsu", report["method"])
 
 
 class CreateAndRetryTests(unittest.TestCase):

@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from fontTools.ttLib import TTFont
 
 import font_library as fl
@@ -165,6 +165,30 @@ class CreateAndQaTests(LibraryTestBase):
         self.assertIn("artifact_cleanup", qa)
         self.assertEqual(qa["status"], "ok")
 
+    def test_flagged_glyphs_include_specific_recovery_guidance(self):
+        blank = Image.new("RGBA", (80, 80), (0, 0, 0, 0))
+        qa = fl.qa_glyph(blank)
+        self.assertEqual(qa["status"], "failed")
+        self.assertIn("Regenerate this glyph", qa["recovery"])
+        self.assertIn("new seed", fl.qa_recovery("too little ink"))
+        self.assertIn("single-character", fl.qa_recovery("looks like prompt text"))
+
+    def test_apply_custom_prompt_preserves_images_and_queues_consistent_regeneration(self):
+        fl.create("Legacy Font", "old custom font prompt", "core26")
+        p = fl.glyph_path("legacy-font", "a", "-clean.png")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (12, 12), (31, 29, 27, 255)).save(p)
+        before = p.read_bytes()
+        result = fl.apply_prompt("legacy-font", style_prompt="rounded handwritten pencil lettering",
+                                 extra_prompt="quiet cosmic theme")
+        doc = fl.read_doc("legacy-font")
+        self.assertTrue(result["ok"])
+        self.assertIn("quiet cosmic theme", doc["prompt"])
+        self.assertEqual(doc["extra_prompt"], "quiet cosmic theme")
+        self.assertEqual(len(doc["queue"]), 26)
+        self.assertFalse(doc["glyphs"]["a"]["approved"])
+        self.assertEqual(p.read_bytes(), before)
+
 
 class TraceAndCompileTests(LibraryTestBase):
     def test_trace_glyph_parses_potrace_svg(self):
@@ -209,6 +233,30 @@ class TraceAndCompileTests(LibraryTestBase):
         row = next(r for r in fl.libraries() if r["name"] == "test-font")
         self.assertEqual(row["approved"], 27)
         self.assertTrue(row["compiled"])
+        # Regression for the reported dot-only preview: glyphs must be in the
+        # em square above baseline, and their advance must fit ink + bearings.
+        a = font["glyf"][cmap[ord("a")]]
+        self.assertGreater(a.yMax, 300)
+        self.assertGreater(a.yMin, -80)
+        self.assertGreater(a.xMax - a.xMin, 250)
+        width, lsb = font["hmtx"][cmap[ord("a")]]
+        self.assertGreaterEqual(lsb, a.xMin - 2)
+        self.assertGreater(width, a.xMax + 40)
+        render = Image.new("L", (800, 140), 255)
+        draw = ImageDraw.Draw(render)
+        draw.text((10, 10), "Dean's Cozy 0123 #&+", font=ImageFont.truetype(str(ttf), 44), fill=0)
+        ink = np.array(render) < 220
+        ys, xs = np.where(ink)
+        self.assertGreater(len(xs), 500)
+        self.assertGreater(int(ys.max() - ys.min()), 18)
+        # A reintroduced 10x scale mismatch must be refused instead of making
+        # another valid-looking but dot-sized TTF; preserve any previous file.
+        original_ttf = ttf.read_bytes()
+        with mock.patch.object(fl, "CAP_HEIGHT_EM", 76):
+            with self.assertRaisesRegex(ValueError, "outline scale check failed"):
+                fl.compile_font("test-font")
+        self.assertEqual(ttf.read_bytes(), original_ttf)
+        self.assertIn("Update Squiggy and recompile", fl.read_doc("test-font")["compile_issues"][0])
 
 
 class QueueTests(LibraryTestBase):

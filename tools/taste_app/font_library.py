@@ -377,6 +377,47 @@ def apply_style(name, style_id, extra_prompt=None):
             **status(name)}
 
 
+def apply_prompt(name, font_style=None, style_prompt="", extra_prompt=""):
+    """Apply revised preset/custom letterform prompt + theme detail to an
+    existing library. Explicit action: preserve old images, clear approvals,
+    queue all non-space glyphs so the rebuilt font is stylistically consistent.
+    """
+    doc = read_doc(name)
+    if _state["state"] == "running" and _state["slug"] == slug(name):
+        raise ValueError("wait for this font's current generation to finish first")
+    if font_style:
+        if font_style not in FONT_STYLES:
+            raise ValueError("choose a valid font style")
+        base = font_style_prompt(font_style, doc.get("house_style"))
+    else:
+        base = " ".join(str(style_prompt or "").split())[:800]
+        if len(base) < 10:
+            raise ValueError("choose a font style or enter concrete letterform properties")
+    extra = " ".join(str(extra_prompt or "").split())[:300]
+    doc["font_style"] = font_style or ""
+    doc["extra_prompt"] = extra
+    doc["prompt"] = (base + (", " + extra if extra else ""))[:900]
+    doc["compiled"] = None
+    doc["compile_issues"] = []
+    doc["compile_log"] = (doc.get("compile_log", []) +
+                          [f"{_now()} Prompt updated; glyphs queued for regeneration."])[-30:]
+    doc["queue"] = []
+    for ch in doc["chars"]:
+        g = doc["glyphs"].setdefault(ch, {})
+        if ch == " ":
+            g.update(status="approved", approved=True, qa={"auto": True})
+        else:
+            g.update(status="pending", approved=False, qa=None)
+            doc["queue"].append(ch)
+    doc["auto_resume"] = False
+    doc["updated"] = _now()
+    write_doc(name, doc)
+    sync_bulk_job(name)
+    return {"ok": True,
+            "message": f"Prompt saved. Existing glyph images are preserved, but all {len(doc['queue'])} non-space characters are queued for regeneration before compiling.",
+            **status(name)}
+
+
 def libraries():
     if not ROOT.exists():
         return []
@@ -480,7 +521,8 @@ def qa_glyph(clean_rgba):
     coverage = float(ink.mean())
     ys, xs = np.where(ink)
     if not len(xs):
-        return {"status": "failed", "reason": "empty after isolation", "coverage": 0}
+        return {"status": "failed", "reason": "empty after isolation", "coverage": 0,
+                "recovery": "Regenerate this glyph. If it remains empty, inspect the raw image and simplify the prompt."}
     box = [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())]
     h, w = a.shape
     edge = max(1, round(min(h, w) * 0.01))
@@ -501,7 +543,26 @@ def qa_glyph(clean_rgba):
     status = "ok" if not reasons else "needs_review"
     return {"status": status, "coverage": round(coverage, 4), "bbox": box,
             "edge_touch": touch, "bands": bands, "aspect": round(aspect, 2),
-            "reason": "; ".join(reasons), "size": [w, h]}
+            "reason": "; ".join(reasons), "size": [w, h],
+            "recovery": qa_recovery("; ".join(reasons))}
+
+
+def qa_recovery(reason):
+    """Translate a glyph QA flag into the smallest useful recovery action."""
+    reason = str(reason or "").lower()
+    if "empty after isolation" in reason:
+        return "Regenerate this glyph. If it remains empty, inspect the raw image and simplify the prompt."
+    if "too little ink" in reason:
+        return "Regenerate with a new seed; if it repeats, simplify the style or theme prompt."
+    if "crop edge" in reason or "clipped" in reason:
+        return "Regenerate this glyph; repeated edge contact means the character may be too large for the frame."
+    if "prompt text" in reason or "multiple marks" in reason:
+        return "Regenerate with a shorter, single-character prompt; do not approve text-like output."
+    if "fills too much" in reason:
+        return "Regenerate with more open space around the character."
+    if reason:
+        return "Inspect the enlarged glyph, then regenerate it if incomplete or unreadable."
+    return ""
 
 
 def isolate_glyph(raw_path, tool="graphite", ch=""):
@@ -519,6 +580,7 @@ def isolate_glyph(raw_path, tool="graphite", ch=""):
     if badge["edge_touch"] and qa["status"] == "ok":
         qa["status"] = "needs_review"
         qa["reason"] = "clipped by the generated frame edge"
+    qa["recovery"] = qa_recovery(qa.get("reason", ""))
     qa["raw_edge_touch"] = badge["edge_touch"]
     return rgba, qa
 
@@ -983,22 +1045,29 @@ def _contour_bounds(contours):
             max(p[0] for p in pts), max(p[1] for p in pts))
 
 
-def _glyph_from_contours(contours, scale, baseline, sidebearing):
+def _glyph_from_contours(contours, scale, baseline, sidebearing, origin_x=0.0):
     tt = TTGlyphPen(None)
     pen = Cu2QuPen(tt, max_err=1.0)
     for contour in contours:
         if not contour:
             continue
         first = contour[0][1][0]
-        pen.moveTo(((first[0] / 10.0) * scale + sidebearing, (first[1] / 10.0 - baseline) * scale))
+        # Potrace SVG path coordinates use tenths of a pixel, y-up, with a
+        # per-input glyph origin. Normalize x to this glyph's left ink bound
+        # for symmetric sidebearings, and subtract baseline BEFORE unit scaling.
+        pen.moveTo((((first[0] - origin_x) / 10.0) * scale + sidebearing,
+                    ((first[1] - baseline) / 10.0) * scale))
         for cmd, pts in contour[1:]:
             if cmd == "L":
                 x, y = pts[0]
-                pen.lineTo(((x / 10.0) * scale + sidebearing, (y / 10.0 - baseline) * scale))
+                pen.lineTo((((x - origin_x) / 10.0) * scale + sidebearing,
+                            ((y - baseline) / 10.0) * scale))
             elif cmd == "C":
-                pen.curveTo(*[(((x / 10.0) * scale + sidebearing), ((y / 10.0 - baseline) * scale)) for x, y in pts])
+                pen.curveTo(*[(((x - origin_x) / 10.0 * scale + sidebearing),
+                               ((y - baseline) / 10.0 * scale)) for x, y in pts])
             elif cmd == "Q":
-                pen.qCurveTo(*[(((x / 10.0) * scale + sidebearing), ((y / 10.0 - baseline) * scale)) for x, y in pts])
+                pen.qCurveTo(*[(((x - origin_x) / 10.0 * scale + sidebearing),
+                                ((y - baseline) / 10.0 * scale)) for x, y in pts])
         pen.closePath()
     return tt.glyph()
 
@@ -1028,21 +1097,33 @@ def _compile_font(name, woff2=False):
     caps = [b for b in caps if b]
     xs = [_contour_bounds(traced[c]["contours"]) for c in string.ascii_lowercase if c in traced]
     xs = [b for b in xs if b]
-    cap_h = float(np.median([b[3] - b[1] for b in caps])) if caps else 50.0 * 10
-    baseline = float(np.median([b[1] for b in caps])) if caps else 0.0
-    x_h = float(np.median([b[3] - b[1] for b in xs])) if xs else cap_h * 0.72
-    scale = CAP_HEIGHT_EM / max(cap_h, 1.0)
+    lower_h = float(np.median([b[3] - b[1] for b in xs])) if xs else 0.0
+    cap_h = float(np.median([b[3] - b[1] for b in caps])) if caps else (lower_h / 0.72 if lower_h else 50.0 * 10)
+    baseline = float(np.median([b[1] for b in caps])) if caps else (
+        float(np.median([b[1] for b in xs])) if xs else 0.0)
+    x_h = lower_h if lower_h else cap_h * 0.72
+    # Bounds are in potrace coordinates (10 units per source pixel), while
+    # CAP_HEIGHT_EM is font units. Convert both to pixel units before scaling;
+    # omitting the factor of 10 made glyphs ~10x too small (the reported
+    # dot-like font preview).
+    scale = CAP_HEIGHT_EM * 10.0 / max(cap_h, 1.0)
     desc = float(np.median([_contour_bounds(traced[c]["contours"])[1] for c in "gjpqy"
                             if c in traced and _contour_bounds(traced[c]["contours"])])) if caps else baseline
     desc_em = max(0, round((baseline - desc) / 10.0 * scale))
     asc_em = round((cap_h / 10.0) * scale)
     x_em = round((x_h / 10.0) * scale)
+    if not 450 <= asc_em <= 900:
+        raise ValueError(
+            f"glyph outline scale check failed: cap height is {asc_em} font units "
+            "(expected 450–900). No font was written; this is a compiler issue, "
+            "not a reason to regenerate all glyph images. Update Squiggy and recompile."
+        )
 
     order = [".notdef", "space"] + [f"uni{ord(c):04X}" for c in chars if c != " "]
     cmap = {ord(c): f"uni{ord(c):04X}" for c in chars if c != " "}
     cmap[32] = "space"
     glyphs, metrics = {}, {}
-    notdef = _glyph_from_contours([], scale, baseline, 0)
+    notdef = _glyph_from_contours([], scale, baseline / 10.0, 0)
     glyphs[".notdef"] = notdef
     metrics[".notdef"] = (600, 0)
     glyphs["space"] = notdef
@@ -1051,7 +1132,8 @@ def _compile_font(name, woff2=False):
         if ch == " ":
             continue
         b = _contour_bounds(traced[ch]["contours"])
-        g = _glyph_from_contours(traced[ch]["contours"], scale, baseline, SIDE_BEARING)
+        g = _glyph_from_contours(traced[ch]["contours"], scale, baseline, SIDE_BEARING,
+                                 origin_x=b[0])
         advance = int(np.clip(round((b[2] - b[0]) / 10.0 * scale) + 2 * SIDE_BEARING, 220, 1100))
         glyph_name = f"uni{ord(ch):04X}"
         glyphs[glyph_name] = g

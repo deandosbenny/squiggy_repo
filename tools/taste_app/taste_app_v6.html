@@ -351,6 +351,24 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 </div>
 
 <div id="fontgenView" class="hidden">
+  <div class="card" id="fgHowCard">
+    <p class="lbl" style="margin-top:0">About this tool</p>
+    <h2>How to create a font (and how it works locally)</h2>
+    <p class="note"><b>100% on this machine, nothing uploaded, nothing trained.</b> Squiggy reuses the same local Z-Image Turbo runner, house-style rules and memory guard as Generate and Bulk, then traces your approved characters into a real installable font with two small local tools: the <code>potrace</code> command-line tracer (GPL-2.0-or-later, called as a separate process) and <code>fontTools</code> (MIT, Python). There is no cloud service, no account and no model training.</p>
+    <ol style="margin:10px 0 0;padding-left:20px">
+      <li><b>Start or open a font</b> in "Your saved fonts" below, or press <b>+ Start a new font library</b>.</li>
+      <li><b>Choose a standard font style</b> (serif, sans-serif, display, handwriting, monospace). Its concrete letterform properties fill the predefined Style prompt; add your own theme in the second field.</li>
+      <li><b>Generate one character at a time</b> through the local sd-cli runner with blank guard and memguard gate; queued, stoppable and resumable, and mirrored into the Bulk log with a "Font Generator" label.</li>
+      <li><b>QA + isolate</b> each glyph using background-normalized modified Otsu thresholding, morphology and connected-component cleanup (the code equivalent of tracing a clean outline in GIMP), plus tilt straightening and clipping checks. Raw and clean images can be exported as a zip from the Export page.</li>
+      <li><b>Review, regenerate or approve</b> every character; a bad glyph can be regenerated up to 3 attempts without disturbing the others.</li>
+      <li><b>Compile &amp; preview</b>: potrace traces each approved glyph into outlines; fontTools builds a TTF with a shared baseline, cap/x-height, advance widths and Unicode map. The Preview box shows your paragraph in the compiled font; Compile status, reasons and issues are reported in the compile log.</li>
+      <li><b>Download</b> the TTF (and WOFF2 if available) from "Ready To Download · 5".</li>
+    </ol>
+    <details class="howto" style="margin-top:10px"><summary>Transparency: exact local steps and limits</summary>
+      <p class="hint" style="margin-bottom:0">Each character is one sd-cli generation (~25 s at 384 px, 8 steps; 94 characters ≈ 40 min), gated by the device memory guard (one heavy job at a time). Prompts inherit Squiggy's blocked franchise/character names and automatic "no prompt text / words / watermark / franchise likenesses" negatives. Sampling can still produce wrong symbols or clipped strokes — QA flags these, and the owner decides what to approve or regenerate. Kerning/ligatures are not added yet, and WOFF2 requires optional <code>brotli</code>.</p>
+    </details>
+  </div>
+
   <div class="card" id="fgSavedCard">
     <p class="lbl" style="margin-top:0">Library · saved fonts</p>
     <h2>Your saved fonts</h2>
@@ -447,34 +465,31 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
       <label class="lbl" style="margin:0">Preview size <input id="fgSize" type="range" min="14" max="40" value="25" oninput="fgRenderPreview()"></label>
       <button class="btn on" id="fgCompile">Compile TTF / WOFF2</button>
     </div>
-    <div class="lbl">Sample paragraph (original placeholder copy — never book text)</div>
-    <textarea id="fgSample" class="box" rows="3" oninput="fgRenderPreview()"></textarea>
-    <div class="fg-preview" id="fgPreview" style="margin-top:var(--s1);min-height:0;padding:0;border:0;background:none"></div>
+    <p class="note" id="fgCompileReason" style="margin-top:6px"></p>
     <div id="fgCompileIssues" class="hidden" style="margin-top:var(--s1);border:1px solid var(--bad);border-radius:var(--r-btn);padding:10px 12px;background:var(--bg)">
       <b style="color:var(--bad)">Compilation issues</b>
       <ul id="fgCompileIssuesList" style="margin:6px 0 0;padding-left:18px;font-size:12px"></ul>
       <p class="hint" style="margin-bottom:0">Regenerate the flagged characters above, approve them, then try Compile again.</p>
     </div>
+    <div class="lbl">Compile log (progress and issues)</div>
+    <div class="term" id="fgCompileLog" style="height:96px">No compilation has been run for this library yet.</div>
+    <div class="lbl">Sample paragraph (original placeholder copy — never book text)</div>
+    <textarea id="fgSample" class="box" rows="3" oninput="fgRenderPreview()"></textarea>
+    <div class="fg-preview" id="fgPreview" style="margin-top:var(--s1)"></div>
+  </div>
+
+  <div class="card hidden" id="fgDownloadCard">
+    <p class="lbl" style="margin-top:0">Ready To Download · 5</p>
+    <h2>Download your completed font</h2>
+    <p class="note" id="fgDownloadHint">When your font has been compiled, download the installable TTF here, copy the @font-face snippet for a website, or export the glyphs from the Export page. Everything is created and saved on this machine — nothing is uploaded.</p>
     <div class="btns" style="margin-top:var(--s1)">
-      <a class="btn" id="fgDlTtf" href="#" download style="pointer-events:none;opacity:.5">Download .ttf</a>
-      <a class="btn" id="fgDlWoff2" href="#" download style="pointer-events:none;opacity:.5">Download .woff2</a>
+      <button class="btn on" id="fgDlTtf">Download .ttf</button>
+      <button class="btn" id="fgDlWoff2">Download .woff2</button>
       <button class="btn" id="fgCopyCss">Copy @font-face snippet</button>
-      <button class="btn ghost" id="fgExport">Export with website assets</button>
+      <button class="btn ghost" id="fgExport">Export glyphs (Export page)</button>
     </div>
     <div class="note" id="fgCssBox"></div>
   </div>
-
-  <details class="howto" style="width:100%">
-    <summary>How the lightweight pipeline works</summary>
-    <ol>
-      <li><b>Start from a standard font style preset</b> (serif, sans-serif, display, handwriting, monospace) and its baked-in letterform prompt, plus the active drawing medium kept code-side, to build one centred-glyph prompt per character.</li>
-      <li><b>Generate one character at a time</b> through the existing sd-cli runner + blank guard + memguard gate; queued, stoppable, resumable (same pattern as Bulk).</li>
-      <li><b>QA + isolate</b> with the existing ink-on-paper cutout, component cleanup and blank check; flag blank, clipped or multiple-glyph cells.</li>
-      <li><b>Regenerate any single character</b> with a fresh seed without disturbing approved glyphs.</li>
-      <li><b>Trace &amp; compile</b> locally: potrace CLI → contours → fontTools (MIT) TTF with shared baseline, metrics and cmap.</li>
-      <li><b>Preview &amp; export</b> the real compiled font with a paragraph containing every generated symbol.</li>
-    </ol>
-  </details>
 </div>
   </div>
 </section>
@@ -799,7 +814,7 @@ async function loadFontgen(){
   if(FG.slug && libs.some(l=>l.name===FG.slug)) await fgLoadLib(FG.slug,true);
   else if(libs.length){ FG.slug=libs[0].name; await fgLoadLib(FG.slug,true); }
   else{
-    $('fgProgressCard').classList.add('hidden'); $('fgReviewCard').classList.add('hidden'); $('fgPreviewCard').classList.add('hidden');
+    $('fgProgressCard').classList.add('hidden'); $('fgReviewCard').classList.add('hidden'); $('fgPreviewCard').classList.add('hidden'); $('fgDownloadCard').classList.add('hidden');
     $('fgProgress').textContent='Choose a font style, name the family, then press "Generate all characters".';
   }
 }
@@ -864,6 +879,8 @@ async function fgLoadLib(slug,quiet){
   const issues=s.compile_issues||[];
   $('fgCompileIssues').classList.toggle('hidden',!issues.length);
   $('fgCompileIssuesList').innerHTML=issues.map(x=>`<li>${esc(x)}</li>`).join('');
+  $('fgCompileLog').textContent=(s.compile_log||[]).join('\n')||'No compilation has been run for this library yet.';
+  $('fgDownloadCard').classList.remove('hidden');
   fgRenderSaved();
   $('fgStop').disabled=!running;
   $('fgStart').disabled=running;
@@ -951,19 +968,19 @@ function fgApplyFontFace(slug){
 }
 async function fgCompile(){
   $('fgPhaseBadge').textContent='● Compiling'; $('fgPhaseText').textContent='Tracing glyphs and compiling the font…';
+  $('fgCompileLog').textContent='Tracing approved glyphs with potrace…\nMeasuring baseline, cap/x-height and advance widths…\nCompiling TTF with fontTools…';
   const r=await api('/api/fontgen/compile',{slug:FG.slug});
   if(!r.ok){
     $('fgNote').textContent=r.message||'Could not compile.';
+    $('fgCompileLog').textContent+=`\nIssue: ${r.message||'Unknown compile issue'}`;
     $('fgCompileIssues').classList.remove('hidden');
     $('fgCompileIssuesList').innerHTML=`<li>${esc(r.message||'Unknown compile issue')}</li>`;
     await fgLoadLib(FG.slug,true);
     return;
   }
   $('fgNote').textContent=`Compiled ${r.glyphs} glyphs into ${r.ttf}${r.woff2?' + '+r.woff2:''}.`;
+  $('fgCompileLog').textContent+=`\nFinished: ${r.ttf} (${r.glyphs} glyphs)${r.woff2?' + '+r.woff2:''}.`;
   fgApplyFontFace(FG.slug);
-  $('fgDlTtf').href='/api/fontgen/file?slug='+encodeURIComponent(FG.slug)+'&fmt=ttf';
-  $('fgDlTtf').style.pointerEvents='auto'; $('fgDlTtf').style.opacity='1';
-  if(r.woff2){$('fgDlWoff2').href='/api/fontgen/file?slug='+encodeURIComponent(FG.slug)+'&fmt=woff2';$('fgDlWoff2').style.pointerEvents='auto';$('fgDlWoff2').style.opacity='1'}
   $('fgCssBox').textContent=`@font-face{font-family:'${FG.state.family}';src:url('/api/fontgen/file?slug=${FG.slug}&fmt=ttf') format('truetype');}`;
   await fgLoadLib(FG.slug,true);
 }
@@ -989,26 +1006,41 @@ async function fgArchiveOne(name){
 function fgRenderPreview(s){
   const st=s||FG.state||{};
   const compiled=!!st.compiled;
-  // Preview stays empty until the compiled font is ready (owner feedback).
   const box=$('fgPreview');
+  box.style.padding='18px 20px'; box.style.border='1px solid var(--line)';
+  box.style.background='var(--paper)'; box.style.minHeight='140px';
   if(compiled){
-    box.style.padding='18px 20px'; box.style.border='1px solid var(--line)';
-    box.style.background='var(--paper)'; box.style.minHeight='140px';
     box.style.fontFamily="'SquiggyFontGen','Architects Daughter',cursive";
     box.innerHTML=`<div class="fg-para" style="font-size:${$('fgSize').value}px">${esc($('fgSample').value||st.sample_paragraph||'')}</div>`
       +`<div class="fg-sym" style="font-size:${Math.max(14,parseInt($('fgSize').value,10)-6)}px">${esc(st.sample_symbols||'')}</div>`;
   } else {
-    box.style.padding='0'; box.style.border='0'; box.style.background='none'; box.style.minHeight='0';
-    box.innerHTML='';
+    box.style.fontFamily="'Architects Daughter',Georgia,serif";
+    box.innerHTML='<div class="fg-para" style="font-size:18px;opacity:.75">Font not completed yet, will preview once completed</div>';
   }
-  if(!st.name){$('fgCompileState').textContent='No library yet';$('fgCompileState').className='tag';$('fgCompile').disabled=true;return}
-  const ready=st.approved>=st.total;
-  $('fgCompileState').textContent=compiled?'✓ Finished — font loaded in preview':(ready?'All characters approved':`${st.total-st.approved} characters still needed before compile`);
-  $('fgCompileState').className='tag '+(compiled?'ok':'warn');
+  // Download buttons (Ready To Download · 5)
+  const ttf=$('fgDlTtf'), woff=$('fgDlWoff2'), copy=$('fgCopyCss');
+  ttf.disabled=!compiled; woff.disabled=!(compiled&&st.compiled.woff2); copy.disabled=!compiled;
+  ttf.onclick=compiled?(()=>{location.href='/api/fontgen/file?slug='+encodeURIComponent(st.name)+'&fmt=ttf';}):null;
+  woff.onclick=(compiled&&st.compiled.woff2)?(()=>{location.href='/api/fontgen/file?slug='+encodeURIComponent(st.name)+'&fmt=woff2';}):null;
+  ttf.title=compiled?'Download the compiled TTF':'Compile the font first to enable download';
+  woff.title=(compiled&&st.compiled.woff2)?'Download WOFF2':'WOFF2 needs optional brotli; TTF is available';
+  $('fgDownloadHint').textContent=compiled
+    ? 'Your font is compiled and ready. Download the installable TTF below, copy the @font-face snippet for a website, or export all raw + clean glyphs on the Export page.'
+    : 'When your font has been compiled, download the installable TTF here, copy the @font-face snippet for a website, or export the glyphs from the Export page. Nothing is uploaded.';
+  if(!st.name){
+    $('fgCompileState').textContent='No library yet';$('fgCompileState').className='tag';
+    $('fgCompile').disabled=true;$('fgCompileReason').textContent='Create or open a font library to compile.';
+    return;
+  }
+  const ready=!!st.ready_to_compile;
+  const reason=compiled?'':(st.compile_reason||(ready?'':`${st.total-st.approved} characters need approval`));
+  $('fgCompileState').textContent=compiled?'✓ Finished — font loaded in preview':(ready?'✓ Ready to compile':'Compile blocked — fix issue below');
+  $('fgCompileState').className='tag '+(compiled||ready?'ok':'warn');
   $('fgCompile').disabled=compiled||!ready;
+  $('fgCompileReason').textContent=reason;
 }
 $('fgStart').addEventListener('click',()=>FG.slug?fgStartLib():fgCreateStart());
-$('fgNew').addEventListener('click',()=>{FG.slug=null;FG.state=null;fgRenderSaved();$('fgFamily').value='';$('fgStyle').value='';$('fgPrompt').value='';$('fgTheme').value='';fgSetStyle('');$('fgLegacyStyleNote').classList.add('hidden');$('fgApplyStyle').classList.add('hidden');$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');$('fgProgress').textContent='New library: choose a font style and press "Generate all characters".';$('fgNote').textContent='';});
+$('fgNew').addEventListener('click',()=>{FG.slug=null;FG.state=null;fgRenderSaved();$('fgFamily').value='';$('fgStyle').value='';$('fgPrompt').value='';$('fgTheme').value='';fgSetStyle('');$('fgLegacyStyleNote').classList.add('hidden');$('fgApplyStyle').classList.add('hidden');$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');$('fgDownloadCard').classList.add('hidden');$('fgProgress').textContent='New library: choose a font style and press "Generate all characters".';$('fgNote').textContent='';});
 $('fgApproveAllBtn').addEventListener('click',fgApproveAll);
 $('fgApplyStyle').addEventListener('click',fgApplyStyle);
 $('fgProgressCompile').addEventListener('click',fgCompile);

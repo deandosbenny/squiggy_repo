@@ -329,6 +329,10 @@ def status(name):
             "total": len(doc["chars"]), "done": done,
             "approved": approved, "needs_review": needs_review, "glyphs": rows,
             "compiled": doc.get("compiled"), "compile_issues": doc.get("compile_issues", []),
+            "compile_log": doc.get("compile_log", []),
+            "compile_reason": ("" if approved >= len(doc["chars"]) else
+                               f"{len(doc['chars']) - approved} character(s) still need approval before compiling "
+                               "(review flagged glyphs or press Approve all generated)."),
             "ready_to_compile": approved >= len(doc["chars"]),
             "generated_all": done >= len(doc["chars"]) - 1,
             "queue_len": len(doc.get("queue", [])),
@@ -1082,15 +1086,21 @@ def _compile_font(name, woff2=False):
         result["woff2"] = None
     doc["compiled"] = {**result, "at": _now()}
     doc["compile_issues"] = []
+    doc.setdefault("compile_log", []).append(f"{_now()} Compiled {result['glyphs']} glyphs → {result['ttf']}")
+    doc["compile_log"] = doc["compile_log"][-30:]
     doc["updated"] = _now()
     write_doc(name, doc)
     return {"ok": True, **result}
 
 
 def compile_font(name, woff2=False):
-    """Compile and keep an honest, visible issue report on failure (owner
-    troubleshooting aid); clears the report on a successful compile."""
+    """Compile and keep an honest, visible issue report and log on failure;
+    clears issues and logs success."""
     try:
+        doc = read_doc(name)
+        doc.setdefault("compile_log", []).append(f"{_now()} Starting compile ({sum(1 for g in doc['glyphs'].values() if g.get('approved'))} approved glyphs)…")
+        doc["compile_log"] = doc["compile_log"][-30:]
+        write_doc(name, doc)
         return _compile_font(name, woff2=woff2)
     except (ValueError, FileNotFoundError, OSError, RuntimeError, KeyError) as exc:
         doc = read_doc(name)
@@ -1100,6 +1110,8 @@ def compile_font(name, woff2=False):
             issues.append(f"unapproved characters: {' '.join(missing[:30])}" +
                           (" …" if len(missing) > 30 else ""))
         doc["compile_issues"] = issues
+        doc.setdefault("compile_log", []).append(f"{_now()} Compile issue: {issues[0]}")
+        doc["compile_log"] = doc["compile_log"][-30:]
         doc["updated"] = _now()
         write_doc(name, doc)
         _log(f"{name} compile failed: {issues[0]}")

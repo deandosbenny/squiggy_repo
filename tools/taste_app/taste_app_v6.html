@@ -827,8 +827,10 @@ function route(){
 let FG={slug:null,state:null,filter:'all',timer:null,styles:[],variants:[],libraries:[],busyChar:null,busyAction:null};
 const fgCharArg=ch=>"decodeURIComponent('"+encodeURIComponent(ch)+"')";
 function fgUpdateEta(n){
-  const count=n||({core26:26,standard62:62,full95:94}[$('fgCharset').value]||94);
-  $('fgEtaInfo').textContent=`${count} characters × ~25 s ≈ ${Math.round(count*25/60)} min (queued, stop/resume any time)`;
+  const count=(n===undefined||n===null)?({core26:26,standard62:62,full95:94}[$('fgCharset').value]||94):n;
+  $('fgEtaInfo').textContent=count
+    ?`${count} generated glyphs × ~25 s ≈ ${Math.round(count*25/60)} min (mirror pairs are derived after approval; stop/resume any time)`
+    :'No model glyphs are queued; paired glyphs may be waiting for an approved source.';
 }
 async function loadFontgen(){
   const r=await api('/api/fontgen/status');
@@ -904,7 +906,7 @@ async function fgLoadLib(slug,quiet){
   }
   fgUpdatePromptApply();
   fgUpdateVariantButton();
-  fgUpdateEta(s.total-1);
+  fgUpdateEta(s.queue_len);
   $('fgProgressCard').classList.remove('hidden'); $('fgReviewCard').classList.remove('hidden'); $('fgPreviewCard').classList.remove('hidden');
   $('fgCounts').textContent=`${s.approved} of ${s.total} approved · ${s.done} generated · ${s.needs_review.length} need review`;
   const runner=s.runner||{};
@@ -993,18 +995,25 @@ function fgRenderGrid(){
     let action='<span class="note" style="margin:0">queued</span>';
     if(g.approved) action='<span class="tag ok">✓</span>';
     else if(actionInProgress) action=`<span class="note" style="margin:0">${busyText}</span>`;
+    else if(g.status==='waiting_mirror') action=`<span class="note" style="margin:0">Waiting for ${esc(g.mirror_from||'paired glyph')} approval to mirror</span>`;
     else if(['needs_review','failed'].includes(g.status)){
       action=`<button class="btn" style="color:var(--bad)" ${locked?'disabled':''} aria-label="Regenerate ${esc(g.label)}" onclick="event.stopPropagation();fgRegenerate(${fgCharArg(g.char)})">${busy&&FG.busyAction==='regenerate'?'Starting…':'Regenerate'}</button>`;
       if(g.status==='needs_review'&&g.image_url)
         action+=`<button class="btn" ${locked?'disabled':''} aria-label="Approve ${esc(g.label)}" onclick="event.stopPropagation();fgApprove(${fgCharArg(g.char)})">${busy&&FG.busyAction==='approve'?'Saving…':'Approve'}</button>`;
       else if(g.status==='failed') action+='<span class="note" style="margin:0">Regenerate required</span>';
     }
-    else if(g.status==='ok'&&g.image_url) action=`<button class="btn" ${locked?'disabled':''} aria-label="Approve ${esc(g.label)}" onclick="event.stopPropagation();fgApprove(${fgCharArg(g.char)})">${busy&&FG.busyAction==='approve'?'Saving…':'Approve'}</button>`;
+    else if(g.status==='ok'&&g.image_url) action=
+      `<button class="btn ghost" ${locked?'disabled':''} aria-label="Regenerate ${esc(g.label)}" onclick="event.stopPropagation();fgRegenerate(${fgCharArg(g.char)})">Regenerate</button>`+
+      `<button class="btn" ${locked?'disabled':''} aria-label="Approve ${esc(g.label)}" onclick="event.stopPropagation();fgApprove(${fgCharArg(g.char)})">${busy&&FG.busyAction==='approve'?'Saving…':'Approve'}</button>`;
+    else if(g.status==='pending'&&g.image_url) action=`<button class="btn" ${locked?'disabled':''} aria-label="Regenerate ${esc(g.label)}" onclick="event.stopPropagation();fgRegenerate(${fgCharArg(g.char)})">Regenerate</button>`;
+    if(g.approved&&!FG.state.compiled)
+      action=`<span class="tag ok">✓ Approved</span><button class="btn ghost" ${locked?'disabled':''} aria-label="Regenerate approved ${esc(g.label)}" title="Regenerating clears this approval and requires review again" onclick="event.stopPropagation();fgRegenerate(${fgCharArg(g.char)})">Regenerate</button>`;
     const reason=(g.qa&&g.qa.reason)||'';
     const badge=reason?` title="${esc(reason)}"`:'';
     const recovery=g.qa&&g.qa.recovery;
     const hint=reason&&!g.approved?`<div class="hint" style="color:var(--bad)">${esc(reason)}${recovery?`<br><span style="color:var(--muted)">Next: ${esc(recovery)}</span>`:''}</div>`:'';
-  return `<div class="fg-glyph"${badge}><div class="cell">${cell}${busyIndicator}</div><div class="foot"><b>${esc(g.char===' '?'space':g.char)}</b>${action}</div>${hint}</div>`;}).join('')||'<span class="note">No glyphs match this filter.</span>';
+    const mirrorNote=g.mirror_from?`<div class="hint">Mirrored from approved ${esc(g.mirror_from)} · remains separate for your review.</div>`:'';
+  return `<div class="fg-glyph"${badge}><div class="cell">${cell}${busyIndicator}</div><div class="foot"><b>${esc(g.char===' '?'space':g.char)}</b>${action}</div>${hint}${mirrorNote}</div>`;}).join('')||'<span class="note">No glyphs match this filter.</span>';
 }
 async function fgCreateStart(){
   const family=$('fgFamily').value.trim();
@@ -1083,19 +1092,39 @@ async function fgGlyphAction(ch,kind){
       : await api('/api/fontgen/approve',{slug,char:ch});
     $('fgNote').textContent=kind==='regenerate'
       ?(r.ok?`Regeneration started for ${ch}; up to 3 fresh-seed attempts. Other queued glyphs stay waiting.`:(r.message||'Could not regenerate.'))
-      :(r.ok&&r.saved>0?`Approved ${ch}.`:(r.message||`Could not approve ${ch}.`));
+      :(r.ok&&r.saved>0?`Approved ${ch}.${r.mirrored&&r.mirrored.length?` Mirrored ${r.mirrored.map(m=>JSON.stringify(m.partner)).join(', ')} for separate review.`:''}${r.mirror_warnings&&r.mirror_warnings.length?` ${r.mirror_warnings.join(' ')}`:''}`:(r.message||`Could not approve ${ch}.`));
   }catch(e){$('fgNote').textContent=`${kind==='regenerate'?'Regenerate':'Approve'} ${ch} failed: ${e.message||e}`;}
   finally{
     FG.busyChar=null; FG.busyAction=null;
     if(FG.slug===slug){await fgLoadLib(slug,true);fgRenderGrid();}
   }
 }
-async function fgRegenerate(ch){return fgGlyphAction(ch,'regenerate');}
-async function fgApprove(ch){return fgGlyphAction(ch,'approve');}
+async function fgRegenerate(ch){
+  const glyph=FG.state&&FG.state.glyphs.find(g=>g.char===ch);
+  if(glyph&&glyph.approved&&!FG.state.compiled&&
+     !confirm(`Regenerate the approved ${JSON.stringify(ch)} glyph?\n\nThis clears its approval and queues only this character. You will need to review and approve the replacement before compiling.`))return;
+  return fgGlyphAction(ch,'regenerate');
+}
+async function fgApprove(ch){
+  const glyph=FG.state&&FG.state.glyphs.find(g=>g.char===ch);
+  const partner=glyph&&glyph.mirror_partner&&FG.state.glyphs.find(g=>g.char===glyph.mirror_partner);
+  if(glyph&&glyph.qa&&glyph.qa.status==='ok'&&partner&&partner.image_url&&!partner.approved&&
+     !confirm(`Approve ${JSON.stringify(ch)} and replace the existing unapproved ${JSON.stringify(partner.char)} image with a horizontal mirror?\n\nThe current partner files will be moved to the local archive with SHA-256 verification. The mirrored glyph will remain unapproved for your separate review.`))return;
+  return fgGlyphAction(ch,'approve');
+}
 async function fgApproveAll(){
   if(!FG.slug) return;
   const flagged=(FG.state&&FG.state.needs_review)||[];
-  if(flagged.length && !confirm(`Approve all generated characters, including ${flagged.length} flagged for review?\n\nYou can still regenerate individual characters afterwards.`)) return;
+  const replacements=(FG.state&&FG.state.glyphs||[]).filter(g=>{
+    const partner=g.mirror_partner&&FG.state.glyphs.find(p=>p.char===g.mirror_partner);
+    return g.image_url&&g.qa&&g.qa.status==='ok'&&partner&&partner.image_url&&!partner.approved&&
+      !['ok','needs_review','approved'].includes(partner.status);
+  });
+  const mirrorNote=replacements.length
+    ?`\n\n${replacements.length} existing unapproved paired image(s) may be moved to the local archive with SHA-256 verification and replaced by mirrors. Mirrored glyphs remain unapproved.`
+    :'';
+  if((flagged.length||replacements.length) &&
+     !confirm(`Approve all generated characters${flagged.length?`, including ${flagged.length} flagged for review`:''}?\n\nYou can still regenerate individual characters afterwards.${mirrorNote}`)) return;
   const r=await api('/api/fontgen/approve',{slug:FG.slug,all_ready:true});
   $('fgNote').textContent=r.ok?('Approved '+r.saved+' glyph(s). You can now compile.'):(r.message||'Could not approve.');
   await fgLoadLib(FG.slug,true);

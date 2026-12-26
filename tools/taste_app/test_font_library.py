@@ -2,13 +2,15 @@
 resumable queue and single-character regenerate. Synthetic fixtures only.
 """
 import io
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 from fontTools.ttLib import TTFont
 
 import font_library as fl
@@ -118,11 +120,14 @@ class LibraryTestBase(unittest.TestCase):
         self.root = Path(self.tmp.name) / "font_libraries"
         self._root = mock.patch.object(fl, "ROOT", self.root)
         self._mirror = mock.patch.object(fl, "BULK_MIRROR", Path(self.tmp.name) / "bulk_mirror")
+        self._taste = mock.patch.object(fl.taste, "TASTE", Path(self.tmp.name) / "taste")
         self._root.start()
         self._mirror.start()
+        self._taste.start()
 
     def tearDown(self):
         self._mirror.stop()
+        self._taste.stop()
         self._root.stop()
         self.tmp.cleanup()
 
@@ -137,6 +142,130 @@ class CreateAndQaTests(LibraryTestBase):
         self.assertEqual(len(r["glyphs"]), 27)
         with self.assertRaises(ValueError):
             fl.create("Cozy Pencil Hand", "soft graphite pencil lettering", "core26")
+
+    def test_full95_queues_only_one_canonical_member_of_each_mirror_pair(self):
+        fl.create("Mirrored Full Set", "soft graphite display lettering", "full95")
+        doc = fl.read_doc("mirrored-full-set")
+        self.assertEqual(len(fl.MIRROR_ANCHORS), 5)
+        self.assertEqual(len(doc["queue"]), 89)
+        for source, partner in fl.MIRROR_ANCHORS.items():
+            self.assertIn(source, doc["queue"])
+            self.assertNotIn(partner, doc["queue"])
+            self.assertEqual(doc["glyphs"][partner]["status"], "waiting_mirror")
+            self.assertEqual(doc["glyphs"][partner]["mirror_from"], source)
+        for glyph in fl.MIRROR_PARTNERS:
+            self.assertEqual(fl.MIRROR_PARTNERS[fl.MIRROR_PARTNERS[glyph]], glyph)
+
+    def test_approved_mirrors_cover_every_pair_and_remain_unapproved(self):
+        fl.create("Mirror Pairs", "soft graphite display lettering", "full95")
+        doc = fl.read_doc("mirror-pairs")
+        for index, (source, partner) in enumerate(fl.MIRROR_ANCHORS.items()):
+            raw = fl.glyph_path("mirror-pairs", source, ".png")
+            clean = fl.glyph_path("mirror-pairs", source, "-clean.png")
+            raw.parent.mkdir(parents=True, exist_ok=True)
+            source_im = Image.new("RGBA", (40, 30), (0, 0, 0, 0))
+            ImageDraw.Draw(source_im).rectangle([2 + index, 5, 12 + index, 25], fill=(20, 20, 20, 255))
+            source_im.save(raw)
+            source_im.save(clean)
+            doc["glyphs"][source].update(status="approved", approved=True,
+                                          qa={"status": "ok", "source_shape_metrics": {}})
+        fl.write_doc("mirror-pairs", doc)
+        qa_ok = {"status": "ok", "reason": "", "recovery": ""}
+        with mock.patch.object(fl, "qa_glyph", return_value=dict(qa_ok)):
+            for source, partner in fl.MIRROR_ANCHORS.items():
+                result = fl.mirror_approved_partner("mirror-pairs", source)
+                self.assertTrue(result["ok"])
+                self.assertEqual(result["partner"], partner)
+                self.assertFalse(result["approved"])
+                partner_doc = fl.read_doc("mirror-pairs")["glyphs"][partner]
+                self.assertFalse(partner_doc["approved"])
+                self.assertEqual(partner_doc["mirror_from"], source)
+                with Image.open(fl.glyph_path("mirror-pairs", source, "-clean.png")) as src, \
+                     Image.open(fl.glyph_path("mirror-pairs", partner, "-clean.png")) as dst:
+                    self.assertTrue(ImageChops.difference(ImageOps.mirror(src), dst).getbbox() is None)
+
+    def test_mirror_archives_unapproved_partner_with_verified_checksum(self):
+        fl.create("Mirror Archive", "soft graphite display lettering", "full95")
+        doc = fl.read_doc("mirror-archive")
+        source, partner = ")", "("
+        raw_src, clean_src = fl.glyph_path("mirror-archive", source, ".png"), fl.glyph_path("mirror-archive", source, "-clean.png")
+        raw_src.parent.mkdir(parents=True, exist_ok=True)
+        source_image = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        ImageDraw.Draw(source_image).line([(6, 4), (20, 16), (6, 28)], fill=(20, 20, 20, 255), width=4)
+        source_image.save(raw_src); source_image.save(clean_src)
+        old_raw, old_clean = fl.glyph_path("mirror-archive", partner, ".png"), fl.glyph_path("mirror-archive", partner, "-clean.png")
+        old_image = Image.new("RGBA", (20, 20), (1, 2, 3, 255))
+        old_raw.parent.mkdir(parents=True, exist_ok=True)
+        old_image.save(old_raw); old_image.save(old_clean)
+        before = {"u0028.png": hashlib.sha256(old_raw.read_bytes()).hexdigest(),
+                  "u0028-clean.png": hashlib.sha256(old_clean.read_bytes()).hexdigest()}
+        doc["glyphs"][source].update(status="approved", approved=True,
+                                      qa={"status": "ok", "source_shape_metrics": {}})
+        doc["glyphs"][partner].update(status="needs_review", approved=False)
+        fl.write_doc("mirror-archive", doc)
+        with mock.patch.object(fl, "qa_glyph", return_value={"status": "ok", "reason": "", "recovery": ""}):
+            result = fl.mirror_approved_partner("mirror-archive", source)
+        self.assertTrue(result["ok"])
+        archive = fl.taste.TASTE / result["archived"]
+        record = json.loads((archive / "glyph-record.json").read_text())
+        self.assertEqual(record["sha256"], before)
+        for filename, digest in before.items():
+            archived = archive / "glyphs" / filename
+            self.assertEqual(hashlib.sha256(archived.read_bytes()).hexdigest(), digest)
+
+    def test_mirror_does_not_replace_an_approved_partner(self):
+        fl.create("Mirror Safe", "soft graphite display lettering", "full95")
+        doc = fl.read_doc("mirror-safe")
+        for ch in (")", "("):
+            p = fl.glyph_path("mirror-safe", ch, "-clean.png")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            Image.new("RGBA", (20, 20), (20, 20, 20, 255)).save(p)
+        doc["glyphs"][")"].update(status="approved", approved=True, qa={"status": "ok"})
+        doc["glyphs"]["("].update(status="approved", approved=True, qa={"status": "ok"})
+        fl.write_doc("mirror-safe", doc)
+        partner = fl.glyph_path("mirror-safe", "(", "-clean.png")
+        original = partner.read_bytes()
+        result = fl.mirror_approved_partner("mirror-safe", ")")
+        self.assertFalse(result["ok"])
+        self.assertEqual(partner.read_bytes(), original)
+
+    def test_owner_approval_triggers_only_qa_passed_mirror_and_keeps_it_unapproved(self):
+        fl.create("Mirror Approval", "soft graphite display lettering", "full95")
+        doc = fl.read_doc("mirror-approval")
+        source, partner = ")", "("
+        raw_src, clean_src = fl.glyph_path("mirror-approval", source, ".png"), fl.glyph_path("mirror-approval", source, "-clean.png")
+        raw_src.parent.mkdir(parents=True, exist_ok=True)
+        source_image = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+        ImageDraw.Draw(source_image).line([(9, 3), (24, 20), (9, 37)], fill=(20, 20, 20, 255), width=5)
+        source_image.save(raw_src); source_image.save(clean_src)
+        doc["glyphs"][source].update(status="ok", approved=False,
+                                     qa={"status": "ok", "source_shape_metrics": {}})
+        fl.write_doc("mirror-approval", doc)
+        with mock.patch.object(fl, "qa_glyph", return_value={"status": "ok", "reason": "", "recovery": ""}):
+            result = fl.approve("mirror-approval", source)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["saved"], 1)
+        self.assertEqual([(m["source"], m["partner"]) for m in result["mirrored"]], [(source, partner)])
+        updated = fl.read_doc("mirror-approval")
+        self.assertTrue(updated["glyphs"][source]["approved"])
+        self.assertFalse(updated["glyphs"][partner]["approved"])
+        self.assertEqual(updated["glyphs"][partner]["status"], "ok")
+
+    def test_owner_approval_does_not_mirror_a_source_that_failed_qa(self):
+        fl.create("Mirror Flagged", "soft graphite display lettering", "full95")
+        doc = fl.read_doc("mirror-flagged")
+        source = ")"
+        image = fl.glyph_path("mirror-flagged", source, "-clean.png")
+        image.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (24, 24), (20, 20, 20, 255)).save(image)
+        doc["glyphs"][source].update(status="needs_review", approved=False,
+                                     qa={"status": "needs_review", "reason": "orientation mismatch"})
+        fl.write_doc("mirror-flagged", doc)
+        result = fl.approve("mirror-flagged", source)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["saved"], 1)
+        self.assertEqual(result["mirrored"], [])
+        self.assertEqual(fl.read_doc("mirror-flagged")["glyphs"]["("]["status"], "waiting_mirror")
 
     def test_apply_style_to_legacy_library_queues_all_glyphs_without_deleting_images(self):
         fl.create("Legacy Font", "old custom font prompt", "core26")
@@ -269,6 +398,31 @@ class CreateAndQaTests(LibraryTestBase):
         self.assertIn("underscore should be one wide, flat stroke", fl.ascii_proportion_check(raised_line, "_"))
         ordinary_cap = {"width_fraction": 0.48, "height_fraction": 0.70, "center_y": 0.48}
         self.assertEqual(fl.ascii_proportion_check(ordinary_cap, "A"), "")
+
+    def test_slash_backslash_and_parenthesis_orientation_are_distinguished(self):
+        slash = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+        ImageDraw.Draw(slash).line([(26, 105), (102, 22)], fill=(20, 20, 20, 255), width=9)
+        slash_metrics = fl.ascii_shape_metrics(slash)
+        self.assertEqual(fl.ascii_proportion_check(slash_metrics, "/"), "")
+        self.assertIn("backslash must fall", fl.ascii_proportion_check(slash_metrics, "\\"))
+
+        backslash = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+        ImageDraw.Draw(backslash).line([(26, 22), (102, 105)], fill=(20, 20, 20, 255), width=9)
+        backslash_metrics = fl.ascii_shape_metrics(backslash)
+        self.assertEqual(fl.ascii_proportion_check(backslash_metrics, "\\"), "")
+        self.assertIn("slash must rise", fl.ascii_proportion_check(backslash_metrics, "/"))
+
+        left = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+        ImageDraw.Draw(left).line([(76, 15), (54, 35), (43, 64), (54, 93), (76, 113)],
+                                 fill=(20, 20, 20, 255), width=9, joint="curve")
+        self.assertEqual(fl.ascii_proportion_check(fl.ascii_shape_metrics(left), "("), "")
+        self.assertIn("right parenthesis", fl.ascii_proportion_check(fl.ascii_shape_metrics(left), ")"))
+
+        right = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+        ImageDraw.Draw(right).line([(52, 15), (74, 35), (85, 64), (74, 93), (52, 113)],
+                                  fill=(20, 20, 20, 255), width=9, joint="curve")
+        self.assertEqual(fl.ascii_proportion_check(fl.ascii_shape_metrics(right), ")"), "")
+        self.assertIn("left parenthesis", fl.ascii_proportion_check(fl.ascii_shape_metrics(right), "("))
 
     def test_english_ocr_flags_confident_wrong_ascii_character(self):
         image = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
@@ -477,6 +631,36 @@ class QueueTests(LibraryTestBase):
                 time.sleep(0.02)
             self.assertEqual(calls[-1], "a")
             self.assertEqual(len(calls), 27)
+
+    def test_regenerating_an_approved_glyph_clears_approval_and_only_queues_it(self):
+        fl.create("Approved Retry", "soft graphite pencil lettering on warm cream paper", "core26")
+        doc = fl.read_doc("approved-retry")
+        doc["queue"] = []
+        doc["glyphs"]["a"].update(status="approved", approved=True)
+        p = fl.glyph_path("approved-retry", "a", "-clean.png")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (30, 30), (20, 20, 20, 255)).save(p)
+        fl.write_doc("approved-retry", doc)
+        calls = []
+
+        def fake_gen(name, ch, **kw):
+            calls.append(ch)
+            return {"ok": True, "seed": 55, "qa": {"status": "ok", "ok": True, "coverage": 0.1}}
+
+        with mock.patch.object(fl, "generate_glyph", fake_gen), \
+             mock.patch.object(fl.memguard, "check", return_value={"ok": True}):
+            result = fl.regenerate("approved-retry", "a")
+            self.assertTrue(result["ok"])
+            for _ in range(60):
+                if fl._state["state"] != "running":
+                    break
+                import time
+                time.sleep(0.02)
+        updated = fl.read_doc("approved-retry")
+        self.assertEqual(calls, ["a"])
+        self.assertFalse(updated["glyphs"]["a"]["approved"])
+        self.assertEqual(updated["glyphs"]["a"]["status"], "ok")
+        self.assertEqual(updated["queue"], [])
 
     def test_targeted_regeneration_leaves_other_waiting_characters_queued(self):
         fl.create("Targeted Queue", "soft graphite pencil lettering on warm cream paper", "core26")

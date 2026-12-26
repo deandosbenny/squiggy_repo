@@ -8,6 +8,7 @@ gate, progress/ETA/log/stop, resume after restart). No model is trained,
 nothing is uploaded, and no book/reference text is ever used as sample copy.
 """
 import csv
+import hashlib
 import io
 import json
 import re
@@ -21,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -81,6 +82,10 @@ ASCII_SHAPE_COMPONENTS = {
     "[": 1, "]": 1, "{": 1, "}": 1,
     ":": 2, ";": 2,
 }
+# Generate one canonical member, then mirror into its conventional opposite.
+MIRROR_ANCHORS = {")": "(", "]": "[", "}": "{", ">": "<", "/": "\\"}
+MIRROR_PARTNERS = {**MIRROR_ANCHORS, **{partner: source for source, partner in MIRROR_ANCHORS.items()}}
+MIRROR_WAITING_FROM = {partner: source for source, partner in MIRROR_ANCHORS.items()}
 ASCII_FORM_GUIDES = {
     # Uppercase Latin letter silhouettes.
     "A": "two slanted stems meeting at the top and joined by one middle crossbar",
@@ -421,10 +426,15 @@ def create(family, style_prompt="", charset_name=DEFAULT_CHARSET, style_anchor=N
         if ch == " ":
             doc["glyphs"][" "]= {"status": "approved", "approved": True, "attempts": 0,
                                   "qa": {"auto": True}}
+        elif ch in MIRROR_WAITING_FROM:
+            doc["glyphs"][ch] = {"status": "waiting_mirror", "approved": False, "attempts": 0,
+                                 "seed": None, "mirror_from": MIRROR_WAITING_FROM[ch],
+                                 "qa": {"status": "waiting_mirror",
+                "reason": f"Waiting for approved {MIRROR_WAITING_FROM[ch]!r} source to mirror."}}
         else:
             doc["glyphs"][ch] = {"status": "pending", "approved": False, "attempts": 0,
                                  "seed": None, "qa": None}
-    doc["queue"] = [ch for ch in chars if ch != " "]
+    doc["queue"] = [ch for ch in chars if ch != " " and ch not in MIRROR_WAITING_FROM]
     write_doc(name, doc)
     sync_bulk_job(name)
     return {"ok": True, **status(name)}
@@ -458,6 +468,12 @@ def create_variant(source_name, font_variant):
         if ch == " ":
             doc["glyphs"][ch] = {"status": "approved", "approved": True,
                                  "attempts": 0, "qa": {"auto": True}}
+        elif ch in MIRROR_WAITING_FROM:
+            doc["glyphs"][ch] = {"status": "waiting_mirror", "approved": False,
+                                 "attempts": 0, "seed": None,
+                                 "mirror_from": MIRROR_WAITING_FROM[ch],
+                                 "qa": {"status": "waiting_mirror",
+                                 "reason": f"Waiting for approved {MIRROR_WAITING_FROM[ch]!r} source to mirror."}}
         else:
             doc["glyphs"][ch] = {"status": "pending", "approved": False,
                                  "attempts": 0, "seed": None, "qa": None}
@@ -486,6 +502,7 @@ def status(name):
         rows.append({"char": ch, "label": glyph_label(ch), "status": g.get("status", "pending"),
                      "approved": bool(g.get("approved")), "attempts": g.get("attempts", 0),
                      "seed": g.get("seed"), "qa": g.get("qa"),
+                     "mirror_partner": MIRROR_PARTNERS.get(ch), "mirror_from": g.get("mirror_from"),
                      # Never show the raw generation in the review grid: it can
                      # contain faint prompt text before isolation/QA.
                      "image_url": (f"/api/fontgen/glyph?slug={quote(doc['name'], safe='')}"
@@ -537,6 +554,14 @@ def apply_style(name, style_id, extra_prompt=None):
         if ch == " ":
             g.update(status="approved", approved=True, qa={"auto": True})
             continue
+        if ch in MIRROR_WAITING_FROM:
+            g.update(status="waiting_mirror", approved=False, qa={
+                "status": "waiting_mirror",
+                "reason": f"Waiting for approved {MIRROR_WAITING_FROM[ch]!r} source to mirror.",
+            })
+            g["mirror_from"] = MIRROR_WAITING_FROM[ch]
+            continue
+        g.pop("mirror_from", None)
         g.update(status="pending", approved=False, qa=None)
         doc["queue"].append(ch)
     doc["updated"] = _now()
@@ -575,7 +600,14 @@ def apply_prompt(name, font_style=None, style_prompt="", extra_prompt=""):
         g = doc["glyphs"].setdefault(ch, {})
         if ch == " ":
             g.update(status="approved", approved=True, qa={"auto": True})
+        elif ch in MIRROR_WAITING_FROM:
+            g.update(status="waiting_mirror", approved=False, qa={
+                "status": "waiting_mirror",
+                "reason": f"Waiting for approved {MIRROR_WAITING_FROM[ch]!r} source to mirror.",
+            })
+            g["mirror_from"] = MIRROR_WAITING_FROM[ch]
         else:
+            g.pop("mirror_from", None)
             g.update(status="pending", approved=False, qa=None)
             doc["queue"].append(ch)
     doc["auto_resume"] = False
@@ -611,7 +643,8 @@ def libraries():
 
 # ---------- generation + QA ----------
 
-ROTATION_SKIP = set("Oo0Q@&8Ss3$%?~;:.,'\"`()[]{}<>|!")
+ROTATION_SKIP = set("Oo0Q@&8Ss3$%?~;:.,'\"`()[]{}<>|!/")
+ROTATION_SKIP.add("\\")
 
 
 def _projection_score(rgba):
@@ -754,11 +787,32 @@ def ascii_shape_metrics(rgba):
     ys, xs = np.where(mask)
     if not len(xs):
         return {"frame": [w, h], "width_fraction": 0.0, "height_fraction": 0.0,
-                "center_x": 0.5, "center_y": 0.5, "components": 0}
+                "center_x": 0.5, "center_y": 0.5, "components": 0,
+                "axis_angle": 0.0, "curvature_delta": 0.0}
     import cv2
     _, _, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
     floor = max(16, int(mask.sum() * 0.02))
     components = sum(1 for area in stats[1:, cv2.CC_STAT_AREA] if int(area) >= floor)
+    axis_angle = 0.0
+    if len(xs) > 1:
+        points = np.column_stack((xs - xs.mean(), ys - ys.mean())).astype(float)
+        cov = np.cov(points, rowvar=False)
+        if np.isfinite(cov).all():
+            vals, vecs = np.linalg.eigh(cov)
+            major = vecs[:, int(np.argmax(vals))]
+            axis_angle = float(np.degrees(np.arctan2(major[1], major[0])))
+            axis_angle = ((axis_angle + 90) % 180) - 90
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    box_h = max(1, y1 - y0)
+    def row_center(lo, hi):
+        ya = max(y0, min(y1 - 1, y0 + int(box_h * lo)))
+        yb = max(ya + 1, min(y1, y0 + int(box_h * hi)))
+        _, bx = np.where(mask[ya:yb])
+        return float(bx.mean()) if len(bx) else float(xs.mean())
+    top_x = row_center(0.0, 0.25)
+    mid_x = row_center(0.38, 0.62)
+    bottom_x = row_center(0.75, 1.0)
+    curvature_delta = (mid_x - (top_x + bottom_x) / 2.0) / max(float(w), 1.0)
     return {
         "frame": [w, h],
         "width_fraction": round((int(xs.max()) - int(xs.min()) + 1) / w, 3),
@@ -766,6 +820,8 @@ def ascii_shape_metrics(rgba):
         "center_x": round(float(xs.mean()) / w, 3),
         "center_y": round(float(ys.mean()) / h, 3),
         "components": components,
+        "axis_angle": round(axis_angle, 1),
+        "curvature_delta": round(curvature_delta, 3),
     }
 
 
@@ -794,6 +850,16 @@ def ascii_proportion_check(metrics, ch):
         return "ASCII shape check: tilde should be one short wavy horizontal stroke"
     if ch in "[]{}" and (width > 0.52 or height < 0.42):
         return "ASCII shape check: bracket/brace should be one narrow, upright ASCII bracket shape"
+    angle = metrics.get("axis_angle")
+    if ch == "/" and (angle is None or not -70 <= angle <= -20):
+        return "ASCII orientation check: slash must rise from lower left to upper right"
+    if ch == "\\" and (angle is None or not 20 <= angle <= 70):
+        return "ASCII orientation check: backslash must fall from upper left to lower right"
+    curve = metrics.get("curvature_delta")
+    if ch == "(" and (curve is None or curve >= -0.025):
+        return "ASCII orientation check: left parenthesis must bulge left and open to the right"
+    if ch == ")" and (curve is None or curve <= 0.025):
+        return "ASCII orientation check: right parenthesis must bulge right and open to the left"
     return ""
 
 
@@ -857,6 +923,8 @@ def qa_recovery(reason):
         return "Regenerate with a shorter, single-character prompt; do not approve text-like output."
     if "english ocr" in reason or "foreign" in reason:
         return "Regenerate with the English/ASCII-only prompt; if flagged again, inspect and correct this character before approving."
+    if "orientation check" in reason:
+        return "Regenerate this glyph; its slant/direction must match the labelled ASCII character before approval."
     if "ascii shape check" in reason or "connected stroke" in reason:
         return "Regenerate this character; it should have only its described ASCII strokes, with no companion glyph."
     if "fills too much" in reason:
@@ -1104,6 +1172,121 @@ def regenerate(name, ch, attempts=3):
     return start_queue(name, only=[ch], retry_attempts=attempts, reset_chars=[ch])
 
 
+def _archive_mirror_target(name, ch, glyph_record):
+    """Move prior unapproved partner assets aside and verify every moved file."""
+    raw = glyph_path(name, ch, ".png")
+    clean = glyph_path(name, ch, "-clean.png")
+    candidates = [raw, clean, raw.with_suffix(".log"),
+                  clean.with_suffix(".svg"), clean.with_suffix(".pbm")]
+    existing = [p for p in candidates if p.is_file()]
+    if not existing:
+        return ""
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    dest = taste.TASTE / "archive" / f"fontgen-mirror-{slug(name)}-u{ord(ch):04X}-{stamp}"
+    moved = []
+    manifest = {}
+    dest.mkdir(parents=True, exist_ok=False)
+    try:
+        for source in existing:
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            archived = dest / "glyphs" / source.name
+            archived.parent.mkdir(parents=True, exist_ok=True)
+            source.rename(archived)
+            if hashlib.sha256(archived.read_bytes()).hexdigest() != digest:
+                raise OSError(f"checksum mismatch while archiving {source.name}")
+            moved.append((source, archived))
+            manifest[source.name] = digest
+        record = {"library": slug(name), "character": ch, "glyph_record": glyph_record,
+                  "sha256": manifest, "moved_at": _now()}
+        (dest / "glyph-record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False),
+                                                 encoding="utf-8")
+        return dest.relative_to(taste.TASTE).as_posix()
+    except Exception:
+        for source, archived in reversed(moved):
+            if archived.exists() and not source.exists():
+                archived.rename(source)
+        raise
+
+
+def mirror_approved_partner(name, source_ch):
+    """Mirror an explicitly approved paired glyph into its opposite ASCII slot.
+
+    Existing, unapproved partner assets are moved to taste/archive and SHA-256
+    verified before the mirrored replacement is written. Approved partners are
+    never overwritten.
+    """
+    partner = MIRROR_PARTNERS.get(source_ch)
+    if not partner:
+        return {"ok": False, "message": f"{source_ch!r} has no mirrored ASCII partner."}
+    doc = read_doc(name)
+    source = doc["glyphs"].get(source_ch, {})
+    target = doc["glyphs"].get(partner, {})
+    if not source.get("approved"):
+        return {"ok": False, "message": f"Approve {source_ch!r} before mirroring its partner."}
+    source_qa = source.get("qa") or {}
+    if source_qa.get("status") != "ok":
+        return {"ok": False, "message": f"{source_ch!r} did not pass QA; its partner remains waiting."}
+    if target.get("approved"):
+        return {"ok": False, "message": f"Partner {partner!r} is already approved; it was left unchanged."}
+    raw_src = glyph_path(name, source_ch, ".png")
+    clean_src = glyph_path(name, source_ch, "-clean.png")
+    if not raw_src.is_file() or not clean_src.is_file():
+        return {"ok": False, "message": f"Source glyph {source_ch!r} is missing a raw or clean image."}
+
+    with Image.open(raw_src) as im:
+        raw_mirror = ImageOps.mirror(im.convert("RGBA"))
+    with Image.open(clean_src) as im:
+        clean_mirror = ImageOps.mirror(im.convert("RGBA"))
+    metrics = dict(source_qa.get("source_shape_metrics") or {})
+    if metrics:
+        if "center_x" in metrics:
+            metrics["center_x"] = round(1.0 - float(metrics["center_x"]), 3)
+        if "axis_angle" in metrics:
+            metrics["axis_angle"] = round(-float(metrics["axis_angle"]), 1)
+        if "curvature_delta" in metrics:
+            metrics["curvature_delta"] = round(-float(metrics["curvature_delta"]), 3)
+    else:
+        metrics = None
+    qa = qa_glyph(clean_mirror, ch=partner, source_metrics=metrics)
+    qa.update(ok=(qa.get("status") == "ok"), attempt=0,
+              seed_used=source_qa.get("seed_used", source.get("seed")),
+              mirrored_from=source_ch, mirror_method="horizontal flip of approved glyph")
+
+    archived = _archive_mirror_target(name, partner, target)
+    raw_path = glyph_path(name, partner, ".png")
+    clean_path = glyph_path(name, partner, "-clean.png")
+    raw_path.parent.mkdir(parents=True, exist_ok=True)
+    raw_tmp = raw_path.with_name(raw_path.name + ".mirror-tmp")
+    clean_tmp = clean_path.with_name(clean_path.name + ".mirror-tmp")
+    try:
+        raw_mirror.save(raw_tmp, format="PNG", optimize=True)
+        clean_mirror.save(clean_tmp, format="PNG", optimize=True)
+        raw_tmp.replace(raw_path)
+        clean_tmp.replace(clean_path)
+    finally:
+        raw_tmp.unlink(missing_ok=True)
+        clean_tmp.unlink(missing_ok=True)
+
+    doc = read_doc(name)
+    target = doc["glyphs"].setdefault(partner, {})
+    target.update(status=qa["status"], approved=False, attempts=0, seed=source.get("seed"),
+                  mirror_from=source_ch, qa=qa)
+    doc["queue"] = [c for c in doc.get("queue", []) if c != partner]
+    if doc.get("_deferred_queue"):
+        doc["_deferred_queue"] = [c for c in doc["_deferred_queue"] if c != partner]
+    doc["compiled"] = None
+    doc["updated"] = _now()
+    doc.setdefault("compile_log", []).append(
+        f"{_now()} Mirrored {source_ch!r} to {partner!r}; partner left "
+        f"unapproved for owner review."
+    )
+    doc["compile_log"] = doc["compile_log"][-30:]
+    write_doc(name, doc)
+    sync_bulk_job(name)
+    return {"ok": True, "source": source_ch, "partner": partner, "qa": qa,
+            "approved": False, "archived": archived}
+
+
 def approve(name, ch=None, all_ready=False):
     doc = read_doc(name)
     targets = [ch] if ch is not None else (doc["chars"] if all_ready else [])
@@ -1120,6 +1303,7 @@ def approve(name, ch=None, all_ready=False):
                     "message": f"Cannot approve {ch!r}: its cleaned glyph image is missing. Regenerate it first.",
                     **status(name)}
     saved = 0
+    approved_now = []
     for c in targets:
         g = doc["glyphs"].get(c)
         if not g:
@@ -1135,12 +1319,29 @@ def approve(name, ch=None, all_ready=False):
             g["approved"] = True
             g["status"] = "approved"
             saved += 1
+            approved_now.append(c)
     doc["updated"] = _now()
     write_doc(name, doc)
+    mirrored = []
+    mirror_warnings = []
+    for source_ch in approved_now:
+        if source_ch in MIRROR_PARTNERS:
+            try:
+                result = mirror_approved_partner(name, source_ch)
+                if result.get("ok"):
+                    mirrored.append(result)
+                elif result.get("message") and "did not pass QA" in result["message"]:
+                    mirror_warnings.append(result["message"])
+            except (OSError, ValueError) as exc:
+                mirror_warnings.append(
+                    f"{source_ch!r} was approved, but its partner could not be mirrored; "
+                    f"check the local archive and retry if appropriate: {exc}"
+                )
     if ch is None and all_ready and saved == 0:
         return {"ok": False, "saved": 0, "message": "No generated glyphs are currently eligible for approval.",
                 **status(name)}
-    return {"ok": True, "saved": saved, **status(name)}
+    return {"ok": True, "saved": saved, "mirrored": mirrored,
+            "mirror_warnings": mirror_warnings, **status(name)}
 
 
 def sync_bulk_job(name):

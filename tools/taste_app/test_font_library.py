@@ -85,11 +85,15 @@ class CharsetAndPromptTests(unittest.TestCase):
 
     def test_punctuation_prompts_block_known_companion_shapes_and_clipping(self):
         apostrophe = fl.glyph_prompt("'", "alien display lettering")
-        self.assertIn("detached apostrophe tick", apostrophe["prompt"])
+        self.assertIn("detached, slightly curved apostrophe mark", apostrophe["prompt"])
         self.assertIn("letter t", apostrophe["negative"])
         at_sign = fl.glyph_prompt("@", "alien display lettering")
         self.assertIn("clear paper margin", at_sign["prompt"])
         self.assertIn("cropped loop", at_sign["negative"])
+        slash = fl.glyph_prompt("/", "alien display lettering")
+        self.assertIn("letter A", slash["negative"])
+        underline = fl.glyph_prompt("_", "alien display lettering")
+        self.assertIn("letter U", underline["negative"])
 
     def test_glyph_label_all_95_unique(self):
         labels = [fl.glyph_label(c) for c in fl.charset_chars("full95")]

@@ -1034,8 +1034,12 @@ async function fgApplyStyle(){
 }
 async function fgStartLib(only){
   if(!FG.slug){await fgCreateStart();return}
-  const r=await api('/api/fontgen/start',{slug:FG.slug,only:only||undefined});
-  $('fgNote').textContent=r.ok?('Started: '+r.message):(r.message||'Could not start.');
+  let r;
+  try{r=await api('/api/fontgen/start',{slug:FG.slug,only:only||undefined});}
+  catch(e){$('fgNote').textContent=`Could not start glyph generation: ${e.message||e}`;return}
+  $('fgNote').textContent=r.ok
+    ?`Started ${r.total||r.queue_len||0} glyph(s), one at a time under Memguard. Stop after the current glyph is available.`
+    :(r.message||'Could not start.');
   await fgLoadLib(FG.slug,true);
 }
 async function fgGlyphAction(ch,kind){

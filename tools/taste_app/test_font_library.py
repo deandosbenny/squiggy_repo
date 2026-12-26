@@ -94,6 +94,7 @@ class CharsetAndPromptTests(unittest.TestCase):
         self.assertIn("letter A", slash["negative"])
         underline = fl.glyph_prompt("_", "alien display lettering")
         self.assertIn("letter U", underline["negative"])
+        self.assertIn("letter Z", underline["negative"])
 
     def test_glyph_label_all_95_unique(self):
         labels = [fl.glyph_label(c) for c in fl.charset_chars("full95")]

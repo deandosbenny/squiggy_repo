@@ -85,7 +85,7 @@ class CharsetAndPromptTests(unittest.TestCase):
 
     def test_punctuation_prompts_block_known_companion_shapes_and_clipping(self):
         apostrophe = fl.glyph_prompt("'", "alien display lettering")
-        self.assertIn("detached, slightly curved apostrophe mark", apostrophe["prompt"])
+        self.assertIn("tiny detached apostrophe tick near the top", apostrophe["prompt"])
         self.assertIn("letter t", apostrophe["negative"])
         at_sign = fl.glyph_prompt("@", "alien display lettering")
         self.assertIn("clear paper margin", at_sign["prompt"])

@@ -106,9 +106,10 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 .fg-glyph .cell{height:92px;background:var(--paper);display:flex;align-items:center;justify-content:center;cursor:zoom-in}
 .fg-glyph .cell img{max-width:84%;max-height:84%;object-fit:contain}
 .fg-glyph .cell .placeholder{font:400 44px/1 'Architects Daughter',Georgia,serif;color:var(--muted);opacity:.5}
-.fg-glyph .foot{padding:6px 8px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:4px}
-.fg-glyph .foot b{font-size:13px}
-.fg-glyph .foot .btn{padding:3px 7px;font-size:11px}
+.fg-glyph .foot{padding:6px 8px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:5px}
+.fg-glyph .foot b{grid-column:1/-1;font-size:13px}
+.fg-glyph .foot .btn{width:100%;min-width:0;min-height:32px;padding:4px 5px;font-size:11px;white-space:normal;line-height:1.2}
+.fg-glyph .foot .btn:only-of-type{grid-column:1/-1}
 .fg-preview{background:var(--paper);color:#2C2924;border:1px solid var(--line);border-radius:var(--r-btn);padding:18px 20px;min-height:140px}
 .fg-preview .fg-para{margin:0;font-size:25px;line-height:1.65;white-space:pre-wrap}
 .fg-preview .fg-sym{margin-top:14px;padding-top:12px;border-top:1px dashed #b8ae99;font-size:19px;line-height:1.6}
@@ -120,6 +121,25 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   #settingsNav a{border:1px solid var(--line);border-radius:999px;background:var(--surface);padding:5px 12px}
   #settingsNav a small{display:none}
   #settingsCards .card{scroll-margin-top:64px}
+}
+@media (min-width:768px) and (max-width:1024px){
+  body:has(#fontgenView:not(.hidden)){grid-template-columns:176px minmax(0,1fr)}
+  body:has(#fontgenView:not(.hidden)) #rightPanel{display:none}
+  .fg-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:767px){
+  body:has(#fontgenView:not(.hidden)){grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  body:has(#fontgenView:not(.hidden)) aside.rail{grid-column:1;grid-row:1;min-width:0;max-height:58px;padding:5px 8px;overflow:hidden}
+  body:has(#fontgenView:not(.hidden)) .brand,
+  body:has(#fontgenView:not(.hidden)) .rail .foot,
+  body:has(#fontgenView:not(.hidden)) #rightPanel{display:none}
+  body:has(#fontgenView:not(.hidden)) .nav{display:flex;align-items:center;gap:4px;min-width:0;overflow-x:auto;white-space:nowrap}
+  body:has(#fontgenView:not(.hidden)) .nav a{flex:0 0 auto;padding:6px 9px}
+  body:has(#fontgenView:not(.hidden)) .nav .sep{display:none}
+  body:has(#fontgenView:not(.hidden)) section.main{grid-column:1;grid-row:2;min-height:0}
+  body:has(#fontgenView:not(.hidden)) .stage{padding:10px}
+  .fg-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .fg-glyph .foot{padding:6px;gap:5px}
 }
 </style></head>
 <body>

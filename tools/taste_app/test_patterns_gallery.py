@@ -117,13 +117,19 @@ class CustomDirRegistryTests(unittest.TestCase):
 
 
 class GalleryLayoutTests(unittest.TestCase):
-    def test_saved_patterns_section_is_below_generations_grid_without_inner_scroll(self):
-        # Roadmap 10.1: patterns are their own headed section after #galGrid,
-        # with no fixed-height inner scroll trap.
+    def test_saved_patterns_is_its_own_card_below_gallery_without_inner_scroll(self):
+        # Roadmap 10.1 + owner adjustment: two separate .card windows —
+        # #gallery ("Every generated image") then #galPatternsWrap
+        # ("Saved patterns"), with normal .card margin spacing between them.
         html = (Path(__file__).resolve().parent / "taste_app.html").read_text(encoding="utf-8")
-        self.assertLess(html.index('id="galGrid"'), html.index('id="galPatternsWrap"'))
+        gallery_end = html.index('</div>\n\n<div class="card hidden" id="galPatternsWrap">')
+        self.assertLess(html.index('id="galGrid"'), gallery_end)
+        self.assertIn('</div>\n\n<div class="card hidden" id="galPatternsWrap">', html)
         self.assertIn('id="galPatterns" class="gal-grid"></div>', html)
         self.assertNotIn('id="galPatterns" class="gal-grid" style=', html)
+        # embed must reveal both windows, not hide the patterns sibling
+        self.assertIn("if(only==='gallery'){", html)
+        self.assertIn("document.getElementById('galPatternsWrap')", html)
 
 
 if __name__ == "__main__":

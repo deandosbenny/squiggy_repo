@@ -501,11 +501,12 @@ body.embed{background-image:none}
   </div>
   <div id="isoBox" class="iso-box" style="display:none"></div>
   <div id="galGrid" class="gal-grid"></div>
-  <div id="galPatternsWrap" class="hidden" style="margin-top:18px">
-    <h3 style="margin-top:0">Saved patterns <span class="tag provided">User pattern</span></h3>
-    <p class="hint">The search, filter and sort above apply to the generations above. Saved patterns are listed unfiltered below: pattern tiles and pattern figures you created in Pattern Studio. Click to enlarge.</p>
-    <div id="galPatterns" class="gal-grid"></div>
-  </div>
+</div>
+
+<div class="card hidden" id="galPatternsWrap">
+  <p class="eyebrow">History · Patterns</p><h2>Saved patterns <span class="tag provided">User pattern</span></h2>
+  <p class="hint">The search, filter and sort in the Gallery window above apply to generated images only. Saved patterns are listed unfiltered in their own window here: pattern tiles and pattern figures you created in Pattern Studio. Click to enlarge.</p>
+  <div id="galPatterns" class="gal-grid"></div>
 </div>
 
 <div class="card" id="bulk">
@@ -1563,6 +1564,12 @@ get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showP
       var parent=node.parentElement;
       Array.prototype.forEach.call(parent.children,function(ch){ if(ch!==node && ch.id!=='lightbox'){ ch.style.display='none'; } });
       node=parent;
+    }
+    // Saved patterns is its own card below #gallery; keep both windows visible
+    // in the /v6 Gallery embed (?only=gallery) with the normal card spacing.
+    if(only==='gallery'){
+      var pats=document.getElementById('galPatternsWrap');
+      if(pats) pats.style.display='';
     }
   }
   applyEmbed();

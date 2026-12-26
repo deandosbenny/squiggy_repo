@@ -123,12 +123,12 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   #settingsCards .card{scroll-margin-top:64px}
 }
 @media (min-width:768px) and (max-width:1024px){
-  body:has(#fontgenView:not(.hidden)){grid-template-columns:176px minmax(0,1fr)}
+  body:has(#fontgenView:not(.hidden)){grid-template-columns:176px minmax(0,1fr)!important}
   body:has(#fontgenView:not(.hidden)) #rightPanel{display:none}
   .fg-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media (max-width:767px){
-  body:has(#fontgenView:not(.hidden)){grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  body:has(#fontgenView:not(.hidden)){grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto minmax(0,1fr)!important}
   body:has(#fontgenView:not(.hidden)) aside.rail{grid-column:1;grid-row:1;min-width:0;max-height:58px;padding:5px 8px;overflow:hidden}
   body:has(#fontgenView:not(.hidden)) .brand,
   body:has(#fontgenView:not(.hidden)) .rail .foot,

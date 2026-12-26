@@ -29,6 +29,7 @@ class FontgenUiTests(unittest.TestCase):
         self.assertIn('.fg-glyph .foot .btn{width:100%;min-width:0;min-height:32px;', self.v6)
         self.assertIn('@media (min-width:768px) and (max-width:1024px)', self.v6)
         self.assertIn('@media (max-width:767px)', self.v6)
+        self.assertIn('body:has(#fontgenView:not(.hidden)){grid-template-columns:176px minmax(0,1fr)!important}', self.v6)
         self.assertIn('body:has(#fontgenView:not(.hidden)) #rightPanel{display:none}', self.v6)
         self.assertIn('body:has(#fontgenView:not(.hidden)) .nav{display:flex;', self.v6)
 

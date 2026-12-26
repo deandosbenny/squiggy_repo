@@ -26,10 +26,15 @@ class FontgenUiTests(unittest.TestCase):
         self.assertIn('#fontgenView{width:100%;max-width:960px;display:flex;flex-direction:column;gap:var(--s2)}', self.v6)
 
     def test_review_glyph_actions_have_responsive_nonclipping_layout(self):
+        self.assertIn('.fg-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));', self.v6)
         self.assertIn('.fg-glyph .foot{padding:6px 8px;border-top:1px solid var(--line);display:grid;', self.v6)
         self.assertIn('.fg-glyph .foot .btn{width:100%;min-width:0;min-height:32px;', self.v6)
+        self.assertIn('.fg-glyph .hint{padding:0 9px 10px;font-size:12px!important;', self.v6)
+        self.assertIn('.fg-glyph .busy-spin{width:14px;height:14px;', self.v6)
         self.assertIn('@media (min-width:768px) and (max-width:1024px)', self.v6)
+        self.assertIn('.fg-grid{grid-template-columns:repeat(2,minmax(0,1fr))}', self.v6)
         self.assertIn('@media (max-width:767px)', self.v6)
+        self.assertIn('.fg-grid{grid-template-columns:minmax(0,1fr);gap:7px}', self.v6)
         self.assertIn('body:has(#fontgenView:not(.hidden)){grid-template-columns:176px minmax(0,1fr)!important}', self.v6)
         self.assertIn('body:has(#fontgenView:not(.hidden)) #rightPanel{display:none}', self.v6)
         self.assertIn('body:has(#fontgenView:not(.hidden)) .nav{display:flex;', self.v6)

@@ -928,9 +928,9 @@ async function fgLoadLib(slug,quiet){
   }
   $('fgRunLog').textContent=(s.log||[]).slice(-8).join('\n')||'No run log yet.';
   $('fgReadyRow').style.display=(ready&&!finished&&!running)?'flex':'none';
-  $('fgApproveAllBtn').disabled=running||s.done<=1||ready;
-  $('fgApproveAllBtn').textContent=`Approve all generated (${Math.max(0, s.done-1)})`;
-  $('fgApproveAllBtn').title=running?'Wait for the current run to finish':(ready?'All characters are already approved':'Approve every generated glyph at once (including flagged ones)');
+  $('fgApproveAllBtn').disabled=running||s.approvable<=0||ready;
+  $('fgApproveAllBtn').textContent=`Approve all generated (${s.approvable||0})`;
+  $('fgApproveAllBtn').title=running?'Wait for the current run to finish':(ready?'All characters are already approved':`${s.approvable||0} generated glyph(s) can be approved; flagged ones require visual review`);
   $('fgProgressCompile').style.display=ready?'inline-block':'none';
   $('fgFinishedRow').style.display=finished?'flex':'none';
   if(finished){

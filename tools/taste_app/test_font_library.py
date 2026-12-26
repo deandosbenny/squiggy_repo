@@ -288,6 +288,27 @@ class CreateAndQaTests(LibraryTestBase):
         self.assertTrue(accepted["ok"])
         self.assertEqual(accepted["saved"], 1)
 
+    def test_approve_all_count_and_saved_count_exclude_failed_and_preapproved_glyphs(self):
+        fl.create("Approval Count", "hand lettered pencil font", "core26")
+        doc = fl.read_doc("approval-count")
+        for ch, status in (("a", "ok"), ("b", "failed"), ("c", "needs_review")):
+            p = fl.glyph_path("approval-count", ch, "-clean.png")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            Image.new("RGBA", (30, 40), (20, 20, 20, 255)).save(p)
+            doc["glyphs"][ch].update(status=status, approved=False)
+        p = fl.glyph_path("approval-count", "d", "-clean.png")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (30, 40), (20, 20, 20, 255)).save(p)
+        doc["glyphs"]["d"].update(status="approved", approved=True)
+        fl.write_doc("approval-count", doc)
+        self.assertEqual(fl.status("approval-count")["approvable"], 2)
+        result = fl.approve("approval-count", all_ready=True)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["saved"], 2)
+        after = fl.read_doc("approval-count")
+        self.assertEqual(after["glyphs"]["b"]["status"], "failed")
+        self.assertFalse(after["glyphs"]["b"]["approved"])
+
     def test_memguard_refusal_leaves_regenerate_state_unchanged(self):
         fl.create("Guard Test", "hand lettered pencil font", "core26")
         doc = fl.read_doc("guard-test")

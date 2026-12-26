@@ -402,6 +402,10 @@ def status(name):
     done = sum(1 for ch, g in glyphs.items() if g.get("status") in ("ok", "needs_review", "approved", "failed")
                and ch != " ")
     approved = sum(1 for g in glyphs.values() if g.get("approved"))
+    approvable = sum(1 for ch, g in glyphs.items()
+                     if ch != " " and not g.get("approved")
+                     and g.get("status") in ("ok", "needs_review")
+                     and glyph_path(name, ch, "-clean.png").is_file())
     needs_review = [ch for ch, g in glyphs.items() if g.get("status") in ("needs_review", "failed")]
     rows = []
     for ch in doc["chars"]:
@@ -418,9 +422,9 @@ def status(name):
                                    else None)})
     return {"name": doc["name"], "family": doc["family"], "prompt": doc["prompt"],
             "extra_prompt": doc.get("extra_prompt", ""),
-            "font_style": doc.get("font_style", ""), "font_variant": doc.get("font_variant", "regular"),
-            "charset": doc["charset"],
-            "total": len(doc["chars"]), "done": done,
+             "font_style": doc.get("font_style", ""), "font_variant": doc.get("font_variant", "regular"),
+             "charset": doc["charset"],
+             "total": len(doc["chars"]), "done": done, "approvable": approvable,
             "approved": approved, "needs_review": needs_review, "glyphs": rows,
             "compiled": doc.get("compiled"), "compile_issues": doc.get("compile_issues", []),
             "compile_log": doc.get("compile_log", []),
@@ -1046,6 +1050,8 @@ def approve(name, ch=None, all_ready=False):
     for c in targets:
         g = doc["glyphs"].get(c)
         if not g:
+            continue
+        if g.get("approved"):
             continue
         if c == " ":
             g["approved"] = True

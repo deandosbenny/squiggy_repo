@@ -431,7 +431,6 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <div class="note" id="fgProgressDetail">One character at a time under the memory guard; progress, ETA and log are shown here.</div>
     <details class="howto" style="margin-top:var(--s1)"><summary class="hint">Run log</summary><div class="term" id="fgRunLog" style="height:110px"></div></details>
     <div class="btns" id="fgReadyRow" style="display:none">
-      <button class="btn" id="fgApproveAllBtn">Approve all generated</button>
       <button class="btn on" id="fgProgressCompile">Compile TTF / WOFF2</button>
     </div>
     <div class="btns" id="fgFinishedRow" style="display:none">
@@ -450,6 +449,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
       <button class="btn" id="fgFilterReview" onclick="fgSetFilter('review')">Needs review</button>
       <button class="btn" id="fgFilterDone" onclick="fgSetFilter('done')">Approved</button>
       <input id="fgGlyphSearch" class="box" style="width:170px;padding:6px" placeholder="filter by character" oninput="fgRenderGrid()">
+      <button class="btn on" id="fgApproveAllBtn" style="margin-left:auto">Approve all generated</button>
       <span id="fgCounts" class="note" style="margin:0"></span>
     </div>
     <div id="fgGrid" class="fg-grid"></div>
@@ -869,7 +869,9 @@ async function fgLoadLib(slug,quiet){
   $('fgProgressDetail').textContent=`${s.done} of ${s.total} characters created · ${s.approved} approved · ${s.needs_review.length} need review`+(running?' · one job at a time under the memory guard':'');
   $('fgRunLog').textContent=(s.log||[]).slice(-8).join('\n')||'No run log yet.';
   $('fgReadyRow').style.display=(ready&&!finished&&!running)?'flex':'none';
-  $('fgApproveAllBtn').style.display=(s.generated_all&&!ready&&!running)?'inline-block':'none';
+  $('fgApproveAllBtn').disabled=running||s.done<=1||ready;
+  $('fgApproveAllBtn').textContent=`Approve all generated (${Math.max(0, s.done-1)})`;
+  $('fgApproveAllBtn').title=running?'Wait for the current run to finish':(ready?'All characters are already approved':'Approve every generated glyph at once (including flagged ones)');
   $('fgProgressCompile').style.display=ready?'inline-block':'none';
   $('fgFinishedRow').style.display=finished?'flex':'none';
   if(finished){
@@ -949,8 +951,11 @@ async function fgApprove(ch){
   await fgLoadLib(FG.slug,true);
 }
 async function fgApproveAll(){
+  if(!FG.slug) return;
+  const flagged=(FG.state&&FG.state.needs_review)||[];
+  if(flagged.length && !confirm(`Approve all generated characters, including ${flagged.length} flagged for review?\n\nYou can still regenerate individual characters afterwards.`)) return;
   const r=await api('/api/fontgen/approve',{slug:FG.slug,all_ready:true});
-  $('fgNote').textContent=r.ok?('Approved '+r.saved+' glyph(s).'):(r.message||'Could not approve.');
+  $('fgNote').textContent=r.ok?('Approved '+r.saved+' glyph(s). You can now compile.'):(r.message||'Could not approve.');
   await fgLoadLib(FG.slug,true);
 }
 async function fgStop(){

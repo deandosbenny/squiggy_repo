@@ -380,6 +380,12 @@ body.embed{background-image:none}
     <option value="toned-tan">Toned tan paper</option>
   </select>
   <p class="hint">Tool and surface shape every prompt and the finish applied afterwards: graphite stays monochrome with the hand finish, charcoal gets a warm grain, coloured pencil and crayon keep their colour. Pen and ink are not offered.</p>
+  <h3>Adapter (own model, optional)</h3>
+  <div class="row">
+    <label class="hint" style="flex:1;min-width:220px">Adapter <select id="sAdapter" style="width:100%"></select></label>
+    <label class="hint">Strength <select id="sAdapterStrength"><option value="0.6">0.6</option><option value="0.8" selected>0.8</option><option value="1.0">1.0</option></select></label>
+  </div>
+  <p class="hint">A trained adapter of your own (My model page) applies only when selected here. With no adapter selected, generation is unchanged.</p>
   <h3>Base style (prompt added to every image)</h3>
   <textarea id="sBase" rows="4" style="width:100%"></textarea>
   <h3>Negative prompt (avoid)</h3>
@@ -1369,13 +1375,22 @@ function fillStyle(style,name){
   $('sName').value=name||'';
   $('sTool').value=['graphite','charcoal','coloured-pencil','crayon'].includes(style.tool)?style.tool:'graphite';
   $('sSurface').value=['warm-cream','white','toned-tan'].includes(style.surface)?style.surface:'warm-cream';
+  $('sAdapterStrength').value=([0.6,0.8,1.0].includes(style.adapter_strength)?style.adapter_strength:0.8).toFixed(1);
+  loadAdapterOptions(style.adapter_name||'');
   $('sBase').value=style.base||'';
   $('sNeg').value=style.negative||'';
   $('sAvoid').value=(style.avoid_words||[]).join(', ');
   $('sLooks').innerHTML=Object.entries(STYLE.looks).map(([n,c])=>`<label class="btn ghost ${c.on?'on':''}" style="cursor:pointer"><input type="checkbox" data-look="${esc(n)}" ${c.on?'checked':''} style="display:none" onchange="toggleLook(this)"> ${esc(n)}</label>`).join('');
 }
 function toggleLook(cb){STYLE.looks[cb.dataset.look].on=cb.checked;cb.parentElement.classList.toggle('on',cb.checked)}
-function collectStyle(){return {style_name:$('sName').value.trim(),tool:$('sTool').value,surface:$('sSurface').value,base:$('sBase').value,negative:$('sNeg').value,
+async function loadAdapterOptions(selected){
+  const sel=$('sAdapter'); if(!sel) return;
+  let files=[];
+  try{ const r=await get('/api/own-model/status'); files=(r.adapter_files||[]).map(f=>f.replace(/\.(safetensors|gguf)$/i,'')); }catch(e){}
+  sel.innerHTML='<option value="">(no adapter — plain generation)</option>'+files.map(f=>`<option value="${esc(f)}">${esc(f)}</option>`).join('');
+  sel.value=selected||'';
+}
+function collectStyle(){return {style_name:$('sName').value.trim(),tool:$('sTool').value,surface:$('sSurface').value,adapter_name:$('sAdapter').value,adapter_strength:parseFloat($('sAdapterStrength').value),base:$('sBase').value,negative:$('sNeg').value,
   looks:Object.fromEntries(Object.entries(STYLE.looks).map(([k,c])=>[k,{on:c.on,prompt:c.prompt,negative:c.negative}])),
   avoid_words:$('sAvoid').value.split(',').map(s=>s.trim()).filter(Boolean),cat_default:false,hand_finish:true}}
 async function loadPresetList(selectName){

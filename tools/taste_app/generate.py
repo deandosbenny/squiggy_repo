@@ -59,6 +59,8 @@ DEFAULT_STYLE = {
     "style_name": "Cozy Cosmic Horror v5 (graphite pencil only)",
     "tool": "graphite",
     "surface": "warm-cream",
+    "adapter_name": "",
+    "adapter_strength": 0.8,
     "base": ('soft graphite pencil drawing on warm cream paper, visible pencil strokes, slight wobble, '
              'sparse parallel hatching, paper grain, monochrome graphite grey, no colour, single unframed '
              'vignette on open paper, rounded soft forms, gently exaggerated features, quiet cosmic details, '
@@ -133,6 +135,65 @@ def _valid_tool(tool):
 
 def _valid_surface(surface):
     return surface if surface in SURFACES else DEFAULT_SURFACE
+
+
+# Own-model adapter (Step 2 plumbing around external/manual training only —
+# no local training path is built). Selection lives on the style/profile:
+# adapter_name "" = no adapter (generation unchanged); otherwise build_prompt
+# appends <lora:NAME:STRENGTH> (prompt-token scaling, verified on sd-cli
+# da36a8e) and generation passes --lora-model-dir + --lora-apply-mode forward.
+ADAPTERS_DIR = HOME / "Documents/Deandos/own-model/adapters"
+DEFAULT_ADAPTER_STRENGTH = 0.8
+
+
+def _clean_adapter_name(name):
+    n = str(name or "").strip()
+    for suffix in (".safetensors", ".gguf"):
+        if n.lower().endswith(suffix):
+            n = n[: -len(suffix)]
+            break
+    if not n or n.startswith("/") or ".." in n.split("/"):
+        return ""
+    if not re.fullmatch(r"[A-Za-z0-9._\-/]+", n):
+        return ""
+    return n[:120]
+
+
+def _clean_adapter_strength(value):
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return DEFAULT_ADAPTER_STRENGTH
+    return round(min(max(f, 0.1), 1.0), 2)
+
+
+def _resolve_adapter_file(name):
+    """Find the adapter file for a selected name under own-model/adapters
+    (flat or a per-profile subfolder). None when no file matches."""
+    name = _clean_adapter_name(name)
+    if not name:
+        return None
+    for cand in (ADAPTERS_DIR / name, ADAPTERS_DIR / f"{name}.safetensors", ADAPTERS_DIR / f"{name}.gguf"):
+        if cand.is_file():
+            return cand
+    if ADAPTERS_DIR.exists():
+        stem = Path(name).name
+        for suffix in ("safetensors", "gguf"):
+            hits = sorted(ADAPTERS_DIR.rglob(f"{stem}.{suffix}"))
+            if hits:
+                return hits[0]
+    return None
+
+
+def _adapter_provenance(style):
+    """Provenance entry for the selected adapter, or [] when none is selected."""
+    name = _clean_adapter_name((style or {}).get("adapter_name"))
+    if not name:
+        return []
+    f = _resolve_adapter_file(name)
+    return [{"name": name, "strength": _clean_adapter_strength((style or {}).get("adapter_strength")),
+             "mode": "forward", "path": str(f) if f else None,
+             "sha256": _sha256_file(f) if f else None, "found": bool(f)}]
 
 
 # ---------- Blank-image guard helpers ----------
@@ -318,7 +379,7 @@ def _crop_exact(path: Path, size: str):
 
 
 def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
-                          seed: int, negative: str, init_img=None, strength=None) -> dict:
+                          seed: int, negative: str, init_img=None, strength=None, adapter_name="") -> dict:
     """Run sd-cli generation with blank-image auto-retry logic.
 
     - First run with CFG 1.0, euler sampler (default in sd-cli)
@@ -337,6 +398,11 @@ def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
                 "-p", prompt, "-n", negative, "--cfg-scale", "1.0",
                 "--steps", str(steps), "-W", str(w), "-H", str(h),
                 "--seed", str(seed), "--backend", BACKEND, "-o", str(out)]
+    if adapter_name:
+        # Step 2: adapter selected on the style. Strength travels in the
+        # prompt token (<lora:NAME:STRENGTH>); these flags only point sd-cli
+        # at the adapter dir and pick the forward apply mode for the Q4 GGUF.
+        cmd_base += ["--lora-model-dir", str(ADAPTERS_DIR), "--lora-apply-mode", "forward"]
     if init_img is not None and strength is not None:
         cmd_base += ["-i", str(init_img), "--strength", f"{float(strength):.2f}"]
     steps_dir = run / "steps"
@@ -428,7 +494,7 @@ def _sdcli_version() -> str:
     return _PROVENANCE_CACHE["sdcli_version"]
 
 
-def _provenance() -> dict:
+def _provenance(adapters=None) -> dict:
     """Hashes of the exact weights/runner a run uses. Cached per file stamp (size+mtime),
     so only the first generation after a server start pays the hashing cost."""
     targets = {"diffusion": MODELS / "z_image_turbo-Q4_K.gguf",
@@ -443,7 +509,7 @@ def _provenance() -> dict:
             cached = {"path": str(path), "sha256": _sha256_file(path), "size": stamp[1]}
             _PROVENANCE_CACHE[stamp] = cached
         weights[label] = cached
-    return {"weights": weights, "sd_cli_version": _sdcli_version(), "adapters": []}
+    return {"weights": weights, "sd_cli_version": _sdcli_version(), "adapters": adapters or []}
 
 
 def _prompt_hash(prompt: str, negative: str, init_img=None, strength=None,
@@ -461,11 +527,14 @@ def load_style():
     style = json.loads(json.dumps(DEFAULT_STYLE))
     if STYLE_FILE.exists():
         data = json.loads(STYLE_FILE.read_text(encoding="utf-8"))
-        for key in ("base", "negative", "avoid_words", "cat_default", "hand_finish", "style_name", "tool", "surface"):
+        for key in ("base", "negative", "avoid_words", "cat_default", "hand_finish", "style_name", "tool", "surface",
+                    "adapter_name", "adapter_strength"):
             if key in data:
                 style[key] = data[key]
         style["tool"] = _valid_tool(style.get("tool"))
         style["surface"] = _valid_surface(style.get("surface"))
+        style["adapter_name"] = _clean_adapter_name(style.get("adapter_name"))
+        style["adapter_strength"] = _clean_adapter_strength(style.get("adapter_strength"))
         for name, cfg in data.get("looks", {}).items():
             style["looks"][name] = {**style["looks"].get(name, {}), **cfg}
     return style
@@ -480,6 +549,8 @@ def clean_style(style: dict) -> dict:
                           "negative": str(v.get("negative", ""))[:300]} for k, v in style.get("looks", {}).items()},
             "avoid_words": [w.strip().lower() for w in style.get("avoid_words", []) if w.strip()][:50],
             "tool": _valid_tool(style.get("tool")), "surface": _valid_surface(style.get("surface")),
+            "adapter_name": _clean_adapter_name(style.get("adapter_name")),
+            "adapter_strength": _clean_adapter_strength(style.get("adapter_strength")),
             "cat_default": bool(style.get("cat_default", False)), "hand_finish": bool(style.get("hand_finish", True))}
 
 
@@ -609,6 +680,15 @@ def build_prompt(context: str, include_cat: bool = True, style=None, pattern: bo
     for cfg in style.get("looks", {}).values():
         if cfg.get("on") and cfg.get("prompt"):
             parts.append(cfg["prompt"])
+
+    # 4. Own-model adapter (Step 2): prompt-token scaling only, and only when
+    # a style base is applied and an adapter is selected on the style.
+    # Absent adapter = today's prompt unchanged.
+    if style.get("base"):
+        adapter_name = _clean_adapter_name(style.get("adapter_name"))
+        if adapter_name:
+            strength = _clean_adapter_strength(style.get("adapter_strength"))
+            parts.append(f"<lora:{adapter_name}:{'%g' % strength}>")
 
     return ", ".join(part for part in parts if part)
 
@@ -748,12 +828,13 @@ def history(limit: int = 40):
     return rows
 
 
-def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: str, init_img=None, strength=None):
+def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: str, init_img=None, strength=None, adapter_name=""):
     """Worker: generate (CPU backend), score if possible, record benchmark metadata."""
     started = time.time()
     try:
         with memguard.generation_guard("squiggy-generate", gpu=_GPU_BACKEND, min_order9=_MIN_ORDER9):
-            result = _run_with_blank_guard(run, prompt, size, steps, seed, negative, init_img=init_img, strength=strength)
+            result = _run_with_blank_guard(run, prompt, size, steps, seed, negative, init_img=init_img, strength=strength,
+                                           adapter_name=adapter_name)
     except memguard.MemoryRefusal as exc:
         result = {"ok": False, "message": f"Refused by memory safeguard: {exc}"}
     except Exception as exc:  # keep the UI state honest on unexpected errors
@@ -822,7 +903,11 @@ def start(context: str, size: str = "384", steps=None, include_cat: bool = False
     memguard.check_or_raise("generate", gpu=_GPU_BACKEND, min_order9=_MIN_ORDER9)
     if not SD.exists() or not MODELS.exists():
         raise ValueError("The image runner or model is not installed.")
-    provenance = _provenance()  # hashed before any folder is created, so a missing file fails cleanly
+    # Adapter (Step 2): active only when a style base is applied and one is
+    # selected on the style; recorded truthfully in provenance either way.
+    adapter_name = _clean_adapter_name(style.get("adapter_name")) if style.get("base") else ""
+    adapters = _adapter_provenance(style) if style.get("base") else []
+    provenance = _provenance(adapters)  # hashed before any folder is created, so a missing file fails cleanly
     prompt_hash = _prompt_hash(prompt, negative, init_img, strength, parent_run, parent_key)
     with _lock:
         if _state["state"] == "running":
@@ -843,7 +928,7 @@ def start(context: str, size: str = "384", steps=None, include_cat: bool = False
              "provenance": provenance}, indent=2), encoding="utf-8")
         _state.update(state="running", run=run.name, started=time.time(),
                       message="Generating on the RTX GPU (Vulkan1); falls back to CPU if the image is unreadable…")
-    threading.Thread(target=_finish, args=(run, prompt, size, steps, seed, negative, init_img, strength), daemon=True).start()
+    threading.Thread(target=_finish, args=(run, prompt, size, steps, seed, negative, init_img, strength, adapter_name), daemon=True).start()
     return {"ok": True, "run": run.name, "prompt": prompt}
 
 

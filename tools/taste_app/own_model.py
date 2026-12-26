@@ -131,17 +131,21 @@ def _adapter_load_probe() -> tuple:
                                "Put a trained adapter in own-model/adapters, then re-run these checks.")
     import generate
     out = ADAPTERS.parent / "adapter-load-probe.png"
+    # Exercise the real Step 2 path: prompt-token scaling + forward apply mode.
+    stem = Path(files[0]).stem
     cmd = [str(MEMGUARD), "run", "--", str(generate.SD),
            "--diffusion-model", str(generate.MODELS / "z_image_turbo-Q4_K.gguf"),
            "--vae", str(generate.MODELS / "vae.safetensors"), "--llm", str(generate.LLM),
-           "--lora-model-dir", str(ADAPTERS), "-p", "a small tree", "-W", "64", "-H", "64",
+           "--lora-model-dir", str(ADAPTERS), "--lora-apply-mode", "forward",
+           "-p", f"a small tree <lora:{stem}:1.0>", "-W", "64", "-H", "64",
            "--steps", "1", "--seed", "7", "--backend", generate.BACKEND, "-o", str(out)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     except (OSError, subprocess.SubprocessError) as exc:
         return "failed", f"adapter load generation could not run: {exc}"
     if proc.returncode == 0 and out.exists():
-        return "passed", f"sd-cli loaded an adapter from own-model/adapters ({', '.join(files)}) and generated a 64x64 probe image."
+        return "passed", (f"sd-cli loaded an adapter from own-model/adapters ({', '.join(files)}) via the "
+                          "<lora:...> prompt token with --lora-apply-mode forward, and generated a 64x64 probe image.")
     return "failed", ("sd-cli did not finish a generation with the adapter loaded (exit "
                      f"{proc.returncode}). See the feasibility evidence log in the build log for detail.")
 

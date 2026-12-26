@@ -295,6 +295,12 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <option value="toned-tan">Toned tan paper</option>
   </select>
   <p class="note">Tool and surface shape every prompt and the finish applied afterwards: graphite stays monochrome with the hand finish, charcoal gets a warm grain, coloured pencil and crayon keep their colour. Pen and ink are not offered.</p>
+  <div class="lbl">Adapter (own model, optional)</div>
+  <div style="display:flex;gap:var(--s1);flex-wrap:wrap;align-items:flex-end">
+    <label style="flex:1;min-width:200px" class="lbl">Adapter file<select id="hsAdapter" class="box" style="padding:8px"></select></label>
+    <label class="lbl">Strength<select id="hsAdapterStrength" class="box" style="padding:8px"><option value="0.6">0.6</option><option value="0.8" selected>0.8</option><option value="1.0">1.0</option></select></label>
+  </div>
+  <p class="note">A trained adapter of your own (My model page) applies only when selected here. With no adapter selected, generation is unchanged.</p>
   <div class="lbl">Base style (added to every prompt)</div>
   <textarea id="hsBase" class="box" rows="4" style="width:100%"></textarea>
   <div class="lbl">Negative prompt (avoid)</div>
@@ -663,12 +669,21 @@ async function loadSettingsCards(){
   loadHouseCreate();
 }
 let HS_LOOKS={};
+async function loadHsAdapterOptions(selected){
+  const sel=$('hsAdapter'); if(!sel) return;
+  let files=[];
+  try{ const r=await api('/api/own-model/status'); files=(r.adapter_files||[]).map(f=>f.replace(/\.(safetensors|gguf)$/i,'')); }catch(e){}
+  sel.innerHTML='<option value="">(no adapter — plain generation)</option>'+files.map(f=>`<option value="${esc(f)}">${esc(f)}</option>`).join('');
+  sel.value=selected||'';
+}
 async function loadHouseCreate(){
   const r=await api('/api/style'); const st=r.style||{};
   HS_LOOKS=st.looks||{};
   $('hsName').value=''; $('hsBase').value=st.base||''; $('hsNeg').value=st.negative||'';
   $('hsTool').value=['graphite','charcoal','coloured-pencil','crayon'].includes(st.tool)?st.tool:'graphite';
   $('hsSurface').value=['warm-cream','white','toned-tan'].includes(st.surface)?st.surface:'warm-cream';
+  $('hsAdapterStrength').value=([0.6,0.8,1.0].includes(st.adapter_strength)?st.adapter_strength:0.8).toFixed(1);
+  loadHsAdapterOptions(st.adapter_name||'');
   $('hsAvoid').value=(st.avoid_words||[]).join(', ');
   renderHsLooks();
 }
@@ -681,7 +696,7 @@ function collectHs(){
     const cb=document.querySelector('input[data-hslook="'+k.replace(/"/g,'')+'"]');
     looks[k]={on:cb?cb.checked:!!c.on,prompt:c.prompt,negative:c.negative};
   });
-  return {style_name:$('hsName').value.trim(),tool:$('hsTool').value,surface:$('hsSurface').value,base:$('hsBase').value,negative:$('hsNeg').value,looks,
+  return {style_name:$('hsName').value.trim(),tool:$('hsTool').value,surface:$('hsSurface').value,adapter_name:$('hsAdapter').value,adapter_strength:parseFloat($('hsAdapterStrength').value),base:$('hsBase').value,negative:$('hsNeg').value,looks,
     avoid_words:$('hsAvoid').value.split(',').map(x=>x.trim()).filter(Boolean),cat_default:false,hand_finish:true};
 }
 async function saveHouse(use){

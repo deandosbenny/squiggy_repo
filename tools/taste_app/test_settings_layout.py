@@ -17,7 +17,7 @@ CONTROL_IDS = ["thumbRows", "themeLight", "themeDark", "devSteps", "devSize",
                "devGenSave", "memCheckBtn", "bkTaste", "bkStart", "tokRotate",
                "wordTags", "wordAdd", "checkTags", "checkAdd", "blankOn",
                "blankOff", "houseOn", "houseOff", "hsName", "hsBase", "hsNeg",
-               "hsLooks", "hsAvoid", "hsTool", "hsSurface", "hsSave", "hsSaveUse", "hsReset",
+               "hsLooks", "hsAvoid", "hsTool", "hsSurface", "hsAdapter", "hsAdapterStrength", "hsSave", "hsSaveUse", "hsReset",
                "trDataset", "trGates", "trFeas"]
 
 

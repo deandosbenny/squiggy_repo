@@ -360,16 +360,19 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     </div>
     <div class="lbl">Font family name</div>
     <input id="fgFamily" class="box" placeholder="e.g. Cozy Pencil Hand">
-    <div class="lbl">Style prompt — character shape, medium and surface</div>
-    <textarea id="fgPrompt" class="box" rows="3" placeholder="single upright letter, soft graphite pencil on warm cream paper, visible pencil strokes, slight wobble, monochrome graphite grey, rounded soft forms, generous open paper around one centred glyph"></textarea>
-    <p class="note">One centred character per image. Character text, paper tone and stroke style come from your prompt plus the active house style; negatives (no text, no watermark, no franchise likenesses) are added automatically.</p>
+    <div class="lbl">Font style (standard type category)</div>
+    <select id="fgStyle" class="box" style="padding:8px" onchange="fgSetStyle(this.value)"><option value="">Choose a font style…</option></select>
+    <p class="note" id="fgStyleHint">Pick a standard type category first (serif, sans-serif, display, handwriting or monospace); it fills the prompt below with concrete letterform properties and combines with your active drawing medium.</p>
+    <div class="lbl">Style prompt — character shape, medium and surface (editable)</div>
+    <textarea id="fgPrompt" class="box" rows="3" placeholder="Choose a font style above, or write concrete letterform properties here"></textarea>
+    <p class="note">One centred character per image. Scene wording (cat, neighbourhood, shadows) is never added to glyph prompts; negatives (no prompt text, no words, no watermark, no franchise likenesses) are automatic.</p>
     <div class="row" style="margin-top:var(--s1)">
       <label class="lbl" style="margin:0">Character set<select id="fgCharset" class="box" style="width:auto;padding:6px" onchange="fgUpdateEta()">
         <option value="full95">Full 95 printable ASCII (A–Z, a–z, 0–9, all symbols)</option>
         <option value="standard62">Standard 62 (letters + digits + space)</option>
         <option value="core26">Core 26 lowercase (quick test)</option>
       </select></label>
-      <label class="lbl" style="margin:0">Style anchor<select id="fgAnchor" class="box" style="padding:6px"><option value="active">Active house style</option></select></label>
+      <label class="lbl" style="margin:0">Drawing medium (Tool × Surface)<select id="fgAnchor" class="box" style="padding:6px"><option value="active">Active house style</option></select></label>
     </div>
     <div class="kvg" style="margin-top:var(--s1)">
       <div>Generation</div><div id="fgGenInfo">1 character at a time · defaults from Settings card 1</div>
@@ -388,8 +391,24 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <div class="note" id="fgNote"></div>
   </div>
 
+  <div class="card hidden" id="fgProgressCard">
+    <p class="lbl" style="margin-top:0">Progress · 2</p>
+    <h2>Generation progress</h2>
+    <div class="row" style="margin-top:var(--s1)">
+      <span id="fgPhaseBadge" class="tag">Idle</span>
+      <b id="fgPhaseText">Waiting to start.</b>
+    </div>
+    <div class="bar" style="margin-top:var(--s1)"><div id="fgProgressBig" style="width:0%"></div></div>
+    <div class="note" id="fgProgressDetail">One character at a time under the memory guard; progress, ETA and log are shown here.</div>
+    <details class="howto" style="margin-top:var(--s1)"><summary class="hint">Run log</summary><div class="term" id="fgRunLog" style="height:110px"></div></details>
+    <div class="btns" id="fgFinishedRow" style="display:none">
+      <span class="tag ok">✓ Finished — ready to download</span>
+      <a class="btn on" id="fgFinishedDownload" href="#" download>Download .ttf</a>
+    </div>
+  </div>
+
   <div class="card hidden" id="fgReviewCard">
-    <p class="lbl" style="margin-top:0">Review · 2</p>
+    <p class="lbl" style="margin-top:0">Review · 3</p>
     <h2>Generated characters (before compiling the library)</h2>
     <p class="note">Inspect each generated glyph before the font is built. A wrong or mangled character can be regenerated on its own without touching the others; approved characters are locked for the compile.</p>
     <div class="row" style="margin-top:var(--s1)">
@@ -404,7 +423,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   </div>
 
   <div class="card hidden" id="fgPreviewCard">
-    <p class="lbl" style="margin-top:0">Preview · 3</p>
+    <p class="lbl" style="margin-top:0">Preview · 4</p>
     <h2>Example paragraph in this font (all symbols used)</h2>
     <p class="note">Once every character is approved, Squiggy traces the glyphs into outlines and compiles an installable TTF locally with fontTools. This preview renders that compiled font — not a stand-in — so spacing and baseline can be judged before export.</p>
     <div class="row" style="margin-top:var(--s1)">
@@ -414,7 +433,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     </div>
     <div class="lbl">Sample paragraph (original placeholder copy — never book text)</div>
     <textarea id="fgSample" class="box" rows="3" oninput="fgRenderPreview()"></textarea>
-    <div class="fg-preview" id="fgPreview" style="margin-top:var(--s1)"></div>
+    <div class="fg-preview" id="fgPreview" style="margin-top:var(--s1);min-height:0;padding:0;border:0;background:none"></div>
     <div class="btns" style="margin-top:var(--s1)">
       <a class="btn" id="fgDlTtf" href="#" download style="pointer-events:none;opacity:.5">Download .ttf</a>
       <a class="btn" id="fgDlWoff2" href="#" download style="pointer-events:none;opacity:.5">Download .woff2</a>
@@ -737,7 +756,7 @@ function route(){
   else if(!emb){ loadStyle(); loadThumbs(); loadStyles(); }
 }
 // ---------- Font Generator ----------
-let FG={slug:null,state:null,filter:'all',timer:null};
+let FG={slug:null,state:null,filter:'all',timer:null,styles:[]};
 const fgCharArg=ch=>"decodeURIComponent('"+encodeURIComponent(ch)+"')";
 function fgUpdateEta(n){
   const count=n||({core26:26,standard62:62,full95:94}[$('fgCharset').value]||94);
@@ -745,6 +764,12 @@ function fgUpdateEta(n){
 }
 async function loadFontgen(){
   const r=await api('/api/fontgen/status');
+  const st=await api('/api/fontgen/styles');
+  FG.styles=st.styles||[];
+  const groups=st.categories||[];
+  $('fgStyle').innerHTML='<option value="">Choose a font style…</option>'+groups.map(cat=>
+    `<optgroup label="${esc(cat)}">`+FG.styles.filter(s=>s.category===cat).map(s=>
+      `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.stroke)})</option>`).join('')+'</optgroup>').join('');
   const libs=r.libraries||[];
   $('fgLibPick').innerHTML='<option value="">(new font library)</option>'+libs.map(l=>`<option value="${esc(l.name)}" ${l.name===FG.slug?'selected':''}>${esc(l.family||l.name)}</option>`).join('');
   const set=await api('/api/settings');
@@ -753,33 +778,52 @@ async function loadFontgen(){
   if(FG.slug && libs.some(l=>l.name===FG.slug)) await fgLoadLib(FG.slug,true);
   else if(libs.length){ FG.slug=libs[0].name; $('fgLibPick').value=FG.slug; await fgLoadLib(FG.slug,true); }
   else{
-    const st=await api('/api/style');
-    if(!$('fgPrompt').value.trim()) $('fgPrompt').value=st.style.base||'';
-    $('fgReviewCard').classList.add('hidden'); $('fgPreviewCard').classList.add('hidden');
-    $('fgProgress').textContent='No font library yet. Describe a style and press "Generate all characters".';
+    $('fgProgressCard').classList.add('hidden'); $('fgReviewCard').classList.add('hidden'); $('fgPreviewCard').classList.add('hidden');
+    $('fgProgress').textContent='Choose a font style, name the family, then press "Generate all characters".';
   }
 }
+function fgSetStyle(id){
+  const s=FG.styles.find(x=>x.id===id);
+  if(s){ $('fgPrompt').value=s.prompt||''; $('fgStyleHint').textContent=`${s.category} · ${s.stroke} · avoids: ${s.negative||'—'}`; }
+  else { $('fgStyleHint').textContent='Pick a standard type category first (serif, sans-serif, display, handwriting or monospace).'; }
+}
 async function fgLoadLib(slug,quiet){
-  if(!slug){FG.slug=null;FG.state=null;$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');return;}
+  if(!slug){FG.slug=null;FG.state=null;$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');return;}
   const s=await api('/api/fontgen/status?slug='+encodeURIComponent(slug));
   if(!s.name){ $('fgNote').textContent=s.message||'Could not load library.'; return; }
   const first=!FG.state;
   FG.slug=s.name; FG.state=s;
-  if(first||!quiet){ $('fgFamily').value=s.family||''; $('fgPrompt').value=s.prompt||''; $('fgCharset').value=s.charset||'full95'; }
+  if(first||!quiet){
+    $('fgFamily').value=s.family||''; $('fgPrompt').value=s.prompt||''; $('fgCharset').value=s.charset||'full95';
+    $('fgStyle').value=s.font_style||''; fgSetStyle(s.font_style||'');
+  }
   fgUpdateEta(s.total-1);
-  $('fgReviewCard').classList.remove('hidden'); $('fgPreviewCard').classList.remove('hidden');
+  $('fgProgressCard').classList.remove('hidden'); $('fgReviewCard').classList.remove('hidden'); $('fgPreviewCard').classList.remove('hidden');
   $('fgCounts').textContent=`${s.approved} of ${s.total} approved · ${s.done} generated · ${s.needs_review.length} need review`;
   const runner=s.runner||{};
   const pct=s.total?Math.round(100*s.done/s.total):0;
   $('fgBar').style.width=pct+'%';
   $('fgProgress').textContent=`${s.family} · ${s.done} of ${s.total} characters generated · ${s.approved} approved · ${s.needs_review.length} need review`+(runner.state==='running'&&runner.current?' · now: '+runner.current:'');
-  $('fgStop').disabled=runner.state!=='running';
-  $('fgStart').disabled=runner.state==='running';
-  $('fgFailed').disabled=runner.state==='running'||!s.needs_review.length;
-  $('fgArchive').disabled=runner.state==='running';
+  // Dedicated progress section: running / paused / finished states
+  const finished=!!s.compiled;
+  const running=runner.state==='running';
+  $('fgProgressBig').style.width=(finished?100:pct)+'%';
+  $('fgPhaseBadge').textContent=finished?'✓ Finished':(running?'● Running':(runner.state==='paused'||runner.state==='stopped'?'Paused':(s.done>=s.total-1?'Ready to compile':'Idle')));
+  $('fgPhaseBadge').className='tag '+(finished?'ok':(running?'warn':''));
+  $('fgPhaseText').textContent=finished?'Finished — your font is ready to download':
+    (running?`Generating character ${runner.current||'…'} · ${s.done} of ${s.total} characters created`:
+      (s.done>=s.total-1?'All characters generated — review, approve and compile':'Waiting to generate'));
+  $('fgProgressDetail').textContent=`${s.done} of ${s.total} characters created · ${s.approved} approved · ${s.needs_review.length} need review`+(running?' · one job at a time under the memory guard':'');
+  $('fgRunLog').textContent=(s.log||[]).slice(-8).join('\n')||'No run log yet.';
+  $('fgFinishedRow').style.display=finished?'flex':'none';
+  if(finished){ $('fgFinishedDownload').href='/api/fontgen/file?slug='+encodeURIComponent(s.name)+'&fmt=ttf'; }
+  $('fgStop').disabled=!running;
+  $('fgStart').disabled=running;
+  $('fgFailed').disabled=running||!s.needs_review.length;
+  $('fgArchive').disabled=running;
   fgRenderGrid(); fgRenderPreview(s);
   clearTimeout(FG.timer);
-  if(runner.state==='running') FG.timer=setTimeout(()=>fgLoadLib(FG.slug,true),2500);
+  if(running) FG.timer=setTimeout(()=>fgLoadLib(FG.slug,true),2500);
 }
 function fgSetFilter(f){FG.filter=f;['All','Review','Done'].forEach(k=>$(k==='All'?'fgFilterAll':(k==='Review'?'fgFilterReview':'fgFilterDone')).classList.toggle('on',f===k.toLowerCase()));fgRenderGrid()}
 function fgRenderGrid(){
@@ -796,13 +840,17 @@ function fgRenderGrid(){
     if(g.approved) action='<span class="tag ok">✓</span>';
     else if(['needs_review','failed'].includes(g.status)) action=`<button class="btn" style="color:var(--bad)" onclick="event.stopPropagation();fgRegenerate(${fgCharArg(g.char)})">Regenerate</button>`+(g.image_url?`<button class="btn" onclick="event.stopPropagation();fgApprove(${fgCharArg(g.char)})">Approve</button>`:'');
     else if(g.status==='ok'&&g.image_url) action=`<button class="btn" onclick="event.stopPropagation();fgApprove(${fgCharArg(g.char)})">Approve</button>`;
-    const badge=g.qa&&g.qa.reason?` title="${esc(g.qa.reason)}"`:'';
-    return `<div class="fg-glyph"${badge}><div class="cell">${cell}</div><div class="foot"><b>${esc(g.char===' '?'space':g.char)}</b>${action}</div></div>`;}).join('')||'<span class="note">No glyphs match this filter.</span>';
+    const reason=(g.qa&&g.qa.reason)||'';
+    const badge=reason?` title="${esc(reason)}"`:'';
+    const hint=reason&&!g.approved?`<div class="hint" style="font-size:10px;color:var(--bad)">${esc(reason)}</div>`:'';
+    return `<div class="fg-glyph"${badge}><div class="cell">${cell}</div><div class="foot"><b>${esc(g.char===' '?'space':g.char)}</b>${action}</div>${hint}</div>`;}).join('')||'<span class="note">No glyphs match this filter.</span>';
 }
 async function fgCreateStart(){
   const family=$('fgFamily').value.trim();
   if(!family){$('fgNote').textContent='Give the font a family name first.';return}
-  const r=await api('/api/fontgen/create',{family,prompt:$('fgPrompt').value.trim(),charset:$('fgCharset').value,style_anchor:$('fgAnchor').value});
+  const styleId=$('fgStyle').value;
+  if(!styleId&&!$('fgPrompt').value.trim()){$('fgNote').textContent='Choose a font style first, or write concrete letterform properties in the prompt.';return}
+  const r=await api('/api/fontgen/create',{family,prompt:$('fgPrompt').value.trim(),charset:$('fgCharset').value,style_anchor:$('fgAnchor').value,font_style:styleId||null});
   if(!r.ok){$('fgNote').textContent=r.message||'Could not create the library.';return}
   FG.slug=r.name; FG.state=r;
   $('fgLibPick').innerHTML='<option value="">(new font library)</option>'+`<option value="${esc(r.name)}" selected>${esc(r.family)}</option>`;
@@ -815,8 +863,8 @@ async function fgStartLib(only){
   await fgLoadLib(FG.slug,true);
 }
 async function fgRegenerate(ch){
-  const r=await api('/api/fontgen/regenerate',{slug:FG.slug,char:ch});
-  $('fgNote').textContent=r.ok?('Regenerating '+ch+'.'):(r.message||'Could not regenerate.');
+  const r=await api('/api/fontgen/regenerate',{slug:FG.slug,char:ch,attempts:3});
+  $('fgNote').textContent=r.ok?(`Regenerating ${ch} — up to 3 attempts with fresh seeds.`):(r.message||'Could not regenerate.');
   await fgLoadLib(FG.slug,true);
 }
 async function fgApprove(ch){
@@ -839,6 +887,7 @@ async function fgArchive(){
   $('fgNote').textContent=r.message; FG.slug=null; FG.state=null; await loadFontgen();
 }
 async function fgCompile(){
+  $('fgPhaseBadge').textContent='● Compiling'; $('fgPhaseText').textContent='Tracing glyphs and compiling the font…';
   const r=await api('/api/fontgen/compile',{slug:FG.slug});
   if(!r.ok){$('fgNote').textContent=r.message||'Could not compile.';return}
   $('fgNote').textContent=`Compiled ${r.glyphs} glyphs into ${r.ttf}${r.woff2?' + '+r.woff2:''}.`;
@@ -853,19 +902,26 @@ async function fgCompile(){
 function fgRenderPreview(s){
   const st=s||FG.state||{};
   const compiled=!!st.compiled;
-  const para=$('fgSample').value||st.sample_paragraph||'';
-  const syms=st.sample_symbols||'';
-  const size=$('fgSize').value+'px';
-  $('fgPreview').style.fontFamily=compiled?"'SquiggyFontGen','Architects Daughter',cursive":"'Architects Daughter',Georgia,serif";
-  $('fgPreview').innerHTML=`<div class="fg-para" style="font-size:${size}">${esc(para)}</div><div class="fg-sym" style="font-size:${Math.max(14,parseInt($('fgSize').value,10)-6)}px">${esc(syms)}</div>`;
+  // Preview stays empty until the compiled font is ready (owner feedback).
+  const box=$('fgPreview');
+  if(compiled){
+    box.style.padding='18px 20px'; box.style.border='1px solid var(--line)';
+    box.style.background='var(--paper)'; box.style.minHeight='140px';
+    box.style.fontFamily="'SquiggyFontGen','Architects Daughter',cursive";
+    box.innerHTML=`<div class="fg-para" style="font-size:${$('fgSize').value}px">${esc($('fgSample').value||st.sample_paragraph||'')}</div>`
+      +`<div class="fg-sym" style="font-size:${Math.max(14,parseInt($('fgSize').value,10)-6)}px">${esc(st.sample_symbols||'')}</div>`;
+  } else {
+    box.style.padding='0'; box.style.border='0'; box.style.background='none'; box.style.minHeight='0';
+    box.innerHTML='';
+  }
   if(!st.name){$('fgCompileState').textContent='No library yet';$('fgCompileState').className='tag';$('fgCompile').disabled=true;return}
   const ready=st.approved>=st.total;
-  $('fgCompileState').textContent=compiled?'✓ Compiled TTF'+(st.compiled.woff2?' + WOFF2':''):(ready?'All characters approved':`${st.total-st.approved} characters still needed before compile`);
+  $('fgCompileState').textContent=compiled?'✓ Finished — font loaded in preview':(ready?'All characters approved':`${st.total-st.approved} characters still needed before compile`);
   $('fgCompileState').className='tag '+(compiled?'ok':'warn');
   $('fgCompile').disabled=compiled||!ready;
 }
 $('fgStart').addEventListener('click',()=>FG.slug?fgStartLib():fgCreateStart());
-$('fgNew').addEventListener('click',()=>{FG.slug=null;FG.state=null;$('fgLibPick').value='';$('fgFamily').value='';$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');$('fgProgress').textContent='New library: describe a style and press "Generate all characters".';$('fgNote').textContent='';});
+$('fgNew').addEventListener('click',()=>{FG.slug=null;FG.state=null;$('fgLibPick').value='';$('fgFamily').value='';$('fgStyle').value='';fgSetStyle('');$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');$('fgProgress').textContent='New library: choose a font style and press "Generate all characters".';$('fgNote').textContent='';});
 $('fgFailed').addEventListener('click',()=>fgStartLib(FG.state?FG.state.needs_review:[]));
 $('fgStop').addEventListener('click',fgStop);
 $('fgArchive').addEventListener('click',fgArchive);

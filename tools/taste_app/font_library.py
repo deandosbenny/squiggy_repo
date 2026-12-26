@@ -13,6 +13,7 @@ import shutil
 import string
 import subprocess
 import threading
+from urllib.parse import quote
 import time as _time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,7 +51,100 @@ SYMBOL_NAMES = {
     "^": "caret", "_": "underscore", "`": "backtick", "{": "left curly brace",
     "|": "vertical bar", "}": "right curly brace", "~": "tilde",
 }
-FONT_NEGATIVES = "no text, no words, no other letters, no border, no watermark, no franchise likenesses"
+FONT_NEGATIVES = ("no text, no words, no sentences, no prompt text, no quoted character, no instructions, "
+                  "no labels, no border, no watermark, no franchise likenesses")
+
+# Google Fonts-style categories (legacy 5 categories + stroke/subclassification,
+# verified from Google Fonts Metadata docs 2025-12). Each preset is concrete
+# typographic properties, never scene text like "cat" or "neighbourhood".
+FONT_STYLES = {
+    "handwriting-pencil": {
+        "category": "handwriting", "stroke": "sans-serif", "name": "Pencil handwriting",
+        "prompt": ("informal hand-drawn pencil lettering, natural uneven letterforms, slightly varying "
+                   "stroke pressure, gentle 5-degree right slant, loose rounded terminals, medium x-height, "
+                   "small organic wobble, legible at display sizes"),
+        "negative": "rigid geometric grid, mechanical uniformity, printed type, calligraphy flourishes"},
+    "serif-oldstyle": {
+        "category": "serif", "stroke": "serif", "name": "Old-style serif",
+        "prompt": ("old-style serif letterforms, bracketed wedge serifs, diagonal stroke stress, "
+                   "moderate stroke contrast, rounded open bowls, medium x-height, upright orientation"),
+        "negative": "sans serif, no serifs, heavy slab blocks, display flourish"},
+    "serif-transitional": {
+        "category": "serif", "stroke": "serif", "name": "Transitional serif",
+        "prompt": ("transitional serif letterforms, sharp flat serifs, near-vertical stress, "
+                   "clear thick-to-thin stroke contrast, tall x-height, upright classical proportions"),
+        "negative": "sans serif, no serifs, brush script, rounded handwriting"},
+    "serif-slab": {
+        "category": "serif", "stroke": "slab-serif", "name": "Slab serif",
+        "prompt": ("slab serif letterforms, unbracketed square block serifs, even stroke weight, "
+                   "wide sturdy proportions, flat horizontal terminals, upright orientation"),
+        "negative": "fine hairline serifs, script, italic slant"},
+    "sans-geometric": {
+        "category": "sans-serif", "stroke": "sans-serif", "name": "Geometric sans",
+        "prompt": ("geometric sans-serif letterforms, uniform stroke width, circular bowls, "
+                   "flat horizontal terminals, no serifs, high x-height, upright circular construction"),
+        "negative": "serifs, slab blocks, calligraphic strokes, uneven pressure"},
+    "sans-humanist": {
+        "category": "sans-serif", "stroke": "sans-serif", "name": "Humanist sans",
+        "prompt": ("humanist sans-serif letterforms, slight stroke modulation, open counters, "
+                   "diagonal terminal cuts, no serifs, moderate x-height, legible signage proportions"),
+        "negative": "serifs, geometric circles, decorative flourish"},
+    "sans-grotesque": {
+        "category": "sans-serif", "stroke": "sans-serif", "name": "Grotesque sans",
+        "prompt": ("grotesque sans-serif letterforms, mostly even heavy strokes, square terminals, "
+                   "compact apertures, no serifs, upright sturdy proportions"),
+        "negative": "serifs, script, high contrast hairlines"},
+    "display-poster": {
+        "category": "display", "stroke": "serif", "name": "Display poster",
+        "prompt": ("expressive display letterforms, bold chunky strokes, exaggerated proportions, "
+                   "strong silhouette, small counters, high contrast for large headings"),
+        "negative": "body-text delicacy, thin hairlines, fine serifs"},
+    "handwriting-brush": {
+        "category": "handwriting", "stroke": "sans-serif", "name": "Brush script",
+        "prompt": ("flowing brush script letterforms, connected cursive strokes, thick-to-thin "
+                   "pressure variation, 12-degree right slant, tapered terminals, generous loops"),
+        "negative": "upright print, block serifs, rigid spacing"},
+    "monospace-code": {
+        "category": "monospace", "stroke": "slab-serif", "name": "Monospace code",
+        "prompt": ("monospaced letterforms, fixed equal character width, even medium stroke weight, "
+                   "small square slab terminals, tall x-height, upright technical proportions"),
+        "negative": "variable-width letters, script, ornate serifs"},
+}
+DEFAULT_FONT_STYLE = "handwriting-pencil"
+SYMBOL_SHAPES = {
+    "#": "two vertical and two horizontal crossing strokes",
+    "&": "a looped upper bowl crossing a curved lower tail",
+    "+": "one vertical and one horizontal stroke crossing at the centre",
+    "=": "two parallel horizontal strokes",
+    "-": "one short horizontal dash",
+    "_": "one long low horizontal underline",
+    "@": "a spiral with a surrounding loop",
+    "$": "an S curve with a vertical stroke through it",
+    "%": "two small circles separated by a diagonal slash",
+    "*": "six short strokes radiating from one point",
+    "?": "a curved hook with a small dot below",
+    "!": "a tall stroke with a small dot below",
+    ":": "two vertically stacked dots",
+    ";": "a dot above a curved comma",
+    "/": "one slanted diagonal stroke",
+    "\\": "one back-slanted diagonal stroke",
+    "|": "one straight vertical stroke",
+    "<": "two strokes meeting at a left-pointing angle",
+    ">": "two strokes meeting at a right-pointing angle",
+    "^": "two short strokes meeting at a top point",
+    "~": "one wavy horizontal line",
+    "(": "one left curved bracket",
+    ")": "one right curved bracket",
+    "[": "one square left bracket",
+    "]": "one square right bracket",
+    "{": "one curly left brace",
+    "}": "one curly right brace",
+    '"': "two short upright double ticks",
+    "'": "one short upright tick",
+    "`": "one small slanted tick",
+    ",": "one small curved comma",
+    ".": "one small round dot",
+}
 SAMPLE_PARAGRAPH = (
     'The quiet shop on the corner opens at 7:30 a.m. Today\'s note reads: "Bring pencils, '
     'paper, and a warm cup for the walk." Every line is drawn by hand — uneven, wobbly, '
@@ -81,26 +175,46 @@ def charset_chars(name):
     return list(CHARSETS[name])
 
 
+def font_style_prompt(style_id, house_style=None):
+    """Concrete typographic prompt from a Google Fonts-style category preset
+    plus the active drawing medium (Tool x Surface). Scene wording from the
+    active house style (cat/neighbourhood/etc.) is deliberately excluded."""
+    if style_id not in FONT_STYLES:
+        raise ValueError("unknown font style")
+    preset = FONT_STYLES[style_id]
+    house = house_style or generate.load_style()
+    tool = generate.TOOLS[generate._valid_tool(house.get("tool"))]["label"].lower()
+    surface = generate.SURFACES[generate._valid_surface(house.get("surface"))]["label"].lower()
+    return (f"{preset['prompt']}, drawn with {tool} on {surface}, one large centred character, "
+            "open empty paper around it, dark crisp strokes, flat frontal view")
+
+
 def glyph_label(ch):
+    """Prompt scene for a single character. Symbols are described by their
+    shape rather than quoting the glyph, so the generator draws the symbol
+    instead of lettering the prompt text onto the paper."""
     if ch == " ":
         return "an empty space"
     if ch in string.ascii_uppercase:
-        return f"a single upright capital letter {ch}"
+        return f"one isolated upright capital letter {ch}, no other letters"
     if ch in string.ascii_lowercase:
-        return f"a single upright lowercase letter {ch}"
+        return f"one isolated upright lowercase letter {ch}, no other letters"
     if ch in string.digits:
-        return f"a single upright digit {ch}"
-    return f"a single upright {SYMBOL_NAMES.get(ch, 'symbol')} symbol \"{ch}\""
+        return f"one isolated upright digit {ch}, no other numbers"
+    name = SYMBOL_NAMES.get(ch, "punctuation mark")
+    shape = SYMBOL_SHAPES.get(ch, "simple bold strokes")
+    return f"one isolated hand-drawn {name} made of {shape}, no other marks"
 
 
-def glyph_prompt(ch, style_prompt, house_style=None):
+def glyph_prompt(ch, style_prompt, house_style=None, font_style=None):
     """Build one glyph prompt through generate.build_prompt so BLOCKED names,
     avoid-words and tool x surface fragments stay authoritative."""
     if len(ch) != 1 or ch not in "".join(CHARSETS["full95"]):
         raise ValueError("character outside the printable ASCII font set")
     house = house_style or generate.load_style()
+    preset_neg = FONT_STYLES[font_style]["negative"] if font_style in FONT_STYLES else ""
     style = {"base": str(style_prompt or "").strip()[:800],
-             "negative": str(house.get("negative", "")).strip()[:800],
+             "negative": ", ".join(x for x in (preset_neg, str(house.get("negative", ""))[:400]) if x),
              "looks": {}, "tool": house.get("tool", "graphite"),
              "surface": house.get("surface", "warm-cream")}
     if not style["base"]:
@@ -149,20 +263,27 @@ def _log(msg):
         f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n")
 
 
-def create(family, style_prompt, charset_name=DEFAULT_CHARSET, style_anchor=None):
+def create(family, style_prompt="", charset_name=DEFAULT_CHARSET, style_anchor=None, font_style=None):
     name = slug(family)
-    prompt = " ".join(str(style_prompt or "").split())[:800]
-    if len(prompt) < 10:
-        raise ValueError("describe the font style in a little more detail (at least 10 characters)")
     chars = charset_chars(charset_name)
     if _doc_path(name).exists():
         raise ValueError(f"a font library called {name} already exists; choose another name")
     house = generate.load_style()
-    if style_anchor and style_anchor != "active":
-        house = dict(house, style_name=style_anchor)
+    if font_style:
+        if font_style not in FONT_STYLES:
+            raise ValueError("choose one of the standard font styles")
+        prompt = font_style_prompt(font_style, house)
+    else:
+        prompt = " ".join(str(style_prompt or "").split())[:800]
+        if len(prompt) < 10:
+            raise ValueError("choose a font style or describe it in a little more detail")
+    # Keep only the drawing medium from the scene house style — never its
+    # scene base ("cat", "neighbourhood", etc.) inside glyph prompts.
+    medium_style = {k: house.get(k) for k in ("tool", "surface", "style_name")}
     doc = {"name": name, "family": " ".join(str(family).split())[:80], "prompt": prompt,
            "charset": charset_name, "chars": chars, "style_anchor": style_anchor or "active",
-           "house_style": house, "created": _now(), "updated": _now(),
+           "font_style": font_style or "", "house_style": medium_style,
+           "created": _now(), "updated": _now(),
            "compiled": None, "glyphs": {}, "queue": []}
     for ch in chars:
         if ch == " ":
@@ -191,15 +312,20 @@ def status(name):
         rows.append({"char": ch, "label": glyph_label(ch), "status": g.get("status", "pending"),
                      "approved": bool(g.get("approved")), "attempts": g.get("attempts", 0),
                      "seed": g.get("seed"), "qa": g.get("qa"),
-                     "image_url": (f"/api/fontgen/glyph?slug={doc['name']}&char={ch}&kind=clean" if clean.is_file()
-                                   else (f"/api/fontgen/glyph?slug={doc['name']}&char={ch}&kind=raw" if raw.is_file() else None))})
+                     # Never show the raw generation in the review grid: it can
+                     # contain faint prompt text before isolation/QA.
+                     "image_url": (f"/api/fontgen/glyph?slug={quote(doc['name'], safe='')}"
+                                   f"&char={quote(ch, safe='')}&kind=clean" if clean.is_file()
+                                   else None)})
     return {"name": doc["name"], "family": doc["family"], "prompt": doc["prompt"],
-            "charset": doc["charset"], "total": len(doc["chars"]), "done": done,
+            "font_style": doc.get("font_style", ""), "charset": doc["charset"],
+            "total": len(doc["chars"]), "done": done,
             "approved": approved, "needs_review": needs_review, "glyphs": rows,
             "compiled": doc.get("compiled"), "queue_len": len(doc.get("queue", [])),
             "sample_paragraph": SAMPLE_PARAGRAPH, "sample_symbols": SAMPLE_SYMBOLS,
             "progress": _state["state"] == "running" and _state["slug"] == doc["name"],
-            "runner": dict(_state) if _state["slug"] == doc["name"] else None}
+            "runner": dict(_state) if _state["slug"] == doc["name"] else None,
+            "log": LOG.read_text(encoding="utf-8").splitlines()[-12:] if LOG.exists() else []}
 
 
 def libraries():
@@ -219,8 +345,80 @@ def libraries():
 
 # ---------- generation + QA ----------
 
+ROTATION_SKIP = set("Oo0Q@&8Ss3$%?~;:.,'\"`()[]{}<>|!")
+
+
+def _projection_score(rgba):
+    """Concentration of ink along horizontal/vertical projection axes."""
+    ink = np.array(rgba.split()[3]) > 120
+    col = ink.sum(axis=0).astype(float)
+    row = ink.sum(axis=1).astype(float)
+    return max((col ** 2).sum() / max(col.sum(), 1), (row ** 2).sum() / max(row.sum(), 1))
+
+
+def _projection_deskew(rgba, max_deg=12.0, min_gain=1.05):
+    """Lightweight projection-profile search for square/cross glyphs (#, +, X)
+    where PCA elongation is too low. Coarse 2-degree sweep, then 1-degree refine."""
+    base = _projection_score(rgba)
+    step = list(range(-int(max_deg), int(max_deg) + 1, 2)) + [int(max_deg)]
+    best = (base, 0)
+    for deg in step:
+        if deg == 0:
+            continue
+        cand = rgba.rotate(deg, resample=Image.BICUBIC, expand=True, fillcolor=(0, 0, 0, 0))
+        s = _projection_score(cand)
+        if s > best[0]:
+            best = (s, deg)
+    if abs(best[1]) >= 3:
+        for deg in (best[1] - 1, best[1] + 1):
+            if abs(deg) > max_deg:
+                continue
+            cand = rgba.rotate(deg, resample=Image.BICUBIC, expand=True, fillcolor=(0, 0, 0, 0))
+            s = _projection_score(cand)
+            if s > best[0]:
+                best = (s, deg)
+    if best[1] != 0 and best[0] >= base * min_gain:
+        return rgba.rotate(best[1], resample=Image.BICUBIC, expand=True, fillcolor=(0, 0, 0, 0)), float(best[1])
+    return rgba, 0.0
+
+
+def orient_glyph(rgba, ch="", max_deg=12.0):
+    """Straighten a slightly tilted single glyph after isolation/cropping.
+
+    Two lightweight stages (numpy + Pillow only, no new deps):
+    1. PCA on ink pixels for elongated letters/digits (clamped +/- max_deg).
+    2. Projection-profile search fallback for square/cross glyphs such as # and +.
+    Round/symmetric glyphs that do not improve are left untouched.
+    """
+    alpha = np.array(rgba.convert("RGBA").split()[3])
+    ys, xs = np.where(alpha > 90)
+    if len(xs) < 200 or ch == " ":
+        return rgba, 0.0
+    if ch not in ROTATION_SKIP:
+        pts = np.column_stack([xs - xs.mean(), ys - ys.mean()]).astype(float)
+        cov = np.cov(pts, rowvar=False)
+        vals, vecs = np.linalg.eigh(cov)
+        if vals[1] > 0:
+            elong = float(np.sqrt(vals[1] / max(vals[0], 1e-6)))
+            if elong >= 2.0:
+                ang = float(np.degrees(np.arctan2(vecs[1, 1], vecs[0, 1])))
+                ang = ((ang + 90) % 180) - 90
+                target = 90.0 if ch.isalnum() else 0.0
+                delta = ((ang - target + 90) % 180) - 90
+                delta = max(-max_deg, min(max_deg, delta))
+                if abs(delta) >= 3.0:
+                    out = rgba.rotate(delta, resample=Image.BICUBIC, expand=True, fillcolor=(0, 0, 0, 0))
+                    return out, round(delta, 1)
+    # Fallback for near-square / cross-shaped symbols
+    if ch in "#+xX=tTHLEFZ7":
+        out, deg = _projection_deskew(rgba, max_deg=max_deg)
+        return out, round(deg, 1)
+    return rgba, 0.0
+
+
 def qa_glyph(clean_rgba):
-    """Glyph-specific checks on the isolated ink image."""
+    """Glyph-specific checks on the isolated ink image, including detection
+    of prompt-text leakage (many small marks arranged in horizontal bands)."""
     arr = np.array(clean_rgba.convert("RGBA"))
     a = arr[..., 3]
     ink = a > 90
@@ -232,6 +430,10 @@ def qa_glyph(clean_rgba):
     h, w = a.shape
     edge = max(1, round(min(h, w) * 0.01))
     touch = bool(ink[:edge, :].any() or ink[-edge:, :].any() or ink[:, :edge].any() or ink[:, -edge:].any())
+    row = ink.sum(axis=1)
+    dense = row > max(3, w * 0.03)
+    bands = int(dense[0]) + int(np.sum(dense[1:] & ~dense[:-1]))
+    aspect = (box[2] - box[0] + 1) / max(box[3] - box[1] + 1, 1)
     reasons = []
     if coverage < 0.02:
         reasons.append("too little ink")
@@ -239,62 +441,88 @@ def qa_glyph(clean_rgba):
         reasons.append("ink fills too much of the cell")
     if touch:
         reasons.append("touches crop edge (possible clipping)")
+    if bands >= 3 and (aspect > 2.2 or coverage < 0.12):
+        reasons.append("looks like prompt text or multiple marks, not one glyph")
     status = "ok" if not reasons else "needs_review"
     return {"status": status, "coverage": round(coverage, 4), "bbox": box,
-            "edge_touch": touch, "reason": "; ".join(reasons), "size": [w, h]}
+            "edge_touch": touch, "bands": bands, "aspect": round(aspect, 2),
+            "reason": "; ".join(reasons), "size": [w, h]}
 
 
-def isolate_glyph(raw_path, tool="graphite"):
-    """Reuse Step 5 isolation + component cleanup on a generated glyph."""
+def isolate_glyph(raw_path, tool="graphite", ch=""):
+    """Reuse Step 5 isolation + component cleanup, then straighten orientation,
+    crop proportionally and run glyph QA."""
     im = Image.open(raw_path).convert("RGB")
     rgba = transparent.ink_on_paper(im)
     rgba, comp = transparent.clean_components(rgba)
+    rgba, angle = orient_glyph(rgba, ch)
     rgba, badge = transparent.qa_badge(rgba, pad=12)
     qa = qa_glyph(rgba)
     qa["components_removed"] = comp["removed"]
-    qa["edge_touch"] = badge["edge_touch"]
+    qa["orientation_deg"] = angle
+    if badge["edge_touch"] and qa["status"] == "ok":
+        qa["status"] = "needs_review"
+        qa["reason"] = "clipped by the generated frame edge"
+    qa["raw_edge_touch"] = badge["edge_touch"]
     return rgba, qa
 
 
-def generate_glyph(name, ch, size=384, steps=8, seed=None, dry_cmd=False):
-    """Generate one glyph via the shared sd-cli command, then isolate + QA.
-    Used by the worker; `dry_cmd` returns the command without running sd-cli."""
+def generate_glyph(name, ch, size=384, steps=8, seed=None, dry_cmd=False, attempts=3):
+    """Generate one glyph via the shared sd-cli command, then orient + QA.
+    Up to `attempts` tries with different seeds when QA flags a bad glyph;
+    stops early on the first clean glyph. `dry_cmd` returns the command."""
     doc = read_doc(name)
-    built = glyph_prompt(ch, doc["prompt"], doc["house_style"])
+    built = glyph_prompt(ch, doc["prompt"], doc["house_style"], doc.get("font_style"))
     w = h = int(size)
     raw = glyph_path(name, ch, ".png")
     raw.parent.mkdir(parents=True, exist_ok=True)
     seed = int(seed) if seed not in (None, "") else int(_time.time() * 1000) % 1000000
-    cmd = generate.sd_command(built["prompt"], built["negative"], raw, w, h, int(steps), seed,
-                              adapter_name=generate._clean_adapter_name(doc["house_style"].get("adapter_name")))
+    adapter = generate._clean_adapter_name(doc["house_style"].get("adapter_name"))
+    cmd = generate.sd_command(built["prompt"], built["negative"], raw, w, h, int(steps), seed, adapter_name=adapter)
     if dry_cmd:
         return {"cmd": cmd, "seed": seed, **built}
-    with memguard.generation_guard("squiggy-fontgen", gpu=generate._GPU_BACKEND, min_order9=generate._MIN_ORDER9):
-        with raw.with_suffix(".log").open("w", encoding="utf-8") as log:
-            proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=__import__("os").environ.copy())
-        guard = generate._check_blank_image(raw, raw.parent)
-        if not guard["ok"] or guard["action"] == "blank":
-            seed2 = seed + 7919
-            cmd2 = generate.sd_command(built["prompt"], built["negative"], raw, w, h, int(steps), seed2,
-                                       adapter_name=generate._clean_adapter_name(doc["house_style"].get("adapter_name")))
-            if generate._GPU_BACKEND:
-                idx = cmd2.index("--backend") + 1
-                cmd2[idx] = "te=cpu,diffusion=cpu"
+    best, best_score = None, -1.0
+    for k in range(max(1, min(int(attempts), 5))):
+        if _state["stop"]:
+            break
+        seed_k = seed + k * 7919
+        cmd_k = generate.sd_command(built["prompt"], built["negative"], raw, w, h, int(steps), seed_k,
+                                    adapter_name=adapter)
+        if k > 0 and generate._GPU_BACKEND:
+            idx = cmd_k.index("--backend") + 1
+            cmd_k[idx] = "te=cpu,diffusion=cpu"  # a failed GPU glyph retries on proven CPU path
+        ok_run = False
+        with memguard.generation_guard("squiggy-fontgen", gpu=generate._GPU_BACKEND, min_order9=generate._MIN_ORDER9):
             with raw.with_suffix(".log").open("w", encoding="utf-8") as log:
-                proc = subprocess.run(cmd2, stdout=log, stderr=subprocess.STDOUT, env=__import__("os").environ.copy())
+                proc = subprocess.run(cmd_k, stdout=log, stderr=subprocess.STDOUT,
+                                      env=__import__("os").environ.copy())
             guard = generate._check_blank_image(raw, raw.parent)
-            seed = seed2
-        if guard["ok"]:
-            generate._apply_medium_postprocess(raw, tool=doc["house_style"].get("tool", "graphite"))
-    rgba, qa = isolate_glyph(raw, tool=doc["house_style"].get("tool", "graphite"))
-    clean = glyph_path(name, ch, "-clean.png")
-    rgba.save(clean, optimize=True)
-    qa["seed_used"] = seed
-    qa["ok"] = proc.returncode == 0 and guard["ok"]
-    if not qa["ok"]:
-        qa["status"] = "failed"
-        qa["reason"] = qa.get("reason") or "blank or failed generation"
-    return {"ok": qa["ok"], "qa": qa, "seed": seed, "prompt": built["prompt"]}
+            if guard["ok"]:
+                generate._apply_medium_postprocess(raw, tool=doc["house_style"].get("tool", "graphite"))
+                ok_run = True
+        qa = {"status": "failed", "reason": "blank or failed generation", "coverage": 0.0, "ok": False}
+        rgba = None
+        if ok_run:
+            rgba, qa = isolate_glyph(raw, tool=doc["house_style"].get("tool", "graphite"), ch=ch)
+            qa["ok"] = proc.returncode == 0
+            if not qa["ok"]:
+                qa["status"] = "failed"
+                qa["reason"] = "runner exited with an error"
+        qa["seed_used"] = seed_k
+        qa["attempt"] = k + 1
+        score = (10.0 if qa["status"] == "ok" else 0.0) + float(qa.get("coverage") or 0)
+        if score > best_score:
+            best_score, best = score, (rgba, qa, seed_k)
+        if qa["status"] == "ok":
+            break
+    rgba, qa, seed_used = best if best else (None, {"status": "failed", "reason": "no attempt ran", "ok": False}, seed)
+    if rgba is not None:
+        rgba.save(glyph_path(name, ch, "-clean.png"), optimize=True)
+    else:
+        p = glyph_path(name, ch, "-clean.png")
+        if p.exists():
+            p.unlink()
+    return {"ok": qa["status"] == "ok", "qa": qa, "seed": seed_used, "prompt": built["prompt"]}
 
 
 # ---------- queue worker ----------
@@ -333,7 +561,8 @@ def _worker(name):
                 _state["current"] = ch
             t0 = _time.time()
             try:
-                res = generate_glyph(name, ch, size=384, steps=int(settings.get("default_steps", 8)))
+                res = generate_glyph(name, ch, size=384, steps=int(settings.get("default_steps", 8)),
+                                     attempts=int(doc.get("retry_attempts", 3)))
                 qa = res["qa"]
                 st = qa["status"]
                 if not qa.get("ok"):
@@ -375,12 +604,13 @@ def stop():
     return {"ok": True}
 
 
-def regenerate(name, ch):
+def regenerate(name, ch, attempts=3):
     doc = read_doc(name)
     if ch not in doc["chars"] or ch == " ":
         raise ValueError("that character is not in this font's character set")
     if _state["state"] == "running" and _state["slug"] == name:
         raise ValueError("wait for the current run to finish, then regenerate")
+    doc["retry_attempts"] = max(1, min(int(attempts), 5))
     doc["queue"] = [ch] + [c for c in doc.get("queue", []) if c != ch]
     doc["glyphs"][ch].update(status="pending", approved=False, qa=None)
     doc["compiled"] = None

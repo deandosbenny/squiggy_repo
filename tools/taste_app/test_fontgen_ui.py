@@ -33,6 +33,14 @@ class FontgenUiTests(unittest.TestCase):
         self.assertIn("fgRegenerate(", self.v6)
         self.assertIn("fgApprove(", self.v6)
         self.assertIn("@font-face{font-family:'SquiggyFontGen'", self.v6)
+        # Owner feedback controls: style presets, progress/Finished, empty preview
+        for cid in ('fgStyle', 'fgStyleHint', 'fgProgressCard', 'fgPhaseBadge',
+                    'fgPhaseText', 'fgProgressBig', 'fgRunLog', 'fgFinishedRow',
+                    'fgFinishedDownload'):
+            self.assertIn(f'id="{cid}"', self.v6, cid)
+        self.assertIn("/api/fontgen/styles", self.v6)
+        self.assertIn("Finished — your font is ready to download", self.v6)
+        self.assertIn("Preview stays empty until the compiled font is ready", self.v6)
 
     def test_settings_defaults_reused(self):
         self.assertIn("set.default_steps", self.v6)
@@ -45,6 +53,7 @@ class FontgenUiTests(unittest.TestCase):
                       '/api/fontgen/regenerate', '/api/fontgen/approve',
                       '/api/fontgen/compile', '/api/fontgen/archive'):
             self.assertIn(route, self.app, route)
+        self.assertIn("/api/fontgen/styles", self.app)
         self.assertIn("font_library.resume_pending()", self.app)
 
 

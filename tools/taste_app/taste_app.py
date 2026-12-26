@@ -303,6 +303,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"runs": generate.history()})
         elif url.path == "/api/settings":
             self._json(200, app_settings.get())
+        elif url.path == "/api/fontgen/styles":
+            self._json(200, {"default": font_library.DEFAULT_FONT_STYLE,
+                             "categories": ["serif", "sans-serif", "display", "handwriting", "monospace"],
+                             "styles": [{"id": k, **v,
+                                         "prompt": font_library.font_style_prompt(k)}
+                                        for k, v in font_library.FONT_STYLES.items()]})
         elif url.path == "/api/fontgen/status":
             qs = parse_qs(url.query)
             slug = qs.get("slug", [""])[0]
@@ -417,13 +423,15 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/fontgen/create":
                 return self._json(200, font_library.create(data.get("family", ""), data.get("prompt", ""),
                                                            data.get("charset", font_library.DEFAULT_CHARSET),
-                                                           data.get("style_anchor")))
+                                                           data.get("style_anchor"),
+                                                           data.get("font_style") or None))
             if self.path == "/api/fontgen/start":
                 return self._json(200, font_library.start_queue(data.get("slug", ""), data.get("only")))
             if self.path == "/api/fontgen/stop":
                 return self._json(200, font_library.stop())
             if self.path == "/api/fontgen/regenerate":
-                return self._json(200, font_library.regenerate(data.get("slug", ""), data.get("char", "")))
+                return self._json(200, font_library.regenerate(data.get("slug", ""), data.get("char", ""),
+                                                               int(data.get("attempts", 3))))
             if self.path == "/api/fontgen/approve":
                 return self._json(200, font_library.approve(data.get("slug", ""), data.get("char"),
                                                             bool(data.get("all_ready", False))))

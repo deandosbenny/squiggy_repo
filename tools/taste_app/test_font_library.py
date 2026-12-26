@@ -49,7 +49,8 @@ class CharsetAndPromptTests(unittest.TestCase):
              "negative": "ink, pen", "tool": "graphite", "surface": "warm-cream"}
         out = fl.glyph_prompt("&", "soft graphite pencil lettering", s)
         self.assertIn("ampersand", out["prompt"])
-        self.assertIn('"&"', out["prompt"])
+        self.assertNotIn('"&"', out["prompt"])
+        self.assertIn("no prompt text", out["negative"])
         self.assertIn("no watermark", out["negative"])
         self.assertIn("no franchise likenesses", out["negative"])
         self.assertIn("graphite", out["prompt"])

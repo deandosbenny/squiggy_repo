@@ -378,6 +378,23 @@ def _crop_exact(path: Path, size: str):
     im.crop((left, top, left + w, top + h)).save(path)
 
 
+def sd_command(prompt, negative, out, w, h, steps, seed, init_img=None, strength=None, adapter_name=""):
+    """Shared sd-cli command construction for generations and per-glyph font runs."""
+    cmd = [str(SD), "--diffusion-model", str(MODELS / "z_image_turbo-Q4_K.gguf"),
+           "--vae", str(MODELS / "vae.safetensors"), "--llm", str(LLM),
+           "-p", prompt, "-n", negative, "--cfg-scale", "1.0",
+           "--steps", str(steps), "-W", str(w), "-H", str(h),
+           "--seed", str(seed), "--backend", BACKEND, "-o", str(out)]
+    if adapter_name:
+        # Step 2: adapter selected on the style. Strength travels in the
+        # prompt token (<lora:NAME:STRENGTH>); these flags only point sd-cli
+        # at the adapter dir and pick the forward apply mode for the Q4 GGUF.
+        cmd += ["--lora-model-dir", str(ADAPTERS_DIR), "--lora-apply-mode", "forward"]
+    if init_img is not None and strength is not None:
+        cmd += ["-i", str(init_img), "--strength", f"{float(strength):.2f}"]
+    return cmd
+
+
 def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
                           seed: int, negative: str, init_img=None, strength=None, adapter_name="") -> dict:
     """Run sd-cli generation with blank-image auto-retry logic.
@@ -391,20 +408,8 @@ def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
     w, h = _gen_dims(size)
     out = run / "candidate-00.png"
 
-    # Build the base command (CFG 1.0 as recommended by Gemini;
-    # Z-Image Turbo is distilled for ~8 steps, CFG 1.0 only)
-    cmd_base = [str(SD), "--diffusion-model", str(MODELS / "z_image_turbo-Q4_K.gguf"),
-                "--vae", str(MODELS / "vae.safetensors"), "--llm", str(LLM),
-                "-p", prompt, "-n", negative, "--cfg-scale", "1.0",
-                "--steps", str(steps), "-W", str(w), "-H", str(h),
-                "--seed", str(seed), "--backend", BACKEND, "-o", str(out)]
-    if adapter_name:
-        # Step 2: adapter selected on the style. Strength travels in the
-        # prompt token (<lora:NAME:STRENGTH>); these flags only point sd-cli
-        # at the adapter dir and pick the forward apply mode for the Q4 GGUF.
-        cmd_base += ["--lora-model-dir", str(ADAPTERS_DIR), "--lora-apply-mode", "forward"]
-    if init_img is not None and strength is not None:
-        cmd_base += ["-i", str(init_img), "--strength", f"{float(strength):.2f}"]
+    # CFG 1.0, euler sampler (Z-Image Turbo is distilled for ~8 steps)
+    cmd_base = sd_command(prompt, negative, out, w, h, steps, seed, init_img, strength, adapter_name)
     steps_dir = run / "steps"
     steps_dir.mkdir(parents=True, exist_ok=True)
     cmd_base += ["--preview", "proj", "--preview-interval", "1",

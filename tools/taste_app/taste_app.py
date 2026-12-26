@@ -31,6 +31,7 @@ import presets  # noqa: E402
 import bulk  # noqa: E402
 import pattern_studio as studio  # noqa: E402
 import unified_tags  # noqa: E402
+import font_library  # noqa: E402
 import raw_export  # noqa: E402
 import transparent  # noqa: E402
 import headshot_status  # noqa: E402
@@ -302,6 +303,41 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"runs": generate.history()})
         elif url.path == "/api/settings":
             self._json(200, app_settings.get())
+        elif url.path == "/api/fontgen/status":
+            qs = parse_qs(url.query)
+            slug = qs.get("slug", [""])[0]
+            try:
+                if slug:
+                    self._json(200, font_library.status(slug))
+                else:
+                    self._json(200, {"libraries": font_library.libraries(),
+                                     "charsets": {k: len(v) for k, v in font_library.CHARSETS.items()},
+                                     "default_charset": font_library.DEFAULT_CHARSET,
+                                     "sample_paragraph": font_library.SAMPLE_PARAGRAPH,
+                                     "sample_symbols": font_library.SAMPLE_SYMBOLS,
+                                     "runner": dict(font_library._state)})
+            except (ValueError, FileNotFoundError) as exc:
+                self._json(404, {"ok": False, "message": str(exc)})
+        elif url.path in ("/api/fontgen/glyph", "/api/fontgen/file"):
+            qs = parse_qs(url.query)
+            try:
+                if url.path == "/api/fontgen/glyph":
+                    p = font_library.glyph_file(qs.get("slug", [""])[0], qs.get("char", [""])[0],
+                                                qs.get("kind", ["clean"])[0])
+                    ctype = "image/png"
+                else:
+                    fmt = qs.get("fmt", ["ttf"])[0]
+                    p = font_library.file_path(qs.get("slug", [""])[0], fmt)
+                    ctype = "font/woff2" if fmt == "woff2" else "font/ttf"
+                body = p.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except (ValueError, FileNotFoundError) as exc:
+                self._json(404, {"ok": False, "message": str(exc)})
         elif url.path == "/api/own-model/status":
             self._json(200, own_model.status())
         elif url.path == "/api/own-model/wizard":
@@ -378,6 +414,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, taste.add_upload(data.get("name", "image"), raw))
             if self.path == "/api/references/from-archive":
                 return self._json(200, taste.add_from_archive(data.get("key", "")))
+            if self.path == "/api/fontgen/create":
+                return self._json(200, font_library.create(data.get("family", ""), data.get("prompt", ""),
+                                                           data.get("charset", font_library.DEFAULT_CHARSET),
+                                                           data.get("style_anchor")))
+            if self.path == "/api/fontgen/start":
+                return self._json(200, font_library.start_queue(data.get("slug", ""), data.get("only")))
+            if self.path == "/api/fontgen/stop":
+                return self._json(200, font_library.stop())
+            if self.path == "/api/fontgen/regenerate":
+                return self._json(200, font_library.regenerate(data.get("slug", ""), data.get("char", "")))
+            if self.path == "/api/fontgen/approve":
+                return self._json(200, font_library.approve(data.get("slug", ""), data.get("char"),
+                                                            bool(data.get("all_ready", False))))
+            if self.path == "/api/fontgen/compile":
+                return self._json(200, font_library.compile_font(data.get("slug", "")))
+            if self.path == "/api/fontgen/archive":
+                return self._json(200, font_library.archive(data.get("slug", "")))
             if self.path == "/api/own-model/add":
                 try:
                     return self._json(200, own_model.add_from_upload(data.get("name", "image"), data.get("data", ""), data.get("declared_own") is True))
@@ -544,6 +597,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     bulk.recover()
+    font_library.resume_pending()
     try:
         studio.seed_backgrounds({
             "owner-random-background-1": Path.home() / "Pictures/random_background1.jpg",

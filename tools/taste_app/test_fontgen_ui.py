@@ -1,0 +1,52 @@
+"""Font Generator UI/endpoint wiring guards (standing UI rules: DOM order,
+stable ids/routes, one primary job per section, Settings defaults reused).
+"""
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+class FontgenUiTests(unittest.TestCase):
+    def setUp(self):
+        self.v6 = (HERE / "taste_app_v6.html").read_text(encoding="utf-8")
+        self.app = (HERE / "taste_app.py").read_text(encoding="utf-8")
+
+    def test_rail_entry_and_route(self):
+        self.assertIn('<a href="#fontgen">Font Generator</a>', self.v6)
+        self.assertIn("const fontgen=h==='fontgen'", self.v6)
+        self.assertIn("show('fontgenView', fontgen)", self.v6)
+        self.assertIn("loadFontgen()", self.v6)
+
+    def test_three_cards_in_dom_order(self):
+        ids = ['id="fontgenView"', 'id="fgReviewCard"', 'id="fgPreviewCard"']
+        pos = [self.v6.index(i) for i in ids]
+        self.assertEqual(pos, sorted(pos))
+        self.assertIn('#fontgenView{width:100%;max-width:960px;display:flex;flex-direction:column;gap:var(--s2)}', self.v6)
+
+    def test_controls_and_actions(self):
+        for cid in ('fgFamily', 'fgPrompt', 'fgCharset', 'fgAnchor', 'fgStart', 'fgFailed',
+                    'fgStop', 'fgNew', 'fgArchive', 'fgBar', 'fgProgress', 'fgGrid',
+                    'fgCompile', 'fgSample', 'fgPreview', 'fgSize', 'fgDlTtf', 'fgDlWoff2',
+                    'fgCopyCss', 'fgExport', 'fgLibPick'):
+            self.assertIn(f'id="{cid}"', self.v6, cid)
+        self.assertIn("fgRegenerate(", self.v6)
+        self.assertIn("fgApprove(", self.v6)
+        self.assertIn("@font-face{font-family:'SquiggyFontGen'", self.v6)
+
+    def test_settings_defaults_reused(self):
+        self.assertIn("set.default_steps", self.v6)
+        self.assertIn("set.default_size", self.v6)
+        self.assertIn("Settings card 1", self.v6)
+
+    def test_all_endpoints_present(self):
+        for route in ('/api/fontgen/status', '/api/fontgen/glyph', '/api/fontgen/file',
+                      '/api/fontgen/create', '/api/fontgen/start', '/api/fontgen/stop',
+                      '/api/fontgen/regenerate', '/api/fontgen/approve',
+                      '/api/fontgen/compile', '/api/fontgen/archive'):
+            self.assertIn(route, self.app, route)
+        self.assertIn("font_library.resume_pending()", self.app)
+
+
+if __name__ == "__main__":
+    unittest.main()

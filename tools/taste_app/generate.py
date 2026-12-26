@@ -12,6 +12,7 @@
   white/gray-static outputs.
 
 """
+import hashlib
 import json
 import os
 import re
@@ -299,6 +300,64 @@ def _run_with_blank_guard(run: Path, prompt: str, size: str, steps: int,
     return {"ok": False, "message": "Generation failed after retry"}
 
 
+# ---------- Provenance: weights/runner hashes recorded per run ----------
+
+_PROVENANCE_CACHE = {}
+
+
+def _sha256_file(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _file_stamp(path) -> tuple:
+    st = Path(path).stat()
+    return (str(path), st.st_size, st.st_mtime_ns)
+
+
+def _sdcli_version() -> str:
+    if "sdcli_version" not in _PROVENANCE_CACHE:
+        version = "unknown"
+        try:
+            out = subprocess.run([str(SD), "--help"], capture_output=True, text=True, timeout=30)
+            first = ((out.stdout or "") + (out.stderr or "")).strip().splitlines()
+            if first:
+                version = first[0].strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        _PROVENANCE_CACHE["sdcli_version"] = version
+    return _PROVENANCE_CACHE["sdcli_version"]
+
+
+def _provenance() -> dict:
+    """Hashes of the exact weights/runner a run uses. Cached per file stamp (size+mtime),
+    so only the first generation after a server start pays the hashing cost."""
+    targets = {"diffusion": MODELS / "z_image_turbo-Q4_K.gguf",
+               "vae": MODELS / "vae.safetensors",
+               "text_encoder": LLM,
+               "runner": SD}
+    weights = {}
+    for label, path in targets.items():
+        stamp = _file_stamp(path)
+        cached = _PROVENANCE_CACHE.get(stamp)
+        if cached is None:
+            cached = {"path": str(path), "sha256": _sha256_file(path), "size": stamp[1]}
+            _PROVENANCE_CACHE[stamp] = cached
+        weights[label] = cached
+    return {"weights": weights, "sd_cli_version": _sdcli_version(), "adapters": []}
+
+
+def _prompt_hash(prompt: str, negative: str, init_img=None, strength=None,
+                 parent_run: str = "", parent_key: str = "") -> str:
+    payload = "\n".join([prompt, "---negative---", negative,
+                         f"init_img={init_img or ''}", f"strength={strength}",
+                         f"parent_run={parent_run}", f"parent_key={parent_key}"])
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 # ---------- Core functions ----------
 
 def load_style():
@@ -377,7 +436,7 @@ PATTERN_BASE = ("seamless repeating pattern filling the whole square edge to edg
                 "lots of empty paper between motifs, no border, no frame, no text, no letters, not a photograph")
 
 
-def build_prompt(context: str, include_cat: bool = True, style=None, pattern: bool = False) -> str:
+def build_prompt(context: str, include_cat: bool = True, style=None, pattern: bool = False, require_scene: bool = False) -> str:
     """Build the full prompt in the correct order per Gemini handoff.
 
     Order:
@@ -406,6 +465,10 @@ def build_prompt(context: str, include_cat: bool = True, style=None, pattern: bo
         text = re.sub(rf"\b{re.escape(word)}\b", "", text, flags=re.I)
     text = " ".join(text.replace(" ,", ",").split()).strip(" ,")
     text = re.sub(r"^(please\s+)?(generate|create|make|draw)\s+(me\s+)?(an?\s+|the\s+)?(image|picture|illustration)\s+(of\s+)?", "", text, flags=re.I)
+    text = re.sub(r"(^|\s)(of|a|an|the)$", "", text, flags=re.I)  # dangling connector left by preamble stripping
+    if require_scene and not text:
+        raise ValueError("Describe a scene first, in plain words about the subject, "
+                         "before generating. (Style-only probes can pass allow_style_only.)")
     low = text.lower()
     if pattern:
         return ", ".join(x for x in (text, PATTERN_BASE) if x)
@@ -607,7 +670,8 @@ def _finish(run: Path, prompt: str, size: str, steps: int, seed: int, negative: 
 
 def start(context: str, size: str = "384", steps=None, include_cat: bool = False, seed=None, pattern: bool = False,
           source: str = "one-off", batch: str = "", init_img=None, strength=None,
-          parent_run: str = "", parent_key: str = "", refine_change: str = "") -> dict:
+          parent_run: str = "", parent_key: str = "", refine_change: str = "",
+          allow_empty_context: bool = False) -> dict:
     _target_dims(size)  # raises ValueError for an invalid size
     import app_settings as _settings
     if steps is None:
@@ -625,17 +689,22 @@ def start(context: str, size: str = "384", steps=None, include_cat: bool = False
             raise ValueError("the parent image for refining is not on disk")
     elif strength is not None:
         raise ValueError("strength needs a parent image to refine from")
-    memguard.check_or_raise("generate", gpu=_GPU_BACKEND, min_order9=_MIN_ORDER9)  # memory safeguard: refuse before allocating
     style = load_style()
     import app_settings
     if not app_settings.get()["house_style_on_start"]:
         style = dict(style, base="", negative="", looks={}, cat_default=False)
-    prompt = build_prompt(context, include_cat, style, pattern=pattern)
+    prompt = build_prompt(context, include_cat, style, pattern=pattern,
+                          require_scene=not allow_empty_context)
     _, negative = compose_style(style)
     if pattern:
         negative = style.get("negative", "")
+    # Memory safeguard after input validation: bad scenes fail fast with their own message,
+    # not masked by a memory refusal.
+    memguard.check_or_raise("generate", gpu=_GPU_BACKEND, min_order9=_MIN_ORDER9)
     if not SD.exists() or not MODELS.exists():
         raise ValueError("The image runner or model is not installed.")
+    provenance = _provenance()  # hashed before any folder is created, so a missing file fails cleanly
+    prompt_hash = _prompt_hash(prompt, negative, init_img, strength, parent_run, parent_key)
     with _lock:
         if _state["state"] == "running":
             raise ValueError("A generation is already running. Wait for it to finish.")
@@ -650,7 +719,9 @@ def start(context: str, size: str = "384", steps=None, include_cat: bool = False
              "parent_run": str(parent_run or ""), "parent_key": str(parent_key or ""),
              "strength": (float(strength) if strength is not None else None),
              "init_img": (str(parent_key or init_img) if init_img is not None else ""),
-             "refine_change": " ".join(str(refine_change or "").split())[:200]}, indent=2), encoding="utf-8")
+             "refine_change": " ".join(str(refine_change or "").split())[:200],
+             "prompt_hash": prompt_hash,
+             "provenance": provenance}, indent=2), encoding="utf-8")
         _state.update(state="running", run=run.name, started=time.time(),
                       message="Generating on the RTX GPU (Vulkan1); falls back to CPU if the image is unreadable…")
     threading.Thread(target=_finish, args=(run, prompt, size, steps, seed, negative, init_img, strength), daemon=True).start()

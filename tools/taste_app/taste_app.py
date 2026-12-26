@@ -268,15 +268,18 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         elif url.path == "/api/bulk/jobs":
-            self._json(200, {"jobs": bulk.jobs()})
+            self._json(200, {"jobs": sorted(bulk.jobs() + font_library.bulk_job_summaries(),
+                                            key=lambda j: j["created"], reverse=True)})
         elif url.path == "/api/headshot/status":
             cand_ratings = taste.ratings()
             cand_ratings = cand_ratings.get("cands", {}) if isinstance(cand_ratings, dict) else {}
             self._json(200, headshot_status.load_status(cand_ratings, taste.notes()))
         elif url.path == "/api/bulk/job":
             try:
-                self._json(200, bulk.job(parse_qs(url.query).get("id", [""])[0]))
-            except ValueError as exc:
+                jid = parse_qs(url.query).get("id", [""])[0]
+                self._json(200, font_library.bulk_job_detail(jid) if jid.startswith("fontgen-")
+                           else bulk.job(jid))
+            except (ValueError, FileNotFoundError) as exc:
                 self._json(400, {"ok": False, "message": str(exc)})
         elif url.path == "/api/transparent/list":
             self._json(200, {"files": transparent.listing()})
@@ -424,10 +427,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, font_library.create(data.get("family", ""), data.get("prompt", ""),
                                                            data.get("charset", font_library.DEFAULT_CHARSET),
                                                            data.get("style_anchor"),
-                                                           data.get("font_style") or None))
+                                                           data.get("font_style") or None,
+                                                           data.get("extra_prompt", "")))
             if self.path == "/api/fontgen/apply-style":
                 return self._json(200, font_library.apply_style(data.get("slug", ""),
-                                                                 data.get("font_style", "")))
+                                                                 data.get("font_style", ""),
+                                                                 data.get("extra_prompt")))
+            if self.path == "/api/export/fontgen":
+                return self._json(200, font_library.export_glyphs(data.get("slug", "")))
             if self.path == "/api/fontgen/start":
                 return self._json(200, font_library.start_queue(data.get("slug", ""), data.get("only")))
             if self.path == "/api/fontgen/stop":

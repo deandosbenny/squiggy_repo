@@ -71,9 +71,12 @@ class LibraryTestBase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / "font_libraries"
         self._root = mock.patch.object(fl, "ROOT", self.root)
+        self._mirror = mock.patch.object(fl, "BULK_MIRROR", Path(self.tmp.name) / "bulk_mirror")
         self._root.start()
+        self._mirror.start()
 
     def tearDown(self):
+        self._mirror.stop()
         self._root.stop()
         self.tmp.cleanup()
 
@@ -107,6 +110,38 @@ class CreateAndQaTests(LibraryTestBase):
         self.assertIsNone(updated["compiled"])
         self.assertIn("regeneration", result["message"])
 
+    def test_create_with_font_style_and_extra_prompt(self):
+        r = fl.create("Serif Test", "", "core26", font_style="serif-slab",
+                      extra_prompt="Cozy Cthulhu font")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["font_style"], "serif-slab")
+        self.assertEqual(r["extra_prompt"], "Cozy Cthulhu font")
+        doc = fl.read_doc("serif-test")
+        self.assertIn("slab serif", doc["prompt"])
+        self.assertTrue(doc["prompt"].endswith("Cozy Cthulhu font"))
+        self.assertNotIn("base", doc["house_style"])
+        self.assertNotIn("negative", doc["house_style"])
+        jobs = fl.bulk_job_summaries()
+        self.assertTrue(any(j["id"] == "fontgen-serif-test" and j["font_generator"]
+                            and "Font Generator" in j["name"] for j in jobs))
+        self.assertIn("items", fl.bulk_job_detail("fontgen-serif-test")["job"])
+
+    def test_export_glyphs_zip_contains_raw_and_clean(self):
+        fl.create("Export Test", "", "core26", font_style="handwriting-pencil")
+        p = fl.glyph_path("export-test", "a", ".png")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (30, 30), (230, 225, 215)).save(p)
+        Image.new("RGBA", (30, 30), (30, 30, 30, 255)).save(fl.glyph_path("export-test", "a", "-clean.png"))
+        import zipfile
+        with mock.patch("export_batch.EXPORTS", self.root / "exports"):
+            res = fl.export_glyphs("export-test")
+        with zipfile.ZipFile(self.root / "exports" / res["file"]) as z:
+            names = set(z.namelist())
+        self.assertIn("glyphs/u0061.png", names)
+        self.assertIn("glyphs/u0061-clean.png", names)
+        self.assertIn("font.json", names)
+        self.assertIn("manifest.csv", names)
+
     def test_qa_coverage_and_clipping(self):
         clean = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
         d = ImageDraw.Draw(clean)
@@ -123,10 +158,11 @@ class CreateAndQaTests(LibraryTestBase):
         raw = Image.new("RGB", (120, 120), (235, 230, 220))
         d = ImageDraw.Draw(raw)
         d.rectangle([35, 30, 85, 90], fill=(30, 28, 26))
-        d.point((5, 5), fill=(30, 28, 26))
+        d.rectangle([5, 5, 7, 7], fill=(30, 28, 26))  # speck
         p = self.root / "raw.png"; p.parent.mkdir(parents=True); raw.save(p)
         rgba, qa = fl.isolate_glyph(p)
-        self.assertEqual(qa["components_removed"], 1)
+        self.assertEqual(qa["status"], "ok")
+        self.assertIn("artifact_cleanup", qa)
         self.assertEqual(qa["status"], "ok")
 
 

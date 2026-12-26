@@ -701,6 +701,13 @@ body.embed{background-image:none}
     <button class="btn" onclick="exportBatch()">Export batch as zip</button>
   </div>
   <div class="hint" id="expBatchOut" style="margin-top:8px"></div>
+  <div class="eyebrow" style="margin-top:12px">Font Generator glyphs</div>
+  <p class="hint">Export a font library's raw generated images, cleaned transparent glyphs, SVG traces, prompt/manifest and compiled TTF (if ready) as one zip.</p>
+  <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <select id="expFontLib" style="min-width:280px"></select>
+    <button class="btn ghost" onclick="exportFontgen()">Export font glyphs (raw + clean)</button>
+    <span class="hint" id="expFontOut"></span>
+  </div>
   <div class="eyebrow" style="margin-top:12px">Saved exports</div>
   <div id="expList" class="hint">Loading…</div>
 </div>
@@ -1123,7 +1130,7 @@ async function bCreate(){
 async function loadBatches(){
   const r=await get('/api/bulk/jobs'); const J=r.jobs||[];
   $('bList').innerHTML=J.length?J.map(j=>`<div class="bj bj-click" role="button" tabindex="0" onclick="openBatch('${esc(j.id)}')" onkeydown="if(event.key==='Enter')openBatch('${esc(j.id)}')"><span class="pill ${j.state.replace(/ /g,'-')}">${esc(j.state)}</span>
-    <b>${esc(j.name)}</b><span class="hint">${j.counts.done} done · ${j.counts.failed} failed · ${j.counts.pending} waiting of ${j.total}</span>
+    <b>${esc(j.name)}</b>${j.font_generator?'<span class="tag provided">Font Generator</span>':''}<span class="hint">${j.counts.done} done · ${j.counts.failed} failed · ${j.counts.pending} waiting of ${j.total}</span>
     <span class="hint">Open to view and edit prompts</span></div>`).join(''):'<span class="hint">No batches yet. Paste scenes above and press Create batch.</span>';
   if(BATCH_OPEN && J.some(j=>j.id===BATCH_OPEN && j.state==='running'))return; // detail poll keeps it fresh
 }
@@ -1583,6 +1590,10 @@ async function loadExportBatches(){
   const jobs=(await get('/api/bulk/jobs')).jobs||[];
   const sel=$('expBatch'); if(!sel) return; sel.innerHTML='';
   jobs.forEach(j=>{const o=document.createElement('option'); o.value=j.id; o.textContent=(j.name||'batch')+' · '+(j.counts&&j.counts.done!=null?j.counts.done:'')+' done'; sel.appendChild(o);});
+  const fl=$('expFontLib'); if(fl){const prev=fl.value;
+    const fs=await get('/api/fontgen/status'); const libs=fs.libraries||[];
+    fl.innerHTML=libs.length?libs.map(l=>`<option value="${esc(l.name)}">${esc(l.family)} · ${l.generated}/${l.total} glyphs</option>`).join(''):'<option value="">(no font libraries yet)</option>';
+    if([...fl.options].some(o=>o.value===prev))fl.value=prev;}
   const ex=await get('/api/exports'); const list=$('expList');
   list.innerHTML = (ex.exports||[]).length ? (ex.exports||[]).map(e=>`<div><a href="/api/exports/download?file=${encodeURIComponent(e.file)}">${esc(e.file)}</a> · ${(e.bytes/1048576).toFixed(1)} MB</div>`).join('') : 'No exports yet.';
 }
@@ -1591,6 +1602,13 @@ async function exportBatch(){
   $('expBatchOut').textContent='Packing the batch…';
   const r=await api('/api/export/batch',{id});
   $('expBatchOut').textContent=r.message||(r.ok?'Done.':'Could not export.');
+  loadExportBatches();
+}
+async function exportFontgen(){
+  const slug=$('expFontLib').value; if(!slug){$('expFontOut').textContent='No font library to export yet.';return;}
+  $('expFontOut').textContent='Packing raw + clean glyphs…';
+  const r=await api('/api/export/fontgen',{slug});
+  $('expFontOut').textContent=r.message||(r.ok?'Done.':'Could not export.');
   loadExportBatches();
 }
 </script>

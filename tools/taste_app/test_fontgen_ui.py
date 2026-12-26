@@ -45,6 +45,14 @@ class FontgenUiTests(unittest.TestCase):
         self.assertIn('id="fgSavedList"', self.v6)
         self.assertIn('id="fgApplyStyle"', self.v6)
         self.assertIn('id="fgLegacyStyleNote"', self.v6)
+        self.assertIn('id="fgTheme"', self.v6)
+        self.assertIn("extra_prompt:", self.v6)
+        self.assertLess(self.v6.index('id="fgSavedCard"'), self.v6.index("Create · 1"))
+        self.assertIn('+ Start a new font library', self.v6)
+        old_html = (HERE / "taste_app.html").read_text(encoding="utf-8")
+        self.assertIn('id="expFontLib"', old_html)
+        self.assertIn('exportFontgen()', old_html)
+        self.assertIn("Font Generator</span>", old_html)
         self.assertIn('id="fgReadyRow"', self.v6)
         self.assertIn('id="fgApproveAllBtn"', self.v6)
         self.assertIn('id="fgProgressCompile"', self.v6)
@@ -64,8 +72,10 @@ class FontgenUiTests(unittest.TestCase):
         for route in ('/api/fontgen/status', '/api/fontgen/glyph', '/api/fontgen/file',
                       '/api/fontgen/create', '/api/fontgen/start', '/api/fontgen/stop',
                       '/api/fontgen/regenerate', '/api/fontgen/approve', '/api/fontgen/apply-style',
-                      '/api/fontgen/compile', '/api/fontgen/archive'):
+                      '/api/fontgen/compile', '/api/fontgen/archive', '/api/export/fontgen'):
             self.assertIn(route, self.app, route)
+        self.assertIn("font_library.bulk_job_summaries()", self.app)
+        self.assertIn("font_library.bulk_job_detail(jid)", self.app)
         self.assertIn("/api/fontgen/styles", self.app)
         self.assertIn("font_library.resume_pending()", self.app)
 

@@ -30,6 +30,7 @@ import memguard
 import transparent
 
 ROOT = taste.TASTE / "font_libraries"
+BULK_MIRROR = taste.TASTE / "fontgen_bulk"
 SLUG = re.compile(r"^[a-z0-9-]{1,80}$")
 RUN_ID = re.compile(r"^\d{8}T\d{6}$")
 POTRACE = shutil.which("potrace") or "/usr/bin/potrace"
@@ -263,24 +264,28 @@ def _log(msg):
         f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n")
 
 
-def create(family, style_prompt="", charset_name=DEFAULT_CHARSET, style_anchor=None, font_style=None):
+def create(family, style_prompt="", charset_name=DEFAULT_CHARSET, style_anchor=None,
+           font_style=None, extra_prompt=""):
     name = slug(family)
     chars = charset_chars(charset_name)
     if _doc_path(name).exists():
         raise ValueError(f"a font library called {name} already exists; choose another name")
     house = generate.load_style()
+    extra = " ".join(str(extra_prompt or "").split())[:300]
     if font_style:
         if font_style not in FONT_STYLES:
             raise ValueError("choose one of the standard font styles")
-        prompt = font_style_prompt(font_style, house)
+        base = font_style_prompt(font_style, house)
     else:
-        prompt = " ".join(str(style_prompt or "").split())[:800]
-        if len(prompt) < 10:
+        base = " ".join(str(style_prompt or "").split())[:800]
+        if len(base) < 10:
             raise ValueError("choose a font style or describe it in a little more detail")
+    prompt = (base + (", " + extra if extra else ""))[:900]
     # Keep only the drawing medium from the scene house style — never its
     # scene base ("cat", "neighbourhood", etc.) inside glyph prompts.
     medium_style = {k: house.get(k) for k in ("tool", "surface", "style_name")}
     doc = {"name": name, "family": " ".join(str(family).split())[:80], "prompt": prompt,
+           "extra_prompt": extra,
            "charset": charset_name, "chars": chars, "style_anchor": style_anchor or "active",
            "font_style": font_style or "", "house_style": medium_style,
            "created": _now(), "updated": _now(),
@@ -294,6 +299,7 @@ def create(family, style_prompt="", charset_name=DEFAULT_CHARSET, style_anchor=N
                                  "seed": None, "qa": None}
     doc["queue"] = [ch for ch in chars if ch != " "]
     write_doc(name, doc)
+    sync_bulk_job(name)
     return {"ok": True, **status(name)}
 
 
@@ -318,6 +324,7 @@ def status(name):
                                    f"&char={quote(ch, safe='')}&kind=clean" if clean.is_file()
                                    else None)})
     return {"name": doc["name"], "family": doc["family"], "prompt": doc["prompt"],
+            "extra_prompt": doc.get("extra_prompt", ""),
             "font_style": doc.get("font_style", ""), "charset": doc["charset"],
             "total": len(doc["chars"]), "done": done,
             "approved": approved, "needs_review": needs_review, "glyphs": rows,
@@ -331,7 +338,7 @@ def status(name):
             "log": LOG.read_text(encoding="utf-8").splitlines()[-12:] if LOG.exists() else []}
 
 
-def apply_style(name, style_id):
+def apply_style(name, style_id, extra_prompt=None):
     """Apply a standard font preset to an existing library.
 
     Explicit user action only. Existing glyph images are preserved, but all
@@ -344,7 +351,11 @@ def apply_style(name, style_id):
         raise ValueError("wait for this font's current generation to finish first")
     doc = read_doc(name)
     doc["font_style"] = style_id
-    doc["prompt"] = font_style_prompt(style_id, doc.get("house_style"))
+    extra = (" ".join(str(extra_prompt).split())[:300] if extra_prompt is not None
+             else doc.get("extra_prompt", ""))
+    doc["extra_prompt"] = extra
+    base = font_style_prompt(style_id, doc.get("house_style"))
+    doc["prompt"] = (base + (", " + extra if extra else ""))[:900]
     doc["compiled"] = None
     doc["compile_issues"] = []
     doc["queue"] = []
@@ -357,6 +368,7 @@ def apply_style(name, style_id):
         doc["queue"].append(ch)
     doc["updated"] = _now()
     write_doc(name, doc)
+    sync_bulk_job(name)
     return {"ok": True, "message": f"Applied {FONT_STYLES[style_id]['name']}. Existing glyphs are preserved, but {len(doc['queue'])} characters need regeneration before compiling.",
             **status(name)}
 
@@ -490,20 +502,56 @@ def qa_glyph(clean_rgba):
 
 def isolate_glyph(raw_path, tool="graphite", ch=""):
     """Reuse Step 5 isolation + component cleanup, then straighten orientation,
-    crop proportionally and run glyph QA."""
+    suppress paper artifacts, crop proportionally and run glyph QA."""
     im = Image.open(raw_path).convert("RGB")
-    rgba = transparent.ink_on_paper(im)
+    rgba, art = clean_glyph_ink(im)
     rgba, comp = transparent.clean_components(rgba)
     rgba, angle = orient_glyph(rgba, ch)
     rgba, badge = transparent.qa_badge(rgba, pad=12)
     qa = qa_glyph(rgba)
     qa["components_removed"] = comp["removed"]
+    qa["artifact_cleanup"] = art
     qa["orientation_deg"] = angle
     if badge["edge_touch"] and qa["status"] == "ok":
         qa["status"] = "needs_review"
         qa["reason"] = "clipped by the generated frame edge"
     qa["raw_edge_touch"] = badge["edge_touch"]
     return rgba, qa
+
+
+def clean_glyph_ink(im, ink=transparent.INK):
+    """Paper-artifact suppression for hand-drawn glyphs (OpenCV + numpy only).
+
+    Best practice from document binarization research (Leptonica modified Otsu
+    + morphology + connected components, DIBCO handwriting binarization):
+    mildly blur 1px to damp single-pixel noise, binarize inverted luminance
+    with Otsu pulled slightly below the maximum score to avoid the paper-grain
+    shoulder, remove 1-2px specks with a morphological opening, fill pinholes
+    in strokes with a closing, then apply a soft alpha ramp ONLY where the
+    cleaned ink mask is active. This removes the speckled paper halo that a
+    simple (paper - gray) alpha leaves behind while keeping stroke weight.
+    """
+    import cv2
+    g = np.array(im.convert("L"), dtype=np.uint8)
+    h, w = g.shape
+    inv = 255 - cv2.GaussianBlur(g, (0, 0), 1.0)
+    otsu, _ = cv2.threshold(inv, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    lo = max(14.0, float(otsu) * 0.72)  # modified Otsu: stay off the paper-noise shoulder
+    binary = (inv > lo).astype(np.uint8)
+    small = np.ones((2, 2), np.uint8)
+    cleaned = cv2.morphologyEx(binary, cv2.MORPH_OPEN, small)
+    cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, small)  # keep stroke connected
+    hi = max(lo + 45.0, float(np.percentile(inv[cleaned.astype(bool)], 92))) if cleaned.any() else lo + 80.0
+    alpha = np.clip((inv - lo) / (hi - lo), 0, 1) * 255.0
+    alpha = np.where(cleaned > 0, alpha, 0).astype(np.uint8)
+    rgba = np.zeros((h, w, 4), np.uint8)
+    rgba[..., 0:3] = ink
+    rgba[..., 3] = alpha
+    return Image.fromarray(rgba, "RGBA"), {
+        "method": "modified Otsu + morphology (paper-grain suppression)",
+        "otsu": round(float(otsu), 1), "lo": round(lo, 1),
+        "removed_px": int(np.sum(binary != cleaned)),
+    }
 
 
 def generate_glyph(name, ch, size=384, steps=8, seed=None, dry_cmd=False, attempts=3):
@@ -579,9 +627,11 @@ def start_queue(name, only=None):
             doc["queue"] = list(dict.fromkeys(chars)) + [c for c in doc.get("queue", []) if c not in chars]
         if not doc.get("queue"):
             raise ValueError("every character is already queued or generated")
+        doc["auto_resume"] = True  # an explicit start always resumes on restart
         write_doc(name, doc)
         _state.update(state="running", slug=name, current=None, done=0, total=len(doc["queue"]),
                       started=_time.time(), stop=False, message=f"Generating {len(doc['queue'])} glyph(s)…")
+    sync_bulk_job(name)
     _log(f"started {name}: {len(doc['queue'])} glyph(s)")
     threading.Thread(target=_worker, args=(name,), daemon=True).start()
     return {"ok": True, "total": len(doc["queue"]), **status(name)}
@@ -620,6 +670,7 @@ def _worker(name):
             doc["queue"] = [c for c in doc.get("queue", []) if c != ch]
             doc["updated"] = _now()
             write_doc(name, doc)
+            sync_bulk_job(name)
             _log(f"{name} {msg} ({round(_time.time() - t0, 1)}s)")
             with _lock:
                 _state.update(done=done, total=max(len(doc.get("queue", [])), 0),
@@ -628,6 +679,7 @@ def _worker(name):
         left = len(read_doc(name).get("queue", []))
         _state.update(state="stopped" if stopped else "done", slug=name, current=None,
                       message=("Stopped. " if stopped else "Finished. ") + f"{left} glyph(s) still queued.")
+        sync_bulk_job(name)
         _log(_state["message"])
     except Exception as exc:
         _state.update(state="failed", message=f"Font generation error: {exc}")
@@ -639,6 +691,15 @@ def stop():
         if _state["state"] != "running":
             raise ValueError("no font generation is in progress")
         _state["stop"] = True
+        current_slug = _state.get("slug")
+    if current_slug:
+        try:
+            doc = read_doc(current_slug)
+            doc["auto_resume"] = False  # honor explicit stop across restarts
+            write_doc(current_slug, doc)
+            sync_bulk_job(current_slug)
+        except (OSError, ValueError, FileNotFoundError):
+            pass
     _log("stop requested (finishes the current glyph)")
     return {"ok": True}
 
@@ -682,6 +743,106 @@ def approve(name, ch=None, all_ready=False):
     return {"ok": True, "saved": saved, **status(name)}
 
 
+def sync_bulk_job(name):
+    """Mirror this font generation as a labeled, read-only job for the Bulk
+    page log (stored in its own folder so bulk.recover() never touches it)."""
+    doc = read_doc(name)
+    key = slug(name)
+    jid = f"fontgen-{key}"
+    runner = _state if _state["slug"] == key else {}
+    items = []
+    for i, ch in enumerate(doc["chars"], 1):
+        g = doc["glyphs"].get(ch, {})
+        st = g.get("status", "pending")
+        mapped = ("done" if st in ("ok", "approved") else
+                  "failed" if st == "failed" else
+                  "running" if runner.get("current") == ch else "pending")
+        items.append({"n": i, "context": glyph_label(ch), "char": ch, "status": mapped,
+                      "run": None, "message": (g.get("qa") or {}).get("reason", ""), "seconds": None})
+    state = "running" if runner.get("state") == "running" else (
+        "stopped" if runner.get("state") == "stopped" else ("done" if not doc.get("queue") else "ready"))
+    job = {"id": jid, "name": "Font Generator · " + doc["family"], "created": doc["created"],
+           "state": state, "size": "384", "steps": 8, "pattern": False, "seed_mode": "new",
+           "seed": None, "font_generator": True, "slug": key, "items": items}
+    BULK_MIRROR.mkdir(parents=True, exist_ok=True)
+    (BULK_MIRROR / f"{jid}.json").write_text(json.dumps(job, indent=1, ensure_ascii=False), encoding="utf-8")
+    return job
+
+
+def bulk_job_summaries():
+    out = []
+    if BULK_MIRROR.exists():
+        for p in sorted(BULK_MIRROR.glob("fontgen-*.json")):
+            try:
+                j = json.loads(p.read_text(encoding="utf-8"))
+                items = j.get("items", [])
+                c = {k: sum(1 for it in items if it["status"] == k) for k in ("pending", "running", "done", "failed")}
+                out.append({"id": j["id"], "name": j["name"], "created": j["created"],
+                            "state": j["state"], "total": len(items), "counts": c,
+                            "percent": round(100 * (c["done"] + c["failed"]) / len(items)) if items else 0,
+                            "font_generator": True, "slug": j.get("slug", "")})
+            except (OSError, ValueError, KeyError):
+                continue
+    return out
+
+
+def bulk_job_detail(jid):
+    if not re.fullmatch(r"fontgen-[a-z0-9-]{1,80}", str(jid or "")):
+        raise ValueError("unknown batch")
+    p = BULK_MIRROR / f"{jid}.json"
+    if not p.is_file():
+        raise FileNotFoundError("that batch is no longer on disk")
+    j = json.loads(p.read_text(encoding="utf-8"))
+    items = j.get("items", [])
+    c = {k: sum(1 for it in items if it["status"] == k) for k in ("pending", "running", "done", "failed")}
+    return {"job": j,
+            "summary": {"id": j["id"], "name": j["name"], "created": j["created"],
+                        "state": j["state"], "total": len(items), "counts": c,
+                        "percent": round(100 * (c["done"] + c["failed"]) / len(items)) if items else 0,
+                        "font_generator": True, "slug": j.get("slug", "")},
+            "eta_s": None,
+            "log": _state.get("message", "") and [f"{_state['message']}"] or [],
+            "active": _state["state"] == "running" and _state["slug"] == j.get("slug"),
+            "font_generator": True}
+
+
+def export_glyphs(name):
+    """Pack raw + clean glyph PNGs, SVG traces, prompt/manifest and compiled
+    font (if present) into a downloadable zip in ~/Documents/Deandos/exports/."""
+    import csv
+    import io
+    import zipfile
+    from export_batch import EXPORTS
+    doc = read_doc(name)
+    key = slug(name)
+    EXPORTS.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    out = EXPORTS / f"{key}-glyphs-{stamp}.zip"
+    if out.exists():
+        raise ValueError("an export with that name already exists; try again")
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["char", "label", "status", "approved", "attempts", "seed", "reason"])
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for ch in doc["chars"]:
+            g = doc["glyphs"].get(ch, {})
+            qa = g.get("qa") or {}
+            w.writerow([ch, glyph_label(ch), g.get("status", ""), g.get("approved", False),
+                        g.get("attempts", 0), g.get("seed", ""), qa.get("reason", "")])
+            for suffix in (".png", "-clean.png", ".svg", ".log"):
+                p = glyph_path(name, ch, suffix)
+                if p.is_file():
+                    z.write(p, arcname=f"glyphs/{p.name}")
+        z.writestr("font.json", json.dumps(doc, indent=1, ensure_ascii=False))
+        z.writestr("manifest.csv", buf.getvalue())
+        ttf = lib_dir(name) / f"{key}.ttf"
+        if ttf.is_file():
+            z.write(ttf, arcname=ttf.name)
+    return {"ok": True, "file": out.name, "bytes": out.stat().st_size,
+            "glyphs": len(doc["chars"]),
+            "message": f"Exported {len(doc['chars'])} glyphs (raw + clean) from '{doc['family']}' to {out.name}."}
+
+
 def archive(name):
     """Move a font library to taste/archive (move, never delete)."""
     d = lib_dir(name)
@@ -690,18 +851,33 @@ def archive(name):
     dest = taste.TASTE / "archive" / f"fontgen-{slug(name)}-{datetime.now().strftime('%Y%m%dT%H%M%S')}"
     dest.parent.mkdir(parents=True, exist_ok=True)
     d.rename(dest)
+    # Bulk job mirror stays as a historical log; mark it as archived.
+    try:
+        p = BULK_MIRROR / f"fontgen-{slug(name)}.json"
+        if p.is_file():
+            j = json.loads(p.read_text(encoding="utf-8"))
+            j["state"] = "archived"
+            p.write_text(json.dumps(j, indent=1, ensure_ascii=False), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
     return {"ok": True, "message": f"Moved {name} to taste/archive/{dest.name}."}
 
 
 def resume_pending():
-    """Called at server start while idle: resume interrupted queues if RAM allows."""
+    """Called at server start while idle: mirror font batches into the Bulk log
+    and resume interrupted queues if RAM allows."""
+    for lib in libraries():
+        try:
+            sync_bulk_job(lib["name"])
+        except Exception:
+            continue
     if _state["state"] == "running":
         return
     for lib in libraries():
         try:
             d = read_doc(lib["name"])
-            if d.get("queue") and memguard.check("fontgen", gpu=generate._GPU_BACKEND,
-                                                  min_order9=generate._MIN_ORDER9).get("ok"):
+            if d.get("auto_resume", True) and d.get("queue") and memguard.check(
+                    "fontgen", gpu=generate._GPU_BACKEND, min_order9=generate._MIN_ORDER9).get("ok"):
                 start_queue(lib["name"])
                 return
         except Exception:

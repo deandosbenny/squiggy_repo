@@ -351,6 +351,17 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 </div>
 
 <div id="fontgenView" class="hidden">
+  <div class="card" id="fgSavedCard">
+    <p class="lbl" style="margin-top:0">Library · saved fonts</p>
+    <h2>Your saved fonts</h2>
+    <p class="note">Open a saved font to re-download its compiled TTF, adjust its style or characters and re-compile, or start a brand-new font library below. Everything stays on this machine; archiving moves a library to the taste archive and never deletes it.</p>
+    <div class="btns" style="margin-bottom:var(--s1)">
+      <button class="btn on" id="fgSavedNew" style="font-weight:600;padding:8px 16px">+ Start a new font library</button>
+      <span class="note" id="fgSavedCount" style="margin:0"></span>
+    </div>
+    <div id="fgSavedList" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+
   <div class="card">
     <p class="lbl" style="margin-top:0">Create · 1</p>
     <h2>Describe the font you want to create</h2>
@@ -362,9 +373,11 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <p class="note" id="fgStyleHint">Pick a standard type category first (serif, sans-serif, display, handwriting or monospace); it fills the prompt below with concrete letterform properties.</p>
     <button class="btn hidden" id="fgApplyStyle">Apply selected style to this library…</button>
     <p class="note hidden" id="fgLegacyStyleNote">This saved library uses a custom prompt from before style presets. Applying a preset will preserve current images but queue every character for regeneration before compiling.</p>
-    <div class="lbl">Style prompt — letterform properties (editable)</div>
-    <textarea id="fgPrompt" class="box" rows="3" placeholder="Choose a font style above, or write concrete letterform properties here"></textarea>
-    <p class="note">One centred character per image. Negatives (no prompt text, no words, no watermark, no franchise likenesses) are added automatically.</p>
+    <div class="lbl">Style prompt — predefined letterform properties</div>
+    <textarea id="fgPrompt" class="box" rows="3" placeholder="Choose a font style above to load its concrete letterform properties"></textarea>
+    <div class="lbl">Your theme / additional prompt detail (optional)</div>
+    <textarea id="fgTheme" class="box" rows="2" placeholder="e.g. Cozy Cthulhu font — appended to the predefined style prompt above"></textarea>
+    <p class="note">Your text above is added after the predefined letterform properties when generating every character. Negatives (no prompt text, no words, no watermark, no franchise likenesses) are added automatically.</p>
     <div class="row" style="margin-top:var(--s1)">
       <label class="lbl" style="margin:0">Character set<select id="fgCharset" class="box" style="width:auto;padding:6px" onchange="fgUpdateEta()">
         <option value="full95">Full 95 printable ASCII (A–Z, a–z, 0–9, all symbols)</option>
@@ -449,17 +462,6 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
       <button class="btn ghost" id="fgExport">Export with website assets</button>
     </div>
     <div class="note" id="fgCssBox"></div>
-  </div>
-
-  <div class="card" id="fgSavedCard">
-    <p class="lbl" style="margin-top:0">Library · 5</p>
-    <h2>Saved fonts</h2>
-    <p class="note">Every font library created here stays on this machine. Open any saved font to re-download its compiled TTF, regenerate individual characters, adjust its style prompt and re-compile. Archiving moves a library into the taste archive; nothing is deleted.</p>
-    <div class="btns" style="margin-bottom:var(--s1)">
-      <button class="btn" id="fgSavedNew">Start a new font</button>
-      <span class="note" id="fgSavedCount" style="margin:0"></span>
-    </div>
-    <div id="fgSavedList" style="display:flex;flex-direction:column;gap:8px"></div>
   </div>
 
   <details class="howto" style="width:100%">
@@ -816,6 +818,7 @@ async function fgLoadLib(slug,quiet){
   FG.slug=s.name; FG.state=s;
   if(first||!quiet){
     $('fgFamily').value=s.family||''; $('fgCharset').value=s.charset||'full95';
+    $('fgTheme').value=s.extra_prompt||'';
     $('fgStyle').value=s.font_style||'';
     if(s.font_style){
       $('fgPrompt').value=s.prompt||'';
@@ -895,7 +898,7 @@ async function fgCreateStart(){
   if(!family){$('fgNote').textContent='Give the font a family name first.';return}
   const styleId=$('fgStyle').value;
   if(!styleId&&!$('fgPrompt').value.trim()){$('fgNote').textContent='Choose a font style first, or write concrete letterform properties in the prompt.';return}
-  const r=await api('/api/fontgen/create',{family,prompt:$('fgPrompt').value.trim(),charset:$('fgCharset').value,font_style:styleId||null});
+  const r=await api('/api/fontgen/create',{family,prompt:$('fgPrompt').value.trim(),extra_prompt:$('fgTheme').value.trim(),charset:$('fgCharset').value,font_style:styleId||null});
   if(!r.ok){$('fgNote').textContent=r.message||'Could not create the library.';return}
   FG.slug=r.name; FG.state=r;
   FG.libraries=[r, ...(FG.libraries||[])]; fgRenderSaved();
@@ -908,7 +911,7 @@ async function fgApplyStyle(){
   if(!preset){$('fgNote').textContent='Choose a font style first.';return}
   const ok=confirm(`Apply "${preset.name}" to this font library?\n\nExisting glyph images are preserved, but all characters will be marked unapproved and queued for regeneration so the compiled font has one consistent style. Nothing is deleted.`);
   if(!ok)return;
-  const r=await api('/api/fontgen/apply-style',{slug:FG.slug,font_style:id});
+  const r=await api('/api/fontgen/apply-style',{slug:FG.slug,font_style:id,extra_prompt:$('fgTheme').value.trim()});
   $('fgNote').textContent=r.message||(r.ok?'Style applied.':'Could not apply style.');
   if(r.ok){$('fgPrompt').value=r.prompt||$('fgPrompt').value;await fgLoadLib(FG.slug,true);}
 }
@@ -1005,7 +1008,7 @@ function fgRenderPreview(s){
   $('fgCompile').disabled=compiled||!ready;
 }
 $('fgStart').addEventListener('click',()=>FG.slug?fgStartLib():fgCreateStart());
-$('fgNew').addEventListener('click',()=>{FG.slug=null;FG.state=null;fgRenderSaved();$('fgFamily').value='';$('fgStyle').value='';$('fgPrompt').value='';fgSetStyle('');$('fgLegacyStyleNote').classList.add('hidden');$('fgApplyStyle').classList.add('hidden');$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');$('fgProgress').textContent='New library: choose a font style and press "Generate all characters".';$('fgNote').textContent='';});
+$('fgNew').addEventListener('click',()=>{FG.slug=null;FG.state=null;fgRenderSaved();$('fgFamily').value='';$('fgStyle').value='';$('fgPrompt').value='';$('fgTheme').value='';fgSetStyle('');$('fgLegacyStyleNote').classList.add('hidden');$('fgApplyStyle').classList.add('hidden');$('fgProgressCard').classList.add('hidden');$('fgReviewCard').classList.add('hidden');$('fgPreviewCard').classList.add('hidden');$('fgProgress').textContent='New library: choose a font style and press "Generate all characters".';$('fgNote').textContent='';});
 $('fgApproveAllBtn').addEventListener('click',fgApproveAll);
 $('fgApplyStyle').addEventListener('click',fgApplyStyle);
 $('fgProgressCompile').addEventListener('click',fgCompile);

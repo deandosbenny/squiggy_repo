@@ -39,6 +39,54 @@ def ink_on_paper(im, ink=INK):
     return Image.fromarray(rgba, "RGBA")
 
 
+def clean_components(rgba, min_area_frac=0.002, min_alpha=24):
+    """Step 5: drop tiny disconnected alpha specks (paper grain/stray marks) by
+    keeping connected components above `min_area_frac` of the image area.
+    Proportional padding is handled by trim(). Returns (rgba, report)."""
+    arr = np.array(rgba.convert("RGBA"))
+    mask = arr[..., 3] >= min_alpha
+    h, w = mask.shape
+    total = h * w
+    min_area = max(16, int(total * min_area_frac))
+    # Connected components (4-neighbour) over the alpha mask.
+    visited = np.zeros_like(mask, dtype=bool)
+    keep = np.zeros_like(mask, dtype=bool)
+    areas = []
+    for y in range(h):
+        for x in range(w):
+            if not mask[y, x] or visited[y, x]:
+                continue
+            stack = [(y, x)]
+            visited[y, x] = True
+            pixels = []
+            while stack:
+                cy, cx = stack.pop()
+                pixels.append((cy, cx))
+                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not visited[ny, nx]:
+                        visited[ny, nx] = True
+                        stack.append((ny, nx))
+            areas.append(len(pixels))
+            if len(pixels) >= min_area:
+                for py, px in pixels:
+                    keep[py, px] = True
+    removed = len(areas) - sum(1 for a in areas if a >= min_area)
+    arr[..., 3] = np.where(keep, arr[..., 3], 0).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA"), {"components": len(areas), "removed": removed}
+
+
+def qa_badge(rgba, pad=12):
+    """Step 5 QA badges: proportional padding and edge-touch check on the
+    cropped cutout (a figure running into the crop edge is likely clipped)."""
+    trimmed = trim(rgba, pad=pad)
+    a = np.array(trimmed.split()[3])
+    h, w = a.shape
+    edge = max(1, round(min(h, w) * 0.01))
+    touch = bool((a[:edge, :] > 24).any() or (a[-edge:, :] > 24).any() or
+                 (a[:, :edge] > 24).any() or (a[:, -edge:] > 24).any())
+    return trimmed, {"edge_touch": touch, "pad_px": pad, "size": [w, h]}
+
+
 def trim(rgba, pad=12):
     alpha = rgba.split()[3].point(lambda v: 255 if v > 10 else 0)
     box = alpha.getbbox()
@@ -57,7 +105,27 @@ def _slug(name):
     return s
 
 
-def make(key, method, name, crop=True, ink=None):
+def default_method_for(key):
+    """Step 5: ink-on-paper default for pencil/graphite line art; ai (rembg)
+    reserved for colour or photo-like sources. Reads the run's style snapshot."""
+    run = str(key or "").split("/")[0]
+    meta = taste.CANDS / run / "prompt.json"
+    if meta.is_file():
+        try:
+            style = json.loads(meta.read_text(encoding="utf-8")).get("house_style") or {}
+            tool = str(style.get("tool") or "").lower()
+            if tool in ("coloured-pencil", "crayon", "photo"):
+                return "ai"
+            base = str(style.get("base") or "").lower()
+            if any(word in base for word in ("colour", "color", "photograph", "photo")) and \
+               not any(word in base for word in ("no colour", "no color", "monochrome", "graphite")):
+                return "ai"
+        except (OSError, ValueError):
+            pass
+    return "ink"
+
+
+def make(key, method, name, crop=True, ink=None, clean=True):
     src = taste.image_path("cand", key)
     slug = _slug(name)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -78,11 +146,17 @@ def make(key, method, name, crop=True, ink=None):
             rgba = Image.open(dst).convert("RGBA")
     else:
         raise ValueError("method must be ink or ai")
+    comp = {"components": 0, "removed": 0}
+    if clean:
+        rgba, comp = clean_components(rgba)
+    qa = {"edge_touch": False, "pad_px": 12, "size": list(rgba.size)}
     if crop:
-        rgba = trim(rgba)
+        rgba, qa = qa_badge(rgba, pad=12)
     rgba.save(out, optimize=True)
     meta = {"file": out.name, "source": key, "method": method, "cropped": bool(crop),
-            "size": list(rgba.size), "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+            "size": list(rgba.size), "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "qa": {"edge_touch": qa["edge_touch"], "components_removed": comp["removed"],
+                   "pad_px": qa["pad_px"], "ok": not qa["edge_touch"]}}
     out.with_suffix(".json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return {"ok": True, **meta, "url": f"/api/transparent/file?name={out.name}"}
 
@@ -94,9 +168,11 @@ def listing():
     for p in sorted(OUT.glob("*.png"), key=lambda x: x.stat().st_mtime, reverse=True):
         side = p.with_suffix(".json")
         meta = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
+        qa = meta.get("qa") or {}
         rows.append({"file": p.name, "method": meta.get("method", ""), "size": meta.get("size", []),
                      "source": meta.get("source", ""), "created": meta.get("created", ""),
-                     "cropped": meta.get("cropped"), "url": f"/api/transparent/file?name={p.name}"})
+                     "cropped": meta.get("cropped"), "qa": qa,
+                     "url": f"/api/transparent/file?name={p.name}"})
     return rows
 
 
@@ -149,7 +225,7 @@ def isolate_start(keys):
             raise ValueError("an isolation run is already in progress; stop it or wait")
         _iso.update(state="running", total=len(keys), done=0, failed=0, skipped=0, current=None,
                     started=_time.time(), stop=False, items=[], message=f"Isolating {len(keys)} images…")
-    _ilog(f"started: {len(keys)} image(s), AI cutout + crop + transparent background")
+    _ilog(f"started: {len(keys)} image(s), ink/AI method by medium + component cleanup + crop + QA")
     threading.Thread(target=_iso_worker, args=(keys,), daemon=True).start()
     return {"ok": True, "total": len(keys)}
 
@@ -163,7 +239,7 @@ def _iso_worker(keys):
         with _iso_lock:
             _iso["current"] = key
         try:
-            make(key, "ai", name, crop=True)
+            make(key, default_method_for(key), name, crop=True)
             with _iso_lock:
                 _iso["done"] += 1
             status, msg = "done", f"{name}.png"

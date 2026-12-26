@@ -493,9 +493,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/bulk/delete":
                 return self._json(200, bulk.delete(data.get("id", "")))
             if self.path == "/api/transparent/make":
-                return self._json(200, transparent.make(data.get("key", ""), data.get("method", "ink"),
+                method = data.get("method") or transparent.default_method_for(data.get("key", ""))
+                return self._json(200, transparent.make(data.get("key", ""), method,
                                                         data.get("name", ""), bool(data.get("crop", True)),
-                                                        data.get("ink")))
+                                                        data.get("ink"), bool(data.get("clean", True))))
             if self.path == "/api/presets/save":
                 return self._json(200, presets.save_preset(data.get("name", ""), data.get("style", {}),
                                                            bool(data.get("overwrite", False))))

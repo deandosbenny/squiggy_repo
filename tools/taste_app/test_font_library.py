@@ -89,6 +89,24 @@ class CreateAndQaTests(LibraryTestBase):
         with self.assertRaises(ValueError):
             fl.create("Cozy Pencil Hand", "soft graphite pencil lettering", "core26")
 
+    def test_apply_style_to_legacy_library_queues_all_glyphs_without_deleting_images(self):
+        fl.create("Legacy Font", "old custom font prompt", "core26")
+        doc = fl.read_doc("legacy-font")
+        glyph = fl.glyph_path("legacy-font", "a", "-clean.png")
+        glyph.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (30, 30), (0, 0, 0, 255)).save(glyph)
+        doc["glyphs"]["a"].update(status="approved", approved=True)
+        fl.write_doc("legacy-font", doc)
+        result = fl.apply_style("legacy-font", "serif-transitional")
+        updated = fl.read_doc("legacy-font")
+        self.assertEqual(updated["font_style"], "serif-transitional")
+        self.assertIn("sharp flat serifs", updated["prompt"])
+        self.assertEqual(len(updated["queue"]), 26)
+        self.assertFalse(updated["glyphs"]["a"]["approved"])
+        self.assertTrue(glyph.is_file())  # preserve existing image
+        self.assertIsNone(updated["compiled"])
+        self.assertIn("regeneration", result["message"])
+
     def test_qa_coverage_and_clipping(self):
         clean = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
         d = ImageDraw.Draw(clean)

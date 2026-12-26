@@ -331,6 +331,36 @@ def status(name):
             "log": LOG.read_text(encoding="utf-8").splitlines()[-12:] if LOG.exists() else []}
 
 
+def apply_style(name, style_id):
+    """Apply a standard font preset to an existing library.
+
+    Explicit user action only. Existing glyph images are preserved, but all
+    non-space glyphs are queued/unapproved because a changed typographic style
+    requires regeneration before compiling a consistent family.
+    """
+    if style_id not in FONT_STYLES:
+        raise ValueError("choose one of the standard font styles")
+    if _state["state"] == "running" and _state["slug"] == slug(name):
+        raise ValueError("wait for this font's current generation to finish first")
+    doc = read_doc(name)
+    doc["font_style"] = style_id
+    doc["prompt"] = font_style_prompt(style_id, doc.get("house_style"))
+    doc["compiled"] = None
+    doc["compile_issues"] = []
+    doc["queue"] = []
+    for ch in doc["chars"]:
+        g = doc["glyphs"].setdefault(ch, {})
+        if ch == " ":
+            g.update(status="approved", approved=True, qa={"auto": True})
+            continue
+        g.update(status="pending", approved=False, qa=None)
+        doc["queue"].append(ch)
+    doc["updated"] = _now()
+    write_doc(name, doc)
+    return {"ok": True, "message": f"Applied {FONT_STYLES[style_id]['name']}. Existing glyphs are preserved, but {len(doc['queue'])} characters need regeneration before compiling.",
+            **status(name)}
+
+
 def libraries():
     if not ROOT.exists():
         return []

@@ -425,6 +425,9 @@ class Handler(BaseHTTPRequestHandler):
                                                            data.get("charset", font_library.DEFAULT_CHARSET),
                                                            data.get("style_anchor"),
                                                            data.get("font_style") or None))
+            if self.path == "/api/fontgen/apply-style":
+                return self._json(200, font_library.apply_style(data.get("slug", ""),
+                                                                 data.get("font_style", "")))
             if self.path == "/api/fontgen/start":
                 return self._json(200, font_library.start_queue(data.get("slug", ""), data.get("only")))
             if self.path == "/api/fontgen/stop":

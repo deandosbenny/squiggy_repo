@@ -43,6 +43,8 @@ class FontgenUiTests(unittest.TestCase):
         self.assertIn("Preview stays empty until the compiled font is ready", self.v6)
         self.assertIn('id="fgSavedCard"', self.v6)
         self.assertIn('id="fgSavedList"', self.v6)
+        self.assertIn('id="fgApplyStyle"', self.v6)
+        self.assertIn('id="fgLegacyStyleNote"', self.v6)
         self.assertIn('id="fgReadyRow"', self.v6)
         self.assertIn('id="fgApproveAllBtn"', self.v6)
         self.assertIn('id="fgProgressCompile"', self.v6)
@@ -61,7 +63,7 @@ class FontgenUiTests(unittest.TestCase):
     def test_all_endpoints_present(self):
         for route in ('/api/fontgen/status', '/api/fontgen/glyph', '/api/fontgen/file',
                       '/api/fontgen/create', '/api/fontgen/start', '/api/fontgen/stop',
-                      '/api/fontgen/regenerate', '/api/fontgen/approve',
+                      '/api/fontgen/regenerate', '/api/fontgen/approve', '/api/fontgen/apply-style',
                       '/api/fontgen/compile', '/api/fontgen/archive'):
             self.assertIn(route, self.app, route)
         self.assertIn("/api/fontgen/styles", self.app)

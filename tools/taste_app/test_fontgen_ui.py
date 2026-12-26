@@ -25,10 +25,10 @@ class FontgenUiTests(unittest.TestCase):
         self.assertIn('#fontgenView{width:100%;max-width:960px;display:flex;flex-direction:column;gap:var(--s2)}', self.v6)
 
     def test_controls_and_actions(self):
-        for cid in ('fgFamily', 'fgPrompt', 'fgCharset', 'fgAnchor', 'fgStart', 'fgFailed',
+        for cid in ('fgFamily', 'fgPrompt', 'fgCharset', 'fgStyle', 'fgStart', 'fgFailed',
                     'fgStop', 'fgNew', 'fgArchive', 'fgBar', 'fgProgress', 'fgGrid',
                     'fgCompile', 'fgSample', 'fgPreview', 'fgSize', 'fgDlTtf', 'fgDlWoff2',
-                    'fgCopyCss', 'fgExport', 'fgLibPick'):
+                    'fgCopyCss', 'fgExport'):
             self.assertIn(f'id="{cid}"', self.v6, cid)
         self.assertIn("fgRegenerate(", self.v6)
         self.assertIn("fgApprove(", self.v6)
@@ -41,6 +41,17 @@ class FontgenUiTests(unittest.TestCase):
         self.assertIn("/api/fontgen/styles", self.v6)
         self.assertIn("Finished — your font is ready to download", self.v6)
         self.assertIn("Preview stays empty until the compiled font is ready", self.v6)
+        self.assertIn('id="fgSavedCard"', self.v6)
+        self.assertIn('id="fgSavedList"', self.v6)
+        self.assertIn('id="fgReadyRow"', self.v6)
+        self.assertIn('id="fgApproveAllBtn"', self.v6)
+        self.assertIn('id="fgProgressCompile"', self.v6)
+        self.assertIn('id="fgCompileIssues"', self.v6)
+        self.assertIn('id="fgRecompileBtn"', self.v6)
+        # Scene house style controls are hidden from this page (code-side only)
+        self.assertNotIn('id="fgAnchor"', self.v6)
+        self.assertNotIn("Active house style", self.v6)
+        self.assertNotIn("cat, neighbourhood", self.v6)
 
     def test_settings_defaults_reused(self):
         self.assertIn("set.default_steps", self.v6)

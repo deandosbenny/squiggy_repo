@@ -70,7 +70,7 @@ FONT_STYLES = {
                    "moderate stroke contrast, rounded open bowls, medium x-height, upright orientation"),
         "negative": "sans serif, no serifs, heavy slab blocks, display flourish"},
     "serif-transitional": {
-        "category": "serif", "stroke": "serif", "name": "Transitional serif",
+        "category": "serif", "stroke": "serif", "name": "Traditional serif",
         "prompt": ("transitional serif letterforms, sharp flat serifs, near-vertical stress, "
                    "clear thick-to-thin stroke contrast, tall x-height, upright classical proportions"),
         "negative": "sans serif, no serifs, brush script, rounded handwriting"},
@@ -321,7 +321,10 @@ def status(name):
             "font_style": doc.get("font_style", ""), "charset": doc["charset"],
             "total": len(doc["chars"]), "done": done,
             "approved": approved, "needs_review": needs_review, "glyphs": rows,
-            "compiled": doc.get("compiled"), "queue_len": len(doc.get("queue", [])),
+            "compiled": doc.get("compiled"), "compile_issues": doc.get("compile_issues", []),
+            "ready_to_compile": approved >= len(doc["chars"]),
+            "generated_all": done >= len(doc["chars"]) - 1,
+            "queue_len": len(doc.get("queue", [])),
             "sample_paragraph": SAMPLE_PARAGRAPH, "sample_symbols": SAMPLE_SYMBOLS,
             "progress": _state["state"] == "running" and _state["slug"] == doc["name"],
             "runner": dict(_state) if _state["slug"] == doc["name"] else None,
@@ -335,9 +338,15 @@ def libraries():
     for p in sorted(ROOT.glob("*/font.json")):
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
+            g = d.get("glyphs", {})
             out.append({"name": d["name"], "family": d.get("family", ""),
-                        "charset": d.get("charset", ""), "created": d.get("created", ""),
-                        "compiled": d.get("compiled")})
+                        "charset": d.get("charset", ""), "font_style": d.get("font_style", ""),
+                        "created": d.get("created", ""), "compiled": d.get("compiled"),
+                        "compile_issues": d.get("compile_issues", []),
+                        "approved": sum(1 for v in g.values() if v.get("approved")),
+                        "generated": sum(1 for c, v in g.items() if c != " " and v.get("status")
+                                         in ("ok", "needs_review", "approved", "failed")),
+                        "total": len(d.get("chars", []))})
         except (OSError, ValueError):
             continue
     return out
@@ -784,7 +793,7 @@ def _glyph_from_contours(contours, scale, baseline, sidebearing):
     return tt.glyph()
 
 
-def compile_font(name, woff2=False):
+def _compile_font(name, woff2=False):
     """Compile approved glyphs into an installable TTF (and WOFF2 if available).
     Refuses until every non-space character in the charset is approved."""
     doc = read_doc(name)
@@ -866,9 +875,29 @@ def compile_font(name, woff2=False):
     except ImportError:
         result["woff2"] = None
     doc["compiled"] = {**result, "at": _now()}
+    doc["compile_issues"] = []
     doc["updated"] = _now()
     write_doc(name, doc)
     return {"ok": True, **result}
+
+
+def compile_font(name, woff2=False):
+    """Compile and keep an honest, visible issue report on failure (owner
+    troubleshooting aid); clears the report on a successful compile."""
+    try:
+        return _compile_font(name, woff2=woff2)
+    except (ValueError, FileNotFoundError, OSError, RuntimeError, KeyError) as exc:
+        doc = read_doc(name)
+        issues = [str(exc)]
+        missing = [c for c in doc["chars"] if not doc["glyphs"].get(c, {}).get("approved")]
+        if missing:
+            issues.append(f"unapproved characters: {' '.join(missing[:30])}" +
+                          (" …" if len(missing) > 30 else ""))
+        doc["compile_issues"] = issues
+        doc["updated"] = _now()
+        write_doc(name, doc)
+        _log(f"{name} compile failed: {issues[0]}")
+        raise
 
 
 def file_path(name, fmt="ttf"):

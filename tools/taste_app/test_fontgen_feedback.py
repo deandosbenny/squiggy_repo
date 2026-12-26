@@ -18,6 +18,7 @@ class StylePresetTests(unittest.TestCase):
         cats = {v["category"] for v in fl.FONT_STYLES.values()}
         self.assertEqual(cats, {"serif", "sans-serif", "display", "handwriting", "monospace"})
         self.assertGreaterEqual(len(fl.FONT_STYLES), 8)
+        self.assertEqual(fl.FONT_STYLES["serif-transitional"]["name"], "Traditional serif")
         for key, v in fl.FONT_STYLES.items():
             self.assertTrue(v["prompt"] and v["negative"] and v["stroke"], key)
 

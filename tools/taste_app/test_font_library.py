@@ -151,6 +151,10 @@ class TraceAndCompileTests(LibraryTestBase):
         self.assertGreater(font["hhea"].ascent, 0)
         self.assertIn("name", font)
         self.assertEqual(res["metrics"]["upm"], 1000)
+        self.assertEqual(fl.read_doc("test-font")["compile_issues"], [])
+        row = next(r for r in fl.libraries() if r["name"] == "test-font")
+        self.assertEqual(row["approved"], 27)
+        self.assertTrue(row["compiled"])
 
 
 class QueueTests(LibraryTestBase):

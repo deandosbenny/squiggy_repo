@@ -116,5 +116,15 @@ class CustomDirRegistryTests(unittest.TestCase):
             self.assertTrue(rows[0]["dir_param"].startswith("custom:"))
 
 
+class GalleryLayoutTests(unittest.TestCase):
+    def test_saved_patterns_section_is_below_generations_grid_without_inner_scroll(self):
+        # Roadmap 10.1: patterns are their own headed section after #galGrid,
+        # with no fixed-height inner scroll trap.
+        html = (Path(__file__).resolve().parent / "taste_app.html").read_text(encoding="utf-8")
+        self.assertLess(html.index('id="galGrid"'), html.index('id="galPatternsWrap"'))
+        self.assertIn('id="galPatterns" class="gal-grid"></div>', html)
+        self.assertNotIn('id="galPatterns" class="gal-grid" style=', html)
+
+
 if __name__ == "__main__":
     unittest.main()

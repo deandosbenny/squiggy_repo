@@ -44,6 +44,8 @@ class FontgenUiTests(unittest.TestCase):
         self.assertIn("fgRegenerate(", self.v6)
         self.assertIn("fgApprove(", self.v6)
         self.assertIn("fgGlyphAction(", self.v6)
+        self.assertIn("retry queue ${runIndex} of ${runTotal}", self.v6)
+        self.assertIn("CPU fallback can extend this", self.v6)
         self.assertIn("g.status==='needs_review'&&g.image_url", self.v6)
         self.assertNotIn("g.image_url?`<button class=\"btn\" onclick=\"event.stopPropagation();fgApprove", self.v6)
         self.assertIn("Regenerate required", self.v6)

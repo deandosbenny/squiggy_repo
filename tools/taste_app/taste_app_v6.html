@@ -900,22 +900,32 @@ async function fgLoadLib(slug,quiet){
   $('fgProgressCard').classList.remove('hidden'); $('fgReviewCard').classList.remove('hidden'); $('fgPreviewCard').classList.remove('hidden');
   $('fgCounts').textContent=`${s.approved} of ${s.total} approved · ${s.done} generated · ${s.needs_review.length} need review`;
   const runner=s.runner||{};
-  const pct=s.total?Math.round(100*s.done/s.total):0;
+  const running=runner.state==='running';
+  const runTotal=running?Math.max(1,(runner.done||0)+(runner.total||0)):0;
+  const runIndex=running?Math.min(runTotal,(runner.done||0)+1):0;
+  const pct=running?Math.round(100*(runner.done||0)/runTotal):(s.total?Math.round(100*s.done/s.total):0);
   $('fgBar').style.width=pct+'%';
   const variantName=(FG.variants.find(v=>v.id===(s.font_variant||'regular'))||{}).name||'Regular';
-  $('fgProgress').textContent=`${s.family} · ${variantName} · ${s.done} of ${s.total} characters generated · ${s.approved} approved · ${s.needs_review.length} need review`+(runner.state==='running'&&runner.current?' · now: '+runner.current:'');
+  $('fgProgress').textContent=running
+    ?`${s.family} · ${variantName} · retry queue ${runIndex} of ${runTotal} · now: ${runner.current||'starting'} · ${s.done} glyph images currently stored`
+    :`${s.family} · ${variantName} · ${s.done} of ${s.total} characters generated · ${s.approved} approved · ${s.needs_review.length} need review`;
   // Dedicated progress section: running / review / ready / finished states
   const finished=!!s.compiled;
-  const running=runner.state==='running';
   const ready=!!s.ready_to_compile;
   $('fgProgressBig').style.width=(finished?100:pct)+'%';
   $('fgPhaseBadge').textContent=finished?'✓ Finished':(running?'● Running':(runner.state==='paused'||runner.state==='stopped'?'Paused':(ready?'Ready to compile':(s.generated_all?'Review & approve':'Idle'))));
   $('fgPhaseBadge').className='tag '+(finished||ready?'ok':(running?'warn':''));
   $('fgPhaseText').textContent=finished?'Finished — your font is ready to download':
-    (running?`Generating character ${runner.current||'…'} · ${s.done} of ${s.total} characters created`:
+    (running?`Generating ${runner.current||'a glyph'} · retry queue item ${runIndex} of ${runTotal}`:
       (ready?'Every character approved — compile your font now':
         (s.generated_all?`All characters generated — approve the remaining ${s.total-s.approved} to compile`:'Waiting to generate')));
-  $('fgProgressDetail').textContent=`${s.done} of ${s.total} characters created · ${s.approved} approved · ${s.needs_review.length} need review`+(running?' · one job at a time under the memory guard':'');
+  $('fgProgressDetail').textContent=running
+    ?`Retry queue: ${runIndex} of ${runTotal} · ${s.done} glyph images currently stored · one job at a time under the memory guard`
+    :`${s.done} of ${s.total} characters created · ${s.approved} approved · ${s.needs_review.length} need review`;
+  if(running){
+    const minutes=Math.max(1,Math.round((runner.total||0)*25/60));
+    $('fgEtaInfo').textContent=`${runner.total||0} glyph(s) remain in this queue · roughly ${minutes} min at baseline speed; retries and CPU fallback can extend this`;
+  }
   $('fgRunLog').textContent=(s.log||[]).slice(-8).join('\n')||'No run log yet.';
   $('fgReadyRow').style.display=(ready&&!finished&&!running)?'flex':'none';
   $('fgApproveAllBtn').disabled=running||s.done<=1||ready;

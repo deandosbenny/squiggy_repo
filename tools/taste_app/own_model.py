@@ -13,6 +13,8 @@ import base64
 import hashlib
 import io
 import json
+import re
+import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -318,6 +320,221 @@ def status() -> dict:
             "rules": ["Only your own drawings and illustrations are training inputs. Each one needs your declaration.",
                       "Repost and reference material does not belong in this dataset.",
                       "Adding copies the file; originals are never changed."]}
+
+
+# ---------- Step 3 wizard: profile trigger, dataset checks, captions, pack ----------
+# Locked trigger per tool (taught to the adapter; shown read-only in the UI).
+TRIGGERS = {"graphite": "sqg_grph", "charcoal": "sqg_chcl",
+            "coloured-pencil": "sqg_colp", "crayon": "sqg_cryn"}
+MIN_SUBJECTS = 8
+MIN_SOURCE_EDGE = 1024
+NEAR_DUP_DIST = 6  # average-hash (64-bit) Hamming distance at/below this = near-duplicate
+PACK_ROOT = Path.home() / "Documents/Deandos/own-model/training"
+CAPTION_META = DATASET / "caption_meta.json"
+_CAPTION_FIELDS = ("subject", "angle", "framing", "lighting")
+_MEDIUM_TERMS = ("warm cream paper", "toned tan paper", "white paper", "cream paper",
+                 "coloured pencil", "colored pencil", "graphite", "charcoal", "crayon",
+                 "pencil", "paper")
+
+
+def trigger_for(tool):
+    import generate
+    return TRIGGERS[generate._valid_tool(tool)]
+
+
+def _clean_caption_field(text):
+    """Caption field with medium terms scrubbed out (content only, Step 3)."""
+    t = " ".join(str(text or "").split())
+    for term in sorted(_MEDIUM_TERMS, key=len, reverse=True):
+        t = re.sub(rf"\b{re.escape(term)}\b", "", t, flags=re.I)
+    t = " ".join(t.replace(" ,", ",").split()).strip(" ,-")
+    return t[:80]
+
+
+def caption_for(meta_row, tool):
+    """Templated caption: locked trigger first, then content fields only."""
+    fields = [_clean_caption_field((meta_row or {}).get(f, "")) for f in _CAPTION_FIELDS]
+    if not fields[0]:
+        return ""
+    return ", ".join([trigger_for(tool)] + [f for f in fields if f])
+
+
+def caption_meta() -> dict:
+    try:
+        data = json.loads(CAPTION_META.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+
+
+def set_caption_meta(updates) -> dict:
+    known = {row.get("sha") for row in examples()}
+    meta = caption_meta()
+    saved = 0
+    for sha, fields in (updates or {}).items():
+        if sha not in known or not isinstance(fields, dict):
+            continue
+        meta[sha] = {f: _clean_caption_field(fields.get(f, "")) for f in _CAPTION_FIELDS}
+        saved += 1
+    CAPTION_META.parent.mkdir(parents=True, exist_ok=True)
+    CAPTION_META.write_text(json.dumps(meta, indent=1, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, "saved": saved,
+            "message": f"Saved caption details for {saved} drawing(s)."}
+
+
+def _ahash(path) -> int:
+    im = Image.open(path).convert("L").resize((8, 8))
+    vals = list(im.tobytes())
+    mean = sum(vals) / len(vals)
+    bits = 0
+    for v in vals:
+        bits = (bits << 1) | (1 if v >= mean else 0)
+    return bits
+
+
+def _stored_sha256(row):
+    f = IMAGES / f"{row.get('sha', '')}.png"
+    if not f.is_file():
+        return None
+    return hashlib.sha256(f.read_bytes()).hexdigest()
+
+
+def dataset_checks() -> dict:
+    rows = examples()
+    meta = caption_meta()
+    subjects = sorted({_clean_caption_field(meta.get(r.get("sha"), {}).get("subject", "")).lower()
+                       for r in rows if _clean_caption_field(meta.get(r.get("sha"), {}).get("subject", ""))})
+    missing_subjects = [r.get("name", "") for r in rows
+                        if not _clean_caption_field(meta.get(r.get("sha"), {}).get("subject", ""))]
+    small = []
+    for r in rows:
+        size = r.get("size") or [0, 0]
+        try:
+            edge = max(int(size[0]), int(size[1]))
+        except (TypeError, ValueError, IndexError):
+            edge = 0
+        if edge < MIN_SOURCE_EDGE:
+            small.append(r.get("name", ""))
+    hashes = {}
+    for r in rows:
+        f = IMAGES / f"{r.get('sha', '')}.png"
+        if f.is_file():
+            try:
+                hashes[r.get("sha")] = _ahash(f)
+            except Exception:
+                pass
+    pairs = []
+    shas = [s for s in hashes]
+    for i in range(len(shas)):
+        for j in range(i + 1, len(shas)):
+            dist = bin(hashes[shas[i]] ^ hashes[shas[j]]).count("1")
+            if dist <= NEAR_DUP_DIST:
+                by_sha = {r.get("sha"): r.get("name", "") for r in rows}
+                pairs.append({"a": by_sha.get(shas[i], ""), "b": by_sha.get(shas[j], ""), "distance": dist})
+    manifest = [{"sha": r.get("sha", ""), "name": r.get("name", ""), "size": r.get("size"),
+                 "stored_sha256": _stored_sha256(r)} for r in rows]
+    checks = [
+        {"name": f"planned dataset ({TARGET} own drawings)", "ok": len(rows) >= TARGET,
+         "detail": f"{len(rows)} of {TARGET}"},
+        {"name": f"at least {MIN_SUBJECTS} distinct subjects", "ok": len(subjects) >= MIN_SUBJECTS,
+         "detail": f"{len(subjects)} distinct subject(s) recorded"},
+        {"name": "every drawing has a subject for its caption", "ok": bool(rows) and not missing_subjects,
+         "detail": "all recorded" if rows and not missing_subjects else f"{len(missing_subjects)} missing"},
+        {"name": f"sources at least {MIN_SOURCE_EDGE}px on the longest edge", "ok": not small,
+         "detail": "all sources large enough" if not small else f"too small: {', '.join(small[:4])}"},
+        {"name": "no near-duplicate drawings", "ok": not pairs,
+         "detail": "no near-duplicate pairs" if not pairs else f"{len(pairs)} near-duplicate pair(s)"},
+        {"name": "sha256 manifest complete (every stored file present)", "ok": bool(rows) and all(m["stored_sha256"] for m in manifest),
+         "detail": f"{len(manifest)} stored file(s) hashed"},
+    ]
+    return {"checks": checks, "count": len(rows), "target": TARGET, "subjects": subjects,
+            "missing_subjects": missing_subjects, "small_sources": small,
+            "near_duplicates": pairs, "manifest": manifest}
+
+
+def wizard(tool="graphite", surface="warm-cream") -> dict:
+    import generate
+    tool = generate._valid_tool(tool)
+    surface = generate._valid_surface(surface)
+    meta = caption_meta()
+    samples = []
+    for r in examples():
+        m = meta.get(r.get("sha"), {})
+        samples.append({"sha": r.get("sha", ""), "name": r.get("name", ""), "size": r.get("size"),
+                        **{f: m.get(f, "") for f in _CAPTION_FIELDS},
+                        "caption": caption_for(m, tool)})
+    return {"tool": tool, "surface": surface, "trigger": trigger_for(tool),
+            "tools": sorted(generate.TOOLS), "surfaces": sorted(generate.SURFACES),
+            "checks": dataset_checks(), "samples": samples}
+
+
+def _pack_yaml(tool, surface, trigger, count) -> str:
+    return "\n".join([
+        "# Squiggy training pack (draft starting-point config).",
+        "# Verify field names against the current AI-Toolkit documentation before a run;",
+        "# Squiggy never launches training itself.",
+        f"name: squiggy-{tool}-{surface}",
+        f"trigger: {trigger}",
+        "model: TongYi-MAI/Z-Image-Turbo",
+        "adapter:",
+        "  type: ostris/zimage_turbo_training_adapter v2 (de-distillation)",
+        "  rank: 16",
+        "  alpha: 16",
+        "training:",
+        "  steps: 3000",
+        "  learning_rate: 0.0001",
+        "  optimizer: adamw8bit",
+        "  batch_size: 1",
+        "  caption_dropout_rate: 0  # planned: trainer dropout must never strip the trigger",
+        "  save_every: 500",
+        "  save_total_limit: 6",
+        "dataset:",
+        "  path: ./images",
+        "  captions: alongside each image as <sha>.txt, trigger first in 100% of files",
+        f"  images: {count}",
+        f"  planned: {TARGET}",
+        "",
+    ])
+
+
+def build_training_pack(tool="graphite", surface="warm-cream") -> dict:
+    """Write an external-training pack (copies + captions + YAML + manifest).
+
+    Refused until every dataset check passes. Copies only: dataset originals
+    are never moved or changed, and the server never launches training.
+    """
+    import generate
+    tool = generate._valid_tool(tool)
+    surface = generate._valid_surface(surface)
+    trigger = trigger_for(tool)
+    w = wizard(tool, surface)
+    checks = w["checks"]
+    failed = [c["name"] for c in checks["checks"] if not c["ok"]]
+    if failed:
+        return {"ok": False, "message": "Training pack not built yet. Unmet: " + "; ".join(failed),
+                "checks": checks}
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    pack = PACK_ROOT / f"{tool}-{surface}" / stamp
+    (pack / "images").mkdir(parents=True)
+    entries = []
+    for s in w["samples"]:
+        src = IMAGES / f"{s['sha']}.png"
+        dst = pack / "images" / src.name
+        shutil.copyfile(src, dst)
+        (pack / "images" / f"{s['sha']}.txt").write_text(s["caption"] + "\n", encoding="utf-8")
+        entries.append({"sha": s["sha"], "name": s["name"], "caption": s["caption"],
+                        "sha256": hashlib.sha256(dst.read_bytes()).hexdigest()})
+    yaml_text = _pack_yaml(tool, surface, trigger, len(entries))
+    (pack / "config.yaml").write_text(yaml_text, encoding="utf-8")
+    (pack / "manifest.json").write_text(json.dumps(
+        {"tool": tool, "surface": surface, "trigger": trigger, "built": _now(),
+         "images": entries, "checks": checks["checks"]}, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, "path": str(pack), "yaml": yaml_text,
+            "message": (f"Training pack built at {pack} ({len(entries)} images, captions in 100% of files). "
+                        "Squiggy does not run training: launch this pack with your external trainer when you are ready."),
+            "checks": checks}
 
 
 def _train_preflight() -> dict:

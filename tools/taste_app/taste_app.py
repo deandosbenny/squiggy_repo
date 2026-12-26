@@ -294,6 +294,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, app_settings.get())
         elif url.path == "/api/own-model/status":
             self._json(200, own_model.status())
+        elif url.path == "/api/own-model/wizard":
+            q = parse_qs(url.query)
+            self._json(200, own_model.wizard(q.get("tool", ["graphite"])[0], q.get("surface", ["warm-cream"])[0]))
         elif url.path == "/api/references/archive":
             keys = taste.archive_keys()
             self._json(200, {"keys": keys, "count": len(keys), "added": list(taste.provided_index().keys())})
@@ -379,6 +382,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, own_model.run_feasibility())
             if self.path == "/api/own-model/start":
                 return self._json(200, own_model.start_training())
+            if self.path == "/api/own-model/captions":
+                return self._json(200, own_model.set_caption_meta(data.get("updates") or {}))
+            if self.path == "/api/own-model/training-pack":
+                return self._json(200, own_model.build_training_pack(data.get("tool", "graphite"), data.get("surface", "warm-cream")))
             if self.path == "/api/upscale/export":
                 return self._json(200, export_upscaled(str(data.get("key", ""))))
             if self.path == "/api/refine/start":

@@ -352,6 +352,36 @@ body.embed{background-image:none}
     <button class="btn" id="omStart" disabled onclick="startOwnTraining()">Start training</button>
     <span class="hint" id="omStartMsg">Training stays off until every gate above is met.</span>
   </div>
+  <h3>Training wizard</h3>
+  <p class="hint">Profile first, then dataset checks, captions, and only then a training pack for an external trainer. Squiggy never trains and never uploads: the pack is files on this machine for you to launch elsewhere when you are ready. Draw the 30 sheets only once the checks below make sense for them.</p>
+  <div class="row" style="margin-top:8px">
+    <label class="hint">Tool <select id="omTool" onchange="omWizard()">
+      <option value="graphite">Graphite pencil</option>
+      <option value="charcoal">Charcoal</option>
+      <option value="coloured-pencil">Coloured pencil</option>
+      <option value="crayon">Crayon</option>
+    </select></label>
+    <label class="hint">Surface <select id="omSurface" onchange="omWizard()">
+      <option value="warm-cream">Warm cream paper</option>
+      <option value="white">White paper</option>
+      <option value="toned-tan">Toned tan paper</option>
+    </select></label>
+    <span class="hint">Locked trigger: <code id="omTrigger">sqg_grph</code></span>
+    <button class="btn ghost" id="omCheckBtn" onclick="omWizard()">Run dataset checks</button>
+  </div>
+  <ul id="omChecks" style="list-style:none;padding:0;margin-top:8px"></ul>
+  <h3>Captions (content only)</h3>
+  <p class="hint">Subject (required), then angle / framing / lighting if useful. Medium words (graphite, pencil, paper…) are removed for you. The locked trigger is added first in every caption.</p>
+  <div id="omSamples"></div>
+  <div class="row" style="margin-top:8px">
+    <button class="btn ghost" id="omSaveCaptions" onclick="omSaveCaptions()">Save caption details</button>
+    <span class="hint" id="omCapNote"></span>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button class="btn" id="omPackBtn" onclick="omBuildPack()">Build training pack</button>
+    <span class="hint" id="omPackMsg">Builds only when every check above passes. The server never starts training.</span>
+  </div>
+  <pre id="omPackYaml" class="hint" style="margin-top:8px;white-space:pre-wrap"></pre>
 </div>
 
 <div class="card" id="style">
@@ -1558,6 +1588,38 @@ async function loadOwnModel(){
   $('omStart').disabled=!s.can_train;
   $('omFolder').textContent=s.folder.path;
   $('omWaiting').textContent=s.folder.waiting+' waiting to import';
+  omWizard();
+}
+async function omWizard(){
+  if(!$('omTool')) return;
+  const tool=$('omTool').value||'graphite', surface=$('omSurface').value||'warm-cream';
+  const r=await get('/api/own-model/wizard?tool='+encodeURIComponent(tool)+'&surface='+encodeURIComponent(surface));
+  $('omTrigger').textContent=r.trigger||'';
+  const c=r.checks||{};
+  $('omChecks').innerHTML=(c.checks||[]).map(x=>`<li>${x.ok?'✓':'○'} <b>${esc(x.name)}</b> <span class="hint">${esc(x.detail||'')}</span></li>`).join('');
+  $('omSamples').innerHTML=(r.samples||[]).map(s=>`
+    <div style="border-top:1px solid var(--line);padding:8px 0">
+      <div class="hint"><b>${esc(s.name||'')}</b> · ${esc((s.size||[]).join('×'))} · <code>${esc(s.caption||'(no subject yet)')}</code></div>
+      <div class="row" style="margin-top:4px">
+        <input class="omCap" data-sha="${esc(s.sha)}" data-f="subject" placeholder="subject (required)" value="${esc(s.subject||'')}" style="width:180px">
+        <input class="omCap" data-sha="${esc(s.sha)}" data-f="angle" placeholder="angle" value="${esc(s.angle||'')}" style="width:130px">
+        <input class="omCap" data-sha="${esc(s.sha)}" data-f="framing" placeholder="framing" value="${esc(s.framing||'')}" style="width:130px">
+        <input class="omCap" data-sha="${esc(s.sha)}" data-f="lighting" placeholder="lighting" value="${esc(s.lighting||'')}" style="width:150px">
+      </div>
+    </div>`).join('') || '<p class="hint">No drawings in the dataset yet. Add your own above or via the drop folder.</p>';
+}
+async function omSaveCaptions(){
+  const updates={};
+  document.querySelectorAll('.omCap').forEach(inp=>{ const sha=inp.dataset.sha; updates[sha]=updates[sha]||{}; updates[sha][inp.dataset.f]=inp.value; });
+  const r=await api('/api/own-model/captions',{updates});
+  $('omCapNote').textContent=r.message||(r.ok?'Saved.':'Could not save.');
+  omWizard();
+}
+async function omBuildPack(){
+  const r=await api('/api/own-model/training-pack',{tool:$('omTool').value,surface:$('omSurface').value});
+  $('omPackMsg').textContent=r.message||'';
+  $('omPackYaml').textContent=r.yaml||'';
+  omWizard();
 }
 async function scanOwnFolder(){
   if(!$('omOwn').checked){ $('omScanMsg').textContent='Tick the box first: confirm these are your own work.'; return; }

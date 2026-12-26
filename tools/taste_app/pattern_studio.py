@@ -21,6 +21,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from deandos_manager import taste
+import seam_fix
 import transparent
 from PIL import ImageOps
 
@@ -29,6 +30,8 @@ MOTIF_DIR = HOME / "Documents/Deandos/pattern-motifs"
 LAYOUT_DIR = taste.TASTE / "studio_layouts"
 TILE_DIR = HOME / "Documents/Deandos/placeholders/patterns/manual"
 BG_DIR = HOME / "Documents/Deandos/pattern-backgrounds"
+BG_CAND_DIR = HOME / "Documents/Deandos/pattern-backgrounds/candidates"
+BG_CURATED_FILE = taste.TASTE / "curated_backgrounds.json"
 SAVE_DIRS_FILE = taste.TASTE / "pattern_save_dirs.json"
 BG_EXT = (".png", ".jpg", ".jpeg", ".webp")
 BG_MAX_BYTES = 15 * 1024 * 1024
@@ -36,6 +39,7 @@ PAPER = (243, 236, 220)
 TILE_PX = 1024
 SLUG = re.compile(r"^[a-z0-9-]{1,80}$")
 SEAM_LIMIT = 3.0  # wrapped tiles measure about 1.7 here; an unwrapped figure at an edge measures about 66
+CLEANUP_LARGE_PX = 192  # smallest rendered figure at/above this gets seam repair + tone; below: tone only (Step 4a)
 
 
 def _slug(name):
@@ -127,20 +131,164 @@ def motifs():
     return rows
 
 
-def backgrounds():
-    if not BG_DIR.exists():
+BACKGROUND_PROMPTS = [
+    "light graphite hatching in loose parallel strokes on warm cream paper, empty and even, no figures, no text",
+    "fine stippled dot field in soft grey pencil on cream paper, even density, no figures, no text",
+    "faint wobbly hand-ruled grid of pencil lines on warm cream paper, very light, no figures, no text",
+    "soft charcoal smudges and light cloud shapes on warm paper, empty, no figures, no text",
+    "fine wavy contour lines like a map, pencil on cream paper, no figures, no text",
+    "sparse small dashes and tiny crosses scattered on warm paper, no figures, no text",
+    "torn-paper texture in soft grey on warm cream, no figures, no text",
+    "diagonal graphite stroke streaks in light grey on cream paper, grainy, no figures, no text",
+    "gentle concentric pencil ripples on warm cream paper, sparse, no figures, no text",
+    "short broken pencil dashes in loose rows on cream paper, even density, no figures, no text",
+    "soft graphite cross-hatch clouds fading across warm paper, empty centre, no figures, no text",
+    "tiny hand-drawn stars and dots scattered sparsely on cream paper, no figures, no text",
+    "delicate pencil pebble texture in pale grey on warm cream paper, no figures, no text",
+    "uneven horizontal pencil grain lines on cream paper, calm and light, no figures, no text",
+    "faint spiral doodle texture in soft graphite on warm cream paper, no figures, no text",
+    "mottled paper grain with sparse soft pencil flecks on cream paper, no figures, no text",
+]
+
+
+def background_prompt_packs() -> dict:
+    """Step 4b: 16 curated generated-background prompt lines, ready for Pattern
+    mode in Bulk (owner generates and curates the survivors in Gallery)."""
+    return {"count": len(BACKGROUND_PROMPTS), "prompts": list(BACKGROUND_PROMPTS),
+            "curated": curated_backgrounds(),
+            "guidance": ("Queue in Bulk with Pattern mode ticked; seam-ify survivors via "
+                         "'Use as background' from Gallery/Curate (seam score <= 2). "
+                         "Only the owner curates which become picker backgrounds.")}
+
+
+def curated_backgrounds() -> list:
+    """Names of generated backgrounds approved by the owner in Gallery."""
+    try:
+        data = json.loads(BG_CURATED_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return []
-    return [{"name": p.stem, "size": list(Image.open(p).size)} for p in sorted(BG_DIR.iterdir())
-            if p.suffix.lower() in BG_EXT and SLUG.match(p.stem)]
+    return [n for n in (data.get("names", []) if isinstance(data, dict) else []) if SLUG.match(str(n))]
+
+
+def _mark_curated_background(name):
+    if not SLUG.match(name or ""):
+        raise ValueError("unknown background")
+    names = curated_backgrounds()
+    if name not in names:
+        names.append(name)
+        BG_CURATED_FILE.parent.mkdir(parents=True, exist_ok=True)
+        BG_CURATED_FILE.write_text(json.dumps({"names": names}, indent=1), encoding="utf-8")
+    return names
+
+
+def background_from_gallery(source_key, name=None, seam_limit=2.0):
+    """Step 4b: turn any Gallery/Curate image into a seamless library background.
+
+    Copies the source (never moves/deletes it), seam-repairs and verifies the
+    seam score; if it is above `seam_limit`, applies a feather blend once.
+    The result is saved under pattern-backgrounds/candidates and registered in
+    the picker's curated list for the owner to choose.
+    """
+    src = taste.image_path("cand", source_key)
+    if not src.is_file():
+        raise ValueError("that generated image is not on disk")
+    slug = _slug(name or Path(source_key).stem + "-bg")
+    dest = BG_CAND_DIR / f"{slug}.png"
+    if dest.exists():
+        raise ValueError(f"a candidate background called {slug} already exists; choose another name")
+    BG_CAND_DIR.mkdir(parents=True, exist_ok=True)
+    im = Image.open(src).convert("RGB")
+    repaired, _ = seam_fix.mirror_repair(im)
+    score = seam_score(repaired)
+    blended = False
+    if score > seam_limit:
+        repaired = seam_fix.feather_blend(repaired)
+        blended = True
+        score = seam_score(repaired)
+    repaired.save(dest, optimize=True)
+    _mark_curated_background(slug)
+    return {"name": slug, "path": str(dest), "source": source_key,
+            "seam_score": score, "seam_ok": score <= seam_limit, "blended": blended,
+            "url": f"/api/studio/file?kind=bg&name={quote(slug)}"}
+
+
+def _background_files():
+    """Library backgrounds: BG_DIR root plus generated candidates in its subfolder."""
+    out = {}
+    if BG_DIR.exists():
+        for p in sorted(BG_DIR.iterdir()):
+            if p.is_file() and p.suffix.lower() in BG_EXT and SLUG.match(p.stem):
+                out[p.stem] = p
+    if BG_CAND_DIR.exists():
+        for p in sorted(BG_CAND_DIR.iterdir()):
+            if p.is_file() and p.suffix.lower() in BG_EXT and SLUG.match(p.stem):
+                out.setdefault(p.stem, p)
+    return out
+
+
+def motif_tags(name):
+    """Step 4c unified tags for a pattern figure (derived provenance + user tags)."""
+    import unified_tags as ut
+    info = _figure_files().get(name)
+    source = ""
+    if info:
+        meta = info[0].with_suffix(".json")
+        if meta.is_file():
+            try:
+                source = json.loads(meta.read_text(encoding="utf-8")).get("source", "")
+            except (OSError, ValueError):
+                pass
+    derived = ["kind:" + (info[1] if info else "unknown")]
+    if source:
+        derived.append("src:" + (source.split("/")[0][:20] or "unknown"))
+    return {"derived_tags": derived, "user_tags": ut.load_user_tags().get("motif:" + name, [])}
+
+
+def tray_page(q="", kind="", tag="", page=1, per_page=24):
+    """Step 4d server-paged/filtered motif listing for the tray."""
+    rows = motifs()
+    q = (q or "").strip().lower()
+    kind = (kind or "").strip().lower()
+    tag = (tag or "").strip().lower()
+    filtered = []
+    for m in rows:
+        if kind and m.get("kind") != kind:
+            continue
+        t = motif_tags(m["name"])
+        m = {**m, **t}
+        hay = " ".join([m["name"], m.get("source", ""), m["kind"]] + m["derived_tags"] + m["user_tags"]).lower()
+        if q and q not in hay:
+            continue
+        if tag and tag not in [x.lower() for x in m["derived_tags"] + m["user_tags"]]:
+            continue
+        filtered.append(m)
+    per_page = max(1, min(int(per_page), 100))
+    total = len(filtered)
+    pages = max(1, (total + per_page - 1) // per_page)
+    page = max(1, min(int(page), pages))
+    return {"items": filtered[(page - 1) * per_page:page * per_page],
+            "total": total, "page": page, "pages": pages, "per_page": per_page}
+
+
+def backgrounds():
+    curated = set(curated_backgrounds())
+    rows = []
+    for name, p in sorted(_background_files().items()):
+        try:
+            size = list(Image.open(p).size)
+        except Exception:
+            continue
+        rows.append({"name": name, "size": size, "curated": name in curated,
+                     "candidate": p.parent == BG_CAND_DIR})
+    return rows
 
 
 def background_path(name):
     if not SLUG.match(name or ""):
         raise ValueError("unknown background")
-    for ext in BG_EXT:
-        p = BG_DIR / f"{name}{ext}"
-        if p.is_file():
-            return p
+    files = _background_files()
+    if name in files:
+        return files[name]
     raise FileNotFoundError(name)
 
 
@@ -295,6 +443,69 @@ def seam_score(tile):
     return round(max(scores), 3)
 
 
+def _smallest_figure_px(layout, motif_loader=None):
+    """Smallest rendered figure size (longest edge × scale, tile pixels)."""
+    loader = motif_loader or load_motif
+    cache, vals = {}, []
+    for p in layout.get("placements", []):
+        name = p.get("motif", "")
+        if name not in cache:
+            try:
+                cache[name] = loader(name).size
+            except Exception:
+                cache[name] = (TILE_PX, TILE_PX)
+        w, h = cache[name]
+        vals.append(max(w, h) * float(p.get("scale", 0.7)))
+    return min(vals) if vals else float(TILE_PX)
+
+
+def _tone_unify(img, strength=0.25):
+    """Deterministic mild tone unify: pull the tile's luminance mean/std a
+    little toward the warm-paper target (additive, so colours keep their
+    relationships and dark pixels cannot blow out)."""
+    arr = np.array(img.convert("RGB")).astype(float)
+    lum = arr[:, :, 0] * 0.299 + arr[:, :, 1] * 0.587 + arr[:, :, 2] * 0.114
+    mean, std = float(lum.mean()), float(lum.std()) or 1.0
+    paper_lum = 0.299 * PAPER[0] + 0.587 * PAPER[1] + 0.114 * PAPER[2]
+    target_mean = mean + (paper_lum - mean) * strength
+    target_std = std + (42.0 - std) * strength
+    new = np.clip((lum - mean) * (target_std / max(std, 1.0)) + target_mean, 0, 255)
+    out = np.clip(arr + (new - lum)[:, :, None], 0, 255).astype(np.uint8)
+    return Image.fromarray(out)
+
+
+def cleanup_tile(tile, layout, background="paper", motif_loader=None):
+    """Step 4a deterministic-first cleanup of a rendered opaque tile.
+
+    Adaptive by the smallest rendered figure: large figures get seam repair
+    (mirror + feather) plus tone unify; tiny figures get tone only (no
+    feather/upscale that would mush them). Every step is seam-gated: it is
+    kept only when the seam score does not get worse. Placements are never
+    moved — this operates on rendered pixels only. Transparent tiles are
+    returned untouched. Returns (image, report).
+    """
+    smallest = _smallest_figure_px(layout, motif_loader=motif_loader)
+    before = seam_score(tile)
+    if background == "transparent":
+        return tile, {"mode": "none-transparent", "smallest_px": round(smallest),
+                      "seam_before": before, "seam_after": before, "applied": False, "steps": []}
+    mode = "seam+tone" if smallest >= CLEANUP_LARGE_PX else "tone-only"
+    out, steps = tile, []
+    if mode == "seam+tone":
+        cand, _repairs = seam_fix.mirror_repair(out.convert("RGB"))
+        cand = seam_fix.feather_blend(cand)
+        if seam_score(cand) <= seam_score(out):
+            out = cand
+            steps.append("seam repair")
+    toned = _tone_unify(out)
+    if seam_score(toned) <= seam_score(out):
+        out = toned
+        steps.append("tone unify")
+    after = seam_score(out)
+    return out, {"mode": mode, "smallest_px": round(smallest), "seam_before": before,
+                 "seam_after": after, "applied": bool(steps) and after <= before, "steps": steps}
+
+
 SAVE_PRESETS = {
     "manual": "Placeholders/patterns/manual (default)",
     "deandos-patterns": "Documents/Deandos/patterns",
@@ -425,6 +636,7 @@ def apply_layout(name, background=None, out_dir=None):
     if not layout.get("placements"):
         raise ValueError("place at least one figure first")
     tile = render_tile(layout, background=layout.get("background", "paper"))
+    tile, cleanup = cleanup_tile(tile, layout, background=layout.get("background", "paper"))
     dest, dir_param = resolve_save_dir(out_dir) if out_dir else (TILE_DIR, "manual")
     if str(dir_param).startswith("custom:"):
         _register_custom_dir(dest)
@@ -436,7 +648,7 @@ def apply_layout(name, background=None, out_dir=None):
     files = {"paper": f"{layout['name']}.png", "transparent": f"{layout['name']}-transparent.png",
              "preview": f"{layout['name']}-3x3.jpg"}
     report = {"name": layout["name"], "figures": len(layout["placements"]), "background": layout.get("background", "paper"), "seam_score": score,
-              "seam_ok": score < SEAM_LIMIT, "applied": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "seam_ok": score < SEAM_LIMIT, "cleanup": cleanup, "applied": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "dir": str(dest), "dir_param": dir_param, "files": files,
               "urls": {k: _tile_url(dir_param, v) for k, v in files.items()}}
     (dest / f"{layout['name']}-report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

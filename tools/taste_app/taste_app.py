@@ -30,6 +30,7 @@ import generate  # noqa: E402
 import presets  # noqa: E402
 import bulk  # noqa: E402
 import pattern_studio as studio  # noqa: E402
+import unified_tags  # noqa: E402
 import raw_export  # noqa: E402
 import transparent  # noqa: E402
 import headshot_status  # noqa: E402
@@ -183,6 +184,7 @@ class Handler(BaseHTTPRequestHandler):
                 critic_flags.attach(run_row.get("files", []))
                 image_checks.attach(run_row.get("files", []))
             snap["patterns"] = studio.saved_patterns()
+            unified_tags.attach(snap)
             self._json(200, snap)
         elif url.path == "/api/refine/status":
             qs = parse_qs(url.query)
@@ -214,6 +216,14 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/studio/state":
             self._json(200, {"motifs": studio.motifs(), "layouts": studio.layouts(), "backgrounds": studio.backgrounds(),
                              "save_locations": studio.save_locations()})
+        elif url.path == "/api/studio/tray":
+            qs = parse_qs(url.query)
+            self._json(200, studio.tray_page(
+                q=qs.get("q", [""])[0], kind=qs.get("kind", [""])[0],
+                tag=qs.get("tag", [""])[0], page=int(qs.get("page", ["1"])[0] or 1),
+                per_page=int(qs.get("per_page", ["24"])[0] or 24)))
+        elif url.path == "/api/patterns/background-prompts":
+            self._json(200, studio.background_prompt_packs())
         elif url.path == "/api/patterns/file":
             qs = parse_qs(url.query)
             try:
@@ -450,6 +460,19 @@ class Handler(BaseHTTPRequestHandler):
                 raw = data.get("data", "")
                 payload = base64.b64decode(raw.split(",", 1)[-1], validate=True) if raw else b""
                 return self._json(200, {"ok": True, **studio.save_background(data.get("name", ""), payload)})
+            if self.path == "/api/studio/background-from-gallery":
+                return self._json(200, {"ok": True, **studio.background_from_gallery(
+                    data.get("key", ""), data.get("name") or None)})
+            if self.path == "/api/tags/add":
+                return self._json(200, unified_tags.add_user_tag(data.get("key", ""), data.get("tag", "")))
+            if self.path == "/api/tags/remove":
+                return self._json(200, unified_tags.remove_user_tag(data.get("key", ""), data.get("tag", "")))
+            if self.path == "/api/tags/motif/add":
+                key = "motif:" + str(data.get("name", "")).strip()
+                return self._json(200, unified_tags.add_user_tag(key, data.get("tag", "")))
+            if self.path == "/api/tags/motif/remove":
+                key = "motif:" + str(data.get("name", "")).strip()
+                return self._json(200, unified_tags.remove_user_tag(key, data.get("tag", "")))
             if self.path == "/api/studio/save":
                 return self._json(200, {"ok": True, "layout": studio.save_layout(data.get("layout", {}))})
             if self.path == "/api/studio/fill":

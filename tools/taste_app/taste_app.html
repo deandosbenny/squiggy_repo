@@ -490,7 +490,7 @@ body.embed{background-image:none}
     <label class="hint">Sort <select id="galSort" onchange="renderGallery(false)"><option value="newest">newest first</option><option value="high">pair score, high first</option><option value="low">pair score, low first</option><option value="fewest">fewest comparisons first</option></select></label>
     <label class="hint">Show <select id="galFilter" onchange="renderGallery(false)">
       <option value="all">all images</option><option value="unrated">not rated yet</option><option value="rated-up">liked</option><option value="rated-down">disliked</option><option value="noted">has notes</option><option value="ok">working (not blank)</option><option value="blank">blank / failed</option></select></label>
-    <input id="galSearch" placeholder="search prompt, run or notes" oninput="renderGallery(false)" style="width:300px">
+    <input id="galSearch" placeholder="search prompt, run, notes, feedback or tags" oninput="renderGallery(false)" style="width:340px">
     <span id="galCount" class="hint gal-count"></span>
   </div>
   <div class="row" style="margin:6px 0 10px">
@@ -572,7 +572,7 @@ body.embed{background-image:none}
       <li><b>Name and save.</b> Give the layout a name and press <b>Save layout</b>. Open it again any time from the saved layouts list.</li>
       <li><b>Apply.</b> Press <b>Apply: render seamless tile</b>. The result is saved to <i>Documents/Deandos/placeholders/patterns/manual/</i>: a paper-coloured tile, a transparent tile, and a 3×3 preview. The seam score should be about 1 to 2; anything above 3 is flagged.</li>
     </ol>
-    <p class="hint"><b>Backgrounds.</b> The tile's background is a choice: <i>Warm paper</i> (plain, matches the drawings), <i>Transparent</i> (figures only, for placing on other designs), or any image in the library. Your own backgrounds: press <b>Upload background</b> and pick a picture; it is resized to a square and saved to <i>Documents/Deandos/pattern-backgrounds</i>. The library starts with five owner backgrounds. A background photo may not join seamlessly by itself; the seam score after Apply tells you if it does.</p>
+    <p class="hint"><b>Backgrounds.</b> The tile's background is a choice: <i>Warm paper</i> (plain, matches the drawings), <i>Transparent</i> (figures only, for placing on other designs), or any image in the library — including curated generated backgrounds marked <i>curated</i>. Press <b>Use as background</b> on any Gallery or Curate image to seam-ify it and add it here. Your own backgrounds: press <b>Upload background</b> and pick a picture; it is resized to a square and saved to <i>Documents/Deandos/pattern-backgrounds</i>. A background photo may not join seamlessly by itself; the seam score after Apply tells you if it does.</p>
     <details class="howto"><summary>Background ideas and prompts for new backgrounds</summary>
       <p class="hint">Paste a prompt into Generate with <i>Pattern mode</i> ticked, or queue several in Bulk. Each keeps the house style and asks for no figures.</p>
       <ol>
@@ -599,10 +599,18 @@ body.embed{background-image:none}
         <button class="btn" id="sPrepBtn" onclick="studioPrepare()">Prepare figure</button>
       </div>
       <p id="sPrepStatus" class="hint" style="margin:6px 0"></p>
+      <div class="row" style="margin:4px 0">
+        <input id="sTraySearch" placeholder="search figures or tags" style="width:170px" oninput="studioTrayReload(1)">
+        <select id="sTrayKind" onchange="studioTrayReload(1)"><option value="">all kinds</option><option value="prepared">prepared</option><option value="isolated">isolated</option></select>
+        <input id="sTrayTag" placeholder="tag" style="width:90px" oninput="studioTrayReload(1)">
+      </div>
       <div class="row" style="margin:4px 0"><span id="sTrayCount" class="hint"></span>
-        <button class="btn ghost" onclick="studioTick(true)">Tick all</button><button class="btn ghost" onclick="studioTick(false)">Clear ticks</button></div>
+        <button class="btn ghost" onclick="studioTick(true)">Tick all shown</button><button class="btn ghost" onclick="studioTick(false)">Clear ticks</button></div>
       <div id="sTray" class="studio-tray"></div>
-      <p class="hint" style="margin:4px 0 0">Every cropped image from the Gallery appears here automatically (shown as <b>isolated</b>), along with your prepared figures. Tick the ones a fill may use. Click one to add it to the tile.</p>
+      <div class="row" style="margin:6px 0"><button class="btn ghost" id="sTrayPrev" onclick="studioTrayReload(STU.tray.page-1)">Prev</button>
+        <span id="sTrayPage" class="hint"></span>
+        <button class="btn ghost" id="sTrayNext" onclick="studioTrayReload(STU.tray.page+1)">Next</button></div>
+      <p class="hint" style="margin:4px 0 0">Every cropped image from the Gallery appears here automatically (shown as <b>isolated</b>), along with your prepared figures. Tick the ones a fill may use (ticks persist). Click one to centre it on the tile, or drag it onto the tile.</p>
     </div>
     <div class="studio-col studio-canvas-col">
       <div class="row" style="margin-bottom:8px">
@@ -827,6 +835,15 @@ async function runChecks(keys){
   alert(r.message||'Checks done.');
   await load();
 }
+async function studioUseAsBg(key){
+  const name=prompt('Name for this Pattern Studio background:',(key.split('/')[1]||'background').replace(/\.[^.]+$/,'')+'-bg');
+  if(!name)return;
+  const r=await api('/api/studio/background-from-gallery',{key,name});
+  if(!r.ok){alert(r.message||'Could not make that background');return}
+  await studioState();
+  STU.lay.background='bg:'+r.name; studioBgThumb(); studioDraw();
+  alert('Background "'+r.name+'" added to Pattern Studio (seam '+r.seam_score+', '+(r.seam_ok?'clean join':'check the 3×3 repeat')+').');
+}
 function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
   return `<div class="tile ${sel?'sel':''} ${foc?'focus':''}" data-i="${i}" onclick="pickTile(${i},event)">
     <img class="thumb" loading="lazy" src="/api/taste/image?kind=cand&key=${encodeURIComponent(f.key)}" alt="" title="Click to expand" onclick="event.stopPropagation();openCandLight(${i})">
@@ -836,9 +853,10 @@ function tileCand(f,i){const sel=SEL.has(f.key);const foc=i===FOCUS;
     ${srcBadge(f.run)}
     ${criticChip(f)}
     ${checksChip(f)}
+    ${tagsChip(f)}
     <textarea rows="2" placeholder="Add your notes here (saved when you leave this box)" onclick="event.stopPropagation()" onchange="saveNote('${esc(f.key)}',this.value)">${esc(f.note||'')}</textarea>
     ${f.too_close_to_excluded?`<div class="flag">Too close to an excluded reference (${f.closest_excluded})</div>`:''}
-    <div class="row" style="margin-top:6px"><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',1)">👍</button><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',-1)">👎</button></div>
+    <div class="row" style="margin-top:6px"><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',1)">👍</button><button class="btn ghost" onclick="event.stopPropagation();rate('${esc(f.key)}',-1)">👎</button><button class="btn ghost" onclick="event.stopPropagation();studioUseAsBg('${esc(f.key)}')">Use as background</button></div>
     </div></div>`}
 function renderRuns(){const vis=visibleCands(); if(FOCUS>=vis.length)FOCUS=Math.max(0,vis.length-1);
   $('runs').innerHTML=vis.length?vis.map((f,i)=>tileCand(f,i)).join(''):
@@ -997,7 +1015,7 @@ function galleryFiltered(){
     if(f==='noted'&&!c.note)return false;
     if(f==='blank'&&!c.blank)return false;
     if(f==='ok'&&c.blank)return false;
-    if(q&&!((c.context||'')+' '+c.run+' '+(c.note||'')).toLowerCase().includes(q))return false;
+    if(q&&!((c.context||'')+' '+c.run+' '+(c.note||'')+' '+(c.derived_tags||[]).join(' ')+' '+(c.user_tags||[]).join(' ')+' '+((c.feedback&&c.feedback.thoughts)||'')+' '+((c.feedback&&c.feedback.suggestion)||'')).toLowerCase().includes(q))return false;
     return true;}),$('galSort').value);
 }
 let GAL_KEY='';
@@ -1048,6 +1066,7 @@ function galTile(c,i){
       ${srcBadge(c.run)}
       ${criticChip(c)}
       ${checksChip(c)}
+      ${tagsChip(c)}
       <textarea rows="2" placeholder="Notes: what to fix, what works" oninput="galEdited(${i},this.value)">${esc(c.note||'')}</textarea>
       <div class="row" style="margin-top:6px">
         <label class="hint"><input type="checkbox" class="galSel" value="${esc(c.key)}" onclick="event.stopPropagation();galSelUpdate()"> select</label>
@@ -1055,9 +1074,25 @@ function galTile(c,i){
         <button class="btn ghost ${c.rating>0?'on':''}" onclick="galRate(${i},${c.rating>0?0:1})">👍</button>
         <button class="btn ghost ${c.rating<0?'bad':''}" onclick="galRate(${i},${c.rating<0?0:-1})">👎</button>
         <button class="btn ghost" onclick="isolateKeys(['${esc(c.key)}'])" title="Cut out, crop and make the background transparent">Isolate + transparent</button>
+        <button class="btn ghost" onclick="studioUseAsBg('${esc(c.key)}')" title="Make a seamless Pattern Studio background from this image">Use as background</button>
         <span class="hint" id="gs-${i}"></span>
       </div>
     </div></div>`;
+}
+function tagsChip(c){
+  const derived=(c.derived_tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join(' ');
+  const user=(c.user_tags||[]).map(t=>`<span class="tag provided">${esc(t)} <button title="remove tag" onclick="event.stopPropagation();tagRemove('${esc(c.key)}','${esc(t)}')">×</button></span>`).join(' ');
+  return `<div class="critic-row">${derived}${user}<input class="tagAdd" value="" placeholder="add tag" style="width:90px;padding:2px 6px;font-size:12px" onkeydown="if(event.key==='Enter'){event.preventDefault();tagAdd('${esc(c.key)}',this.value);this.value=''}"></div>`;
+}
+async function tagAdd(key,tag){
+  const r=await api('/api/tags/add',{key,tag});
+  if(!r.ok){alert(r.message||'Could not add tag');return}
+  await load();
+}
+async function tagRemove(key,tag){
+  const r=await api('/api/tags/remove',{key,tag});
+  if(!r.ok){alert(r.message||'Could not remove tag');return}
+  await load();
 }
 function galEdited(i,text){const c=GAL_VIS[i];if(!c)return;c.note=text;c.dirty=true;$('gs-'+i).textContent='unsaved'}
 async function galSaveNote(i){
@@ -1206,24 +1241,18 @@ async function loadTransparent(){const r=await get('/api/transparent/list');cons
     <div class="tile-body"><div class="scene">${esc(f.file)}</div><div class="meta">${esc(f.method==='ai'?'AI cutout':'ink on paper')} · ${f.size.join('×')} px</div>
     <a class="btn ghost" href="${f.url}" download="${esc(f.file)}" style="margin-top:6px;text-decoration:none">Download PNG</a></div></div>`).join(''):'<span class="hint">No transparent images yet.</span>'}
 // Pattern Studio
-const STU={motifs:[],layouts:[],lay:{name:'',seed:null,placements:[]},sel:-1,imgs:{},drag:null,curSource:null};
+const STU={motifs:[],layouts:[],lay:{name:'',seed:null,placements:[]},sel:-1,imgs:{},drag:null,curSource:null,
+  tray:{page:1,pages:1,total:0,items:[]},ticks:new Set(JSON.parse(localStorage.getItem('squiggyTrayTicks')||'[]'))};
 const PREVIEW=512, REF=1024;
 const STU_BG_IMGS={};
 function stuBg(name){if(!STU_BG_IMGS[name]){const im=new Image();im.src='/api/studio/file?kind=bg&name='+encodeURIComponent(name);im.onload=()=>studioDraw();STU_BG_IMGS[name]=im}return STU_BG_IMGS[name]}
 function stuImg(name){if(!STU.imgs[name]){const im=new Image();im.src='/api/studio/file?kind=motif&name='+encodeURIComponent(name);im.onload=()=>studioDraw();STU.imgs[name]=im}return STU.imgs[name]}
 let STU_BGS=[];
 async function studioState(){
-  const ticked=new Set([...document.querySelectorAll('.sUse:checked')].map(i=>i.value));
-  const first=!STU.loaded; STU.loaded=true;
+  await studioTrayReload(STU.tray&&STU.tray.page?STU.tray.page:1);
   const r=await get('/api/studio/state'); STU.motifs=r.motifs||[]; STU.layouts=r.layouts||[]; STU_BGS=r.backgrounds||[];
-  const prepared=STU.motifs.filter(m=>m.kind==='prepared').length, iso=STU.motifs.length-prepared;
-  $('sTrayCount').textContent=STU.motifs.length+' figures: '+prepared+' prepared, '+iso+' isolated from the Gallery';
-  $('sTray').innerHTML=STU.motifs.length?STU.motifs.map(m=>{const on=first?m.kind==='prepared':ticked.has(m.name);return `<div class="sf ${on?'':''}" title="Add to the tile" onclick="studioAddMotif('${esc(m.name)}')">
-      <img alt="${esc(m.name)}" loading="lazy" src="/api/studio/file?kind=motif&name=${encodeURIComponent(m.name)}"><small>${esc(m.name)}</small>
-      <span class="kind">${m.kind==='prepared'?'prepared':'isolated'}</span>
-      <label class="hint" onclick="event.stopPropagation()"><input type="checkbox" class="sUse" value="${esc(m.name)}" ${on?'checked':''}> in fill</label></div>`}).join(''):'<span class="hint">No figures yet. Isolate images in the Gallery, or prepare one above.</span>';
   $('sLayoutPick').innerHTML='<option value="">(saved layouts)</option>'+STU.layouts.map(l=>`<option value="${esc(l.name)}">${esc(l.name)}</option>`).join('');
-  const bgOpts=[['paper','Warm paper (default)'],['transparent','Transparent (figures only)']].concat(STU_BGS.map(b=>['bg:'+b.name,b.name.replace(/-/g,' ')]));
+  const bgOpts=[['paper','Warm paper (default)'],['transparent','Transparent (figures only)']].concat(STU_BGS.map(b=>['bg:'+b.name,b.name.replace(/-/g,' ')+(b.curated?' · curated':'')]));
   $('sBgPick').innerHTML=bgOpts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');
   $('sBgPick').value=STU.lay.background||'paper';
   const outSel=$('sOutDir');
@@ -1237,7 +1266,37 @@ async function studioState(){
   if(prev)src.value=prev;
   studioCount(); studioDraw();
 }
-function studioTick(on){document.querySelectorAll('.sUse').forEach(c=>c.checked=on)}
+function studioSaveTicks(){localStorage.setItem('squiggyTrayTicks',JSON.stringify([...STU.ticks]))}
+async function studioTrayReload(page){
+  const qs=new URLSearchParams({q:$('sTraySearch').value.trim(),kind:$('sTrayKind').value,tag:$('sTrayTag').value.trim(),page:page||1,per_page:24});
+  const r=await get('/api/studio/tray?'+qs.toString());
+  STU.tray=r;
+  const all=STU.motifs||[], prepared=all.filter(m=>m.kind==='prepared').length, iso=all.length-prepared;
+  $('sTrayCount').textContent=r.total+' matching · '+prepared+' prepared, '+iso+' isolated total';
+  $('sTray').innerHTML=r.items.length?r.items.map(m=>{
+    const on=STU.ticks.has(m.name), tags=(m.derived_tags||[]).concat(m.user_tags||[]);
+    return `<div class="sf" draggable="true" data-name="${esc(m.name)}" title="Click to centre on tile, or drag onto the tile" onclick="studioAddMotif('${esc(m.name)}')" ondragstart="studioTrayDrag(event,'${esc(m.name)}')">
+      <img alt="${esc(m.name)}" loading="lazy" src="/api/studio/file?kind=motif&name=${encodeURIComponent(m.name)}"><small>${esc(m.name)}</small>
+      <span class="kind">${m.kind==='prepared'?'prepared':'isolated'}</span><br>
+      <label class="hint" onclick="event.stopPropagation()"><input type="checkbox" class="sUse" value="${esc(m.name)}" ${on?'checked':''} onchange="studioTickOne(this)"> in fill</label>
+      ${tags.length?`<div class="hint" style="font-size:10px">${tags.slice(0,2).map(t=>esc(t)).join(' · ')}</div>`:''}</div>`}).join(''):'<span class="hint">No figures match these filters.</span>';
+  $('sTrayPage').textContent='page '+r.page+' of '+r.pages+' · '+r.total+' figures';
+  $('sTrayPrev').disabled=r.page<=1; $('sTrayNext').disabled=r.page>=r.pages;
+}
+function studioTickOne(cb){if(cb.checked)STU.ticks.add(cb.value);else STU.ticks.delete(cb.value);studioSaveTicks()}
+function studioTick(on){
+  if(on){ (STU.tray.items||[]).forEach(m=>STU.ticks.add(m.name)); }
+  else { STU.ticks.clear(); }
+  studioSaveTicks(); document.querySelectorAll('.sUse').forEach(c=>c.checked=STU.ticks.has(c.value));
+}
+function studioTrayDrag(ev,name){ev.dataTransfer.setData('text/plain',name);ev.dataTransfer.effectAllowed='copy'}
+function studioDropOnCanvas(ev){
+  ev.preventDefault(); const name=ev.dataTransfer.getData('text/plain'); if(!name)return;
+  const c=$('sCanvas'), rect=c.getBoundingClientRect();
+  const L=STU.lay, z=L.placements.length?Math.max(...L.placements.map(p=>p.z||0))+1:0;
+  L.placements.push({motif:name,x:Math.max(0,Math.min(1,(ev.clientX-rect.left)/rect.width)),y:Math.max(0,Math.min(1,(ev.clientY-rect.top)/rect.height)),scale:0.7,rot:0,flipH:false,flipV:false,z});
+  STU.sel=L.placements.length-1; studioCount(); studioSelUI(); studioDraw();
+}
 function studioSetBg(v){STU.lay.background=v;studioBgThumb();studioDraw()}
 function studioBgThumb(){const v=STU.lay.background||'paper';const th=$('sBgThumb');
   if(v.startsWith('bg:')){th.src='/api/studio/file?kind=bg&name='+encodeURIComponent(v.slice(3));th.style.display='block'}else th.style.display='none'}
@@ -1265,7 +1324,6 @@ async function studioPrepare(){
 }
 function studioAddMotif(name){
   const L=STU.lay; const z=L.placements.length?Math.max(...L.placements.map(p=>p.z||0))+1:0;
-  const used=L.placements.length;
   L.placements.push({motif:name,x:0.5,y:0.5,scale:0.7,rot:0,flipH:false,flipV:false,z});
   STU.sel=L.placements.length-1; studioCount(); studioSelUI(); studioDraw();
 }
@@ -1313,13 +1371,15 @@ function studioHit(ev){
 }
 (function(){
   const c=$('sCanvas');
+  c.addEventListener('dragover',ev=>{ev.preventDefault();ev.dataTransfer.dropEffect='copy'});
+  c.addEventListener('drop',studioDropOnCanvas);
   c.addEventListener('pointerdown',ev=>{const h=studioHit(ev); STU.sel=h.i; studioSelUI(); studioDraw(); if(h.i>=0){STU.drag={i:h.i}; c.setPointerCapture(ev.pointerId); c.classList.add('dragging')}});
   c.addEventListener('pointermove',ev=>{if(!STU.drag)return; const rect=c.getBoundingClientRect(); const p=STU.lay.placements[STU.drag.i];
     p.x=((ev.clientX-rect.left)/rect.width+1)%1; p.y=((ev.clientY-rect.top)/rect.height+1)%1; studioDraw()});
   const end=()=>{STU.drag=null; c.classList.remove('dragging')}; c.addEventListener('pointerup',end); c.addEventListener('pointercancel',end);
 })();
 async function studioFill(){
-  const motifs=[...document.querySelectorAll('.sUse:checked')].map(i=>i.value);
+  const motifs=[...STU.ticks];
   if(!motifs.length){alert('Tick at least one figure in the tray to use in the fill.');return}
   const count=parseInt($('sCountN').value,10); const seedRaw=$('sSeed').value.trim();
   const seed=seedRaw===''?Math.floor(Math.random()*1e6):parseInt(seedRaw,10);

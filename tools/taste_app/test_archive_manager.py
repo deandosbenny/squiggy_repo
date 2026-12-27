@@ -145,6 +145,7 @@ class ArchiveManagerTests(unittest.TestCase):
         self.assertIn('background:var(--field);border:1px solid var(--line)', v6)
         self.assertIn('.nav-items[hidden]{display:none}', v6)
         self.assertIn('navExpandFor(h);', v6)
+        self.assertIn("want='/?only='+emb[0]+'&v=20261227d'", v6)
         expected_links = [
             'id="navGen" href="#generate">Generate New Image</a>',
             '<a href="#style">House Generation Style</a>',

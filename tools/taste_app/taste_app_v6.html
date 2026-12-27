@@ -979,7 +979,7 @@ function route(){
   show('savedPatternsView', sp);
   show('archiveView', archive);
   show('embedView', !!emb);
-  if(emb){ const f=$('embedView'); const want='/?only='+emb[0]; if(f.getAttribute('data-src')!==want){ f.setAttribute('data-src',want); f.src=want; } }
+  if(emb){ const f=$('embedView'); const want='/?only='+emb[0]+'&v=20261227d'; if(f.getAttribute('data-src')!==want){ f.setAttribute('data-src',want); f.src=want; } }
   $('topTitle').textContent = settings ? 'Settings' : (fontgen ? 'Text Font Generator' : (archive ? 'Image Archive' : (sp ? 'Saved Patterns' : (emb ? emb[1] : 'Generate New Image'))));
   const full = !settings && !emb && !fontgen && !archive && !sp;
   $('rightPanel').classList.toggle('hidden', !full);

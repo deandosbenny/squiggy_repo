@@ -619,6 +619,7 @@ body.embed{background-image:none}
         <img id="sBgThumb" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:none">
         <label class="btn ghost" style="cursor:pointer">Upload background<input type="file" accept="image/*" id="sBgFile" style="display:none" onchange="studioUploadBg(this)"></label>
       </div>
+      <div class="hint" id="sPaperHint" style="margin-bottom:6px"></div>
       <div class="row" style="margin-bottom:8px">
         <label class="hint">Layout name <input id="sLayoutName" placeholder="autumn-figures" style="width:170px"></label>
         <select id="sLayoutPick" style="width:200px"></select>
@@ -1263,8 +1264,10 @@ async function studioState(){
   await studioTrayReload(STU.tray&&STU.tray.page?STU.tray.page:1);
   const r=await get('/api/studio/state'); STU.motifs=r.motifs||[]; STU.layouts=r.layouts||[]; STU_BGS=r.backgrounds||[];
   $('sLayoutPick').innerHTML='<option value="">(saved layouts)</option>'+STU.layouts.map(l=>`<option value="${esc(l.name)}">${esc(l.name)}</option>`).join('');
-  const bgOpts=[['paper','Warm paper (default)'],['transparent','Transparent (figures only)']].concat(STU_BGS.map(b=>['bg:'+b.name,b.name.replace(/-/g,' ')+(b.curated?' · curated':'')]));
+  const bgOpts=[['paper','Warm paper (default)'],['transparent','Transparent (figures only)']].concat(STU_BGS.map(b=>['bg:'+b.name,b.name.replace(/-/g,' ')+(b.curated?' · curated':'')+(b.seam_ok===false?' · seam '+b.seam_score:'')]));
   $('sBgPick').innerHTML=bgOpts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  try{ const st=await get('/api/settings'); const paper=st.pattern_paper_rgb||'#F3ECDC';
+    $('sCanvas').style.background=paper; const hint=$('sPaperHint'); if(hint)hint.textContent='Warm paper: '+paper+' (change in Settings → 2 · Data, storage and backups)'; }catch(_){}
   $('sBgPick').value=STU.lay.background||'paper';
   const outSel=$('sOutDir');
   if(outSel){ const prev=outSel.value||'manual';

@@ -544,6 +544,8 @@ class Handler(BaseHTTPRequestHandler):
                 raw = data.get("data", "")
                 payload = base64.b64decode(raw.split(",", 1)[-1], validate=True) if raw else b""
                 return self._json(200, {"ok": True, **studio.save_background(data.get("name", ""), payload)})
+            if self.path == "/api/studio/audit-backgrounds":
+                return self._json(200, {"ok": True, "rows": studio.audit_backgrounds()})
             if self.path == "/api/studio/background-from-gallery":
                 return self._json(200, {"ok": True, **studio.background_from_gallery(
                     data.get("key", ""), data.get("name") or None)})

@@ -293,6 +293,10 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="lbl">Access token</div>
   <div class="btns"><button class="btn" id="tokRotate">Rotate token</button><button class="btn hidden" id="tokReload" onclick="location.reload()">Reload this page</button></div>
   <div class="note" id="tokNote">Rotating signs out open pages. You will need to reload.</div>
+  <div class="lbl">Pattern Studio default paper colour</div>
+  <div class="btns"><input type="color" id="setPatternPaper" value="#F3ECDC" aria-label="Default paper colour" style="width:54px;height:32px;padding:2px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)"><button class="btn on" id="setPatternPaperSave">Save paper colour</button></div>
+  <p class="note">Warm cream (#F3ECDC) by default. Applies to “Warm paper (default)” in Pattern Studio's Background picker and to the rendered tile's tone balance. Saved on this machine; no existing artwork is changed.</p>
+  <div class="note" id="paperNote"></div>
 </div>
 <div class="thumbs card" id="settings-prompts" tabindex="-1" style="margin-top:0">
   <h2>3 · Prompt and style rules</h2>
@@ -1250,6 +1254,7 @@ async function loadSettingsCards(){
   $('bkDrive').textContent=b.drive.mounted ? (b.drive.free_gb+' GB free') : 'Not mounted';
   $('bkLast').textContent=b.latest ? (b.latest.stamp+' · '+b.latest.files+' files in manifest') : 'None yet';
   renderBackupStatus(b.status);
+  $('setPatternPaper').value=SETTINGS.pattern_paper_rgb||'#F3ECDC';
   // Card 3
   WORDS=(SETTINGS.avoid_words||[]).slice();
   renderWords();
@@ -1386,6 +1391,12 @@ $('memCheckBtn').addEventListener('click',async()=>{
   $('devMem').textContent=(m.ok?'Safe':'Blocked')+' · '+(m.free_gb??'—')+' GB free (floor '+(m.min_free_gb??'—')+' GB)';
   $('devState').textContent=(d.generation||{}).state||'—';
   $('devNote').textContent=m.ok?'Memory guard: safe to generate.':'Memory guard: blocked — '+((m.reasons||[]).join(' ')||'not enough free memory.');
+});
+$('setPatternPaperSave').addEventListener('click',async()=>{
+  const color=$('setPatternPaper').value.toUpperCase();
+  const r=await api('/api/settings',{pattern_paper_rgb:color});
+  $('paperNote').textContent=r.ok?('Saved: Pattern Studio warm paper is now '+color+'.'):(r.message||'Could not save paper colour.');
+  if(r.ok) await loadSettings();
 });
 $('houseOn').addEventListener('click',()=>setHouse(true));
 $('houseOff').addEventListener('click',()=>setHouse(false));

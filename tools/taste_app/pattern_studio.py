@@ -270,6 +270,38 @@ def tray_page(q="", kind="", tag="", page=1, per_page=24):
             "total": total, "page": page, "pages": pages, "per_page": per_page}
 
 
+def paper_rgb():
+    """Default warm-paper colour, configurable in Settings (card 2)."""
+    import app_settings
+    hx = str(app_settings.get().get("pattern_paper_rgb") or "#F3ECDC").lstrip("#")
+    return tuple(int(hx[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def audit_backgrounds(report_path=None):
+    """Measure seam scores for all library backgrounds and write a JSON sidecar
+    beside each PNG (never moves or modifies the image). Returns the row list."""
+    rows = []
+    for name, p in sorted(_background_files().items()):
+        try:
+            with Image.open(p) as im:
+                im.load()
+                rgb = im.convert("RGB")
+                score = round(float(seam_score(rgb)), 3)
+                size = list(rgb.size)
+        except Exception as exc:
+            rows.append({"name": name, "error": str(exc)[:160]})
+            continue
+        info = {"name": name, "seam_score": score, "seam_ok": score <= 2.0,
+                "studio_limit_ok": score <= SEAM_LIMIT,
+                "size": size, "candidate": p.parent == BG_CAND_DIR}
+        side = p.with_suffix(".json")
+        side.write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        rows.append(info)
+    if report_path:
+        Path(report_path).write_text(json.dumps({"backgrounds": rows}, indent=2) + "\n", encoding="utf-8")
+    return rows
+
+
 def backgrounds():
     curated = set(curated_backgrounds())
     rows = []
@@ -278,8 +310,16 @@ def backgrounds():
             size = list(Image.open(p).size)
         except Exception:
             continue
+        side = p.with_suffix(".json")
+        audit = {}
+        if side.is_file():
+            try:
+                audit = json.loads(side.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                audit = {}
         rows.append({"name": name, "size": size, "curated": name in curated,
-                     "candidate": p.parent == BG_CAND_DIR})
+                     "candidate": p.parent == BG_CAND_DIR,
+                     "seam_score": audit.get("seam_score"), "seam_ok": audit.get("seam_ok")})
     return rows
 
 
@@ -399,7 +439,7 @@ def render_tile(layout, size=TILE_PX, background="paper", motif_loader=None):
     if background.startswith("bg:"):
         canvas = load_background(background[3:], size)
     else:
-        base = (*PAPER, 255) if background == "paper" else (0, 0, 0, 0)
+        base = (*paper_rgb(), 255) if background == "paper" else (0, 0, 0, 0)
         canvas = Image.new("RGBA", (size, size), base)
     loader = motif_loader or load_motif  # resolved at call time
     cache = {}
@@ -466,7 +506,8 @@ def _tone_unify(img, strength=0.25):
     arr = np.array(img.convert("RGB")).astype(float)
     lum = arr[:, :, 0] * 0.299 + arr[:, :, 1] * 0.587 + arr[:, :, 2] * 0.114
     mean, std = float(lum.mean()), float(lum.std()) or 1.0
-    paper_lum = 0.299 * PAPER[0] + 0.587 * PAPER[1] + 0.114 * PAPER[2]
+    paper = paper_rgb()
+    paper_lum = 0.299 * paper[0] + 0.587 * paper[1] + 0.114 * paper[2]
     target_mean = mean + (paper_lum - mean) * strength
     target_std = std + (42.0 - std) * strength
     new = np.clip((lum - mean) * (target_std / max(std, 1.0)) + target_mean, 0, 255)

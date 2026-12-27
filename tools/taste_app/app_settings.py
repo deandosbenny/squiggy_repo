@@ -13,9 +13,11 @@ DEFAULT_CHECKS = ["Subject", "Line weight", "Shading", "Composition", "Mood", "T
                   "Anatomy", "Looks like ink", "Unwanted border"]
 DEFAULT_AVOID = ["kawaii", "chibi", "anime", "manga", "adorable", "sparkles", "hearts", "polished", "realistic", "photorealistic"]
 DEFAULTS = {"theme": "light", "blank_after": True, "house_style_on_start": True, "default_steps": 8,
-            "default_size": "384x384", "feedback_checks": list(DEFAULT_CHECKS), "avoid_words": list(DEFAULT_AVOID)}
+            "default_size": "384x384", "feedback_checks": list(DEFAULT_CHECKS), "avoid_words": list(DEFAULT_AVOID),
+            "pattern_paper_rgb": "#F3ECDC"}
 SIZE_PRESETS = ("384", "512", "content", "wordmark", "tall", "headshot", "og")
 SIZE_RE = re.compile(r"^(\d{3,4})x(\d{3,4})$")
+HEX_RGB = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 def valid_size(value) -> bool:
@@ -47,6 +49,8 @@ def get() -> dict:
             data["avoid_words"] = [w.strip().lower() for w in stored["avoid_words"] if isinstance(w, str) and w.strip()][:60]
         if isinstance(stored.get("feedback_checks"), list):
             data["feedback_checks"] = [c for c in stored["feedback_checks"] if isinstance(c, str) and c.strip()][:20]
+        if isinstance(stored.get("pattern_paper_rgb"), str) and HEX_RGB.match(stored["pattern_paper_rgb"].strip()):
+            data["pattern_paper_rgb"] = stored["pattern_paper_rgb"].strip().upper()
     return data
 
 
@@ -82,6 +86,11 @@ def update(changes: dict) -> dict:
         if not items or len(items) > 20:
             raise ValueError("keep between 1 and 20 checklist items")
         data["feedback_checks"] = list(dict.fromkeys(items))
+    if "pattern_paper_rgb" in changes:
+        val = str(changes["pattern_paper_rgb"] or "").strip().upper()
+        if not HEX_RGB.match(val):
+            raise ValueError("paper colour must be a 6-digit hex RGB value such as #F3ECDC")
+        data["pattern_paper_rgb"] = val
     STORE.parent.mkdir(parents=True, exist_ok=True)
     STORE.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return {"ok": True, "message": "Saved.", "settings": data}

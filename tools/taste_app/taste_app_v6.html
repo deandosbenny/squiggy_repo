@@ -10,9 +10,9 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif;height:100vh;display:grid;grid-template-columns:220px 1fr 300px;overflow:hidden}
 aside.rail{background:var(--surface);border-right:1px solid var(--line);padding:var(--s2);display:flex;flex-direction:column;gap:2px;overflow:auto}
-.brand{font:400 22px/1.2 'Architects Daughter',Georgia,serif;margin:0 0 var(--s2)}
-.brand small{display:block;font:12px system-ui,sans-serif;color:var(--muted)}
-.brand img{display:block;width:96px;height:96px;border-radius:12px;margin:0 0 8px}
+.brand{font:400 30px/1.15 'Architects Daughter',Georgia,serif;margin:0 0 var(--s2);text-align:center}
+.brand small{display:block;font:11px/1.35 system-ui,sans-serif;color:var(--muted);margin-top:5px}
+.brand img{display:block;width:96px;height:96px;border-radius:12px;margin:0 auto 8px}
 [data-theme="dark"] .brand .logo-on-light{display:none}
 html:not([data-theme="dark"]) .brand .logo-on-dark{display:none}
 .nav a{display:block;padding:7px 10px;border-radius:var(--r-btn);color:var(--muted);text-decoration:none;font-size:14px}
@@ -163,24 +163,24 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 </style></head>
 <body>
 <aside class="rail">
-  <h2 class="brand"><img class="logo-on-light" src="/assets/squiggy-logo-transparent.png" alt=""><img class="logo-on-dark" src="/assets/squiggy-logo-transparent-light.png" alt="">Squiggy<small>local image studio</small></h2>
+  <h2 class="brand"><img class="logo-on-light" src="/assets/squiggy-logo-transparent.png" alt=""><img class="logo-on-dark" src="/assets/squiggy-logo-transparent-light.png" alt="">Squiggy<small>Your Local AI Image Generation Assistant</small></h2>
   <nav class="nav">
     <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-creation" data-group="creation">Image Creation</button>
     <div class="nav-items" id="navgrp-creation">
       <a class="on" id="navGen" href="#generate">Generate</a>
+      <a href="#style">House Generation Style</a>
       <a href="#gallery">Gallery</a>
       <a href="#curate">Curate</a>
-      <a href="#style">Style</a>
-      <a href="#bulk">Bulk</a>
-      <a href="#ranker">Ranker</a>
-      <a href="#refs">References</a>
+      <a href="#bulk">Bulk Image Generation</a>
+      <a href="#ranker">Image Quality Ranker</a>
+      <a href="#refs">Model References</a>
     </div>
     <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-adjust" data-group="adjust">Image Adjustments</button>
     <div class="nav-items" id="navgrp-adjust">
-      <a href="#isolated">Isolated Images</a>
-      <a href="#patterns">Patterns</a>
+      <a href="#isolated">Cropped Images</a>
+      <a href="#patterns">Repeating Pattern Studio</a>
       <a href="#savedpatterns">Saved Patterns</a>
-      <a href="#fontgen">Font Generator</a>
+      <a href="#fontgen">Text Font Generator</a>
     </div>
     <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-model" data-group="model">My AI Model</button>
     <div class="nav-items" id="navgrp-model">
@@ -190,8 +190,8 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-settings" data-group="settings">My Settings</button>
     <div class="nav-items" id="navgrp-settings">
       <a id="navSettings" href="#settings">Settings</a>
-      <a href="#export">Export</a>
-      <a href="#archive">Archive</a>
+      <a href="#export">Bulk Image Export</a>
+      <a href="#archive">Image Archive</a>
     </div>
   </nav>
   <div class="foot">GPU ready · one job at a time<br>Local only · nothing uploaded</div>
@@ -872,7 +872,7 @@ async function fillPicker(pick,slug){
     pick.appendChild(im);
   });
 }
-const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],isolated:['isolated','Isolated Images'],patterns:['studio','Pattern Studio'],bulk:['bulk','Bulk'],refs:['refs','References'],export:['export','Export'],style:['style','Style'],ranker:['ranker-card','Ranker'],mymodel:['ownmodel','My model'],refine:['refine','Refine']};
+const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],isolated:['isolated','Cropped Images'],patterns:['studio','Repeating Pattern Studio'],bulk:['bulk','Bulk Image Generation'],refs:['refs','Model References'],export:['export','Bulk Image Export'],style:['style','House Generation Style'],ranker:['ranker-card','Image Quality Ranker'],mymodel:['ownmodel','My model'],refine:['refine','Refine']};
 function jumpSet(ev,id){
   // Settings jump-nav: scroll inside the Settings page without changing the
   // #settings hash (the hash router owns location.hash for page routing).
@@ -919,7 +919,7 @@ function route(){
   show('archiveView', archive);
   show('embedView', !!emb);
   if(emb){ const f=$('embedView'); const want='/?only='+emb[0]; if(f.getAttribute('data-src')!==want){ f.setAttribute('data-src',want); f.src=want; } }
-  $('topTitle').textContent = settings ? 'Settings' : (fontgen ? 'Font Generator' : (archive ? 'Archive' : (sp ? 'Saved Patterns' : (emb ? emb[1] : 'Generate'))));
+  $('topTitle').textContent = settings ? 'Settings' : (fontgen ? 'Text Font Generator' : (archive ? 'Image Archive' : (sp ? 'Saved Patterns' : (emb ? emb[1] : 'Generate'))));
   const full = !settings && !emb && !fontgen && !archive && !sp;
   $('rightPanel').classList.toggle('hidden', !full);
   document.body.style.gridTemplateColumns = full ? '220px 1fr 300px' : '220px 1fr';

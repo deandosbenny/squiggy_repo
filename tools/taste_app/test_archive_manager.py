@@ -145,6 +145,23 @@ class ArchiveManagerTests(unittest.TestCase):
         self.assertIn('background:var(--field);border:1px solid var(--line)', v6)
         self.assertIn('.nav-items[hidden]{display:none}', v6)
         self.assertIn('navExpandFor(h);', v6)
+        expected_links = [
+            'id="navGen" href="#generate">Generate</a>',
+            '<a href="#style">House Generation Style</a>',
+            '<a href="#bulk">Bulk Image Generation</a>',
+            '<a href="#ranker">Image Quality Ranker</a>',
+            '<a href="#refs">Model References</a>',
+            '<a href="#isolated">Cropped Images</a>',
+            '<a href="#patterns">Repeating Pattern Studio</a>',
+            '<a href="#fontgen">Text Font Generator</a>',
+            '<a href="#export">Bulk Image Export</a>',
+            '<a href="#archive">Image Archive</a>',
+        ]
+        positions = [v6.index(x) for x in expected_links]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn('<small>Your Local AI Image Generation Assistant</small>', v6)
+        self.assertIn('.brand{font:400 30px/', v6)
+        self.assertIn('text-align:center}', v6)
 
     def test_trash_and_archive_saved_pattern_all_tile_variants(self):
         import pattern_studio

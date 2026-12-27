@@ -14,7 +14,7 @@ class FontgenUiTests(unittest.TestCase):
         self.library = (HERE / "font_library.py").read_text(encoding="utf-8")
 
     def test_rail_entry_and_route(self):
-        self.assertIn('<a href="#fontgen">Font Generator</a>', self.v6)
+        self.assertIn('<a href="#fontgen">Text Font Generator</a>', self.v6)
         self.assertIn("const fontgen=h==='fontgen'", self.v6)
         self.assertIn("show('fontgenView', fontgen)", self.v6)
         self.assertIn("loadFontgen()", self.v6)

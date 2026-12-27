@@ -9,7 +9,7 @@ class PatternsNavTests(unittest.TestCase):
     def test_v6_nav_links_to_patterns(self):
         html = (HERE / "taste_app_v6.html").read_text(encoding="utf-8")
         self.assertIn('href="#patterns"', html)
-        self.assertIn("patterns:['studio','Pattern Studio']", html)
+        self.assertIn("patterns:['studio','Repeating Pattern Studio']", html)
 
     def test_embed_reveals_display_none_targets(self):
         html = (HERE / "taste_app.html").read_text(encoding="utf-8")

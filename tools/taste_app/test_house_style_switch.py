@@ -6,6 +6,7 @@ from pathlib import Path
 
 import app_settings
 import generate
+import presets
 from deandos_manager import taste
 
 
@@ -51,6 +52,42 @@ class HouseSwitchTests(unittest.TestCase):
         self.assertEqual(prompt, "a tree on a hill")
         on = generate.build_prompt("a tree on a hill", False, style)
         self.assertIn("ink", on)
+
+    def test_personal_hand_drawn_style_preset_invariants(self):
+        # Synthetic preset: verifies the saved shape/consumer path without depending
+        # on the owner's live style store.
+        with tempfile.TemporaryDirectory() as td:
+            old = presets.DIR
+            presets.DIR = Path(td) / "style_presets"
+            try:
+                style = {"style_name": "Dean's Personal Hand Drawn Art Preference",
+                         "base": ("black-and-white ink drawing with soft graphite pencil on warm cream paper, "
+                                  "neighbourhood feel, one small interaction, one small cat in the scene, "
+                                  "visible ink strokes, slight wobble, paper texture, no panels, no frames, no text"),
+                         "negative": "colour, anime, manga, comic panel, border, frame, franchise characters",
+                         "looks": {"Hand-drawn pen": {"on": True, "prompt": "retraced wobbly strokes", "negative": ""}},
+                         "avoid_words": ["cute", "kawaii", "polished"], "tool": "graphite",
+                         "surface": "warm-cream", "adapter_name": "", "adapter_strength": 0.8,
+                         "cat_default": True, "hand_finish": True}
+                saved = presets.save_preset(style["style_name"], style)
+                self.assertEqual(saved["slug"], "dean-s-personal-hand-drawn-art-preference")
+                got = presets.get_preset(saved["slug"])
+                clean = generate.clean_style(got["style"])
+                self.assertEqual(clean["style_name"], style["style_name"])
+                self.assertEqual(clean["tool"], "graphite")
+                self.assertEqual(clean["surface"], "warm-cream")
+                self.assertTrue(clean["cat_default"])
+                self.assertTrue(clean["hand_finish"])
+                prompt = generate.build_prompt("balcony rail, uneven spindles, ink", False, clean)
+                for token in ("black-and-white ink", "one small cat", "neighbourhood feel",
+                              "one small interaction", "slight wobble", "paper texture"):
+                    self.assertIn(token, prompt)
+                self.assertIn("no panels", clean["base"])
+                self.assertIn("no frames", clean["base"])
+                self.assertIn("franchise characters", clean["negative"])
+                self.assertNotIn("soft graphite pencil drawing, visible pencil strokes", prompt)
+            finally:
+                presets.DIR = old
 
 
 if __name__ == "__main__":

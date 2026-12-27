@@ -399,6 +399,7 @@ body.embed{background-image:none}
 
 <div class="card" id="style">
 <section class="style-box" id="styleGuideBox">
+  <p class="eyebrow" style="margin-top:0">Frequently Asked Questions</p><h2>House Style guide</h2>
   <details class="howto"><summary>What is a House Style? (every field explained)</summary>
     <p class="hint"><b>House style = the reusable drawing rules added to every generation.</b> Your scene text says <i>what</i> is in the picture; the house style says <i>how it is drawn</i>. It is applied at generation time only — changing a style never edits existing images, and it never trains or uploads anything.</p>
     <ul class="hint">
@@ -415,6 +416,11 @@ body.embed{background-image:none}
     <p class="hint"><b>How to use this page:</b> choose a saved style below to copy its settings into the fields further down, edit them, then press <b>Use this style for new generations</b> to make it active, or <b>Save as new house style…</b> to keep a separate named copy. <b>Preview prompt</b> shows the exact text the runner receives for the current scene.</p>
   </details>
 </section>
+<section class="style-box" id="thumbnailActivitySection">
+  <div class="lbl" style="margin-top:0">Thumbnail generation activity <span id="thumbActivityState" class="hint">Idle</span></div>
+  <div class="progress-track" role="progressbar" aria-label="Thumbnail generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill" id="thumbProgressFill" style="width:0%"></div></div>
+  <div id="savedStylesLog" class="logbox" aria-live="polite" style="height:110px"></div>
+</section>
 <section class="style-box" id="savedStylesSection">
   <p class="eyebrow" style="margin-top:0">Saved styles</p><h2>Saved House Styles</h2>
   <p class="hint">Pick a saved house style with a radio button to load its full configuration into <b>Look &amp; Feel</b> below. Each style shows its example thumbnail; <b>Generate thumbnail</b> makes a fresh example using that style's rules plus the default thumbnail prompt (editable in Settings → House style thumbnails). <b>Delete Saved Style</b> appears only when a style is selected and archives it safely.</p>
@@ -425,11 +431,6 @@ body.embed{background-image:none}
   </div>
   <div id="savedStylesList" style="max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px 0"></div>
   <p id="savedStylesNote" class="hint" style="margin:6px 0 0"></p>
-</section>
-<section class="style-box" id="thumbnailActivitySection">
-  <div class="lbl" style="margin-top:0">Thumbnail generation activity <span id="thumbActivityState" class="hint">Idle</span></div>
-  <div class="progress-track" role="progressbar" aria-label="Thumbnail generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill" id="thumbProgressFill" style="width:0%"></div></div>
-  <div id="savedStylesLog" class="logbox" aria-live="polite" style="height:110px"></div>
 </section>
 <section class="style-box" id="styleFieldsSection">
   <p class="eyebrow" style="margin-top:0">Look &amp; feel</p><h2>House style fields</h2>
@@ -1531,12 +1532,12 @@ async function loadPresetList(selectName){
   const m=PRESETS.find(p=>p.name===selectName); if(m)sel.value=m.slug;
   renderSavedStyles();
 }
-function sqConfirm(title,message,okText='OK',danger=false){
+function sqConfirm(title,message,okText='OK',danger=false,cancelText='Cancel'){
   return new Promise(resolve=>{
     const wrap=$('sqModal'); if(!wrap){resolve(confirm(message));return}
     $('sqModalTitle').textContent=title; $('sqModalMsg').textContent=message;
     const ok=$('sqModalOk'), cancel=$('sqModalCancel');
-    ok.textContent=okText; ok.className=danger?'btn danger-ghost':'btn on';
+    ok.textContent=okText; ok.className=danger?'btn danger-ghost':'btn on'; cancel.textContent=cancelText;
     wrap.classList.remove('hidden'); ok.focus();
     const close=(val)=>{wrap.classList.add('hidden');ok.onclick=null;cancel.onclick=null;wrap.onclick=null;document.removeEventListener('keydown',onKey);resolve(val)};
     const onKey=(e)=>{if(e.key==='Escape')close(false);if(e.key==='Enter')close(true)};
@@ -1587,6 +1588,7 @@ function appendStyleLog(line){
   log.dataset.pending='1';
   const stamp=new Date().toTimeString().slice(0,8);
   log.textContent=(log.textContent?log.textContent+'\n':'')+stamp+' '+line;
+  log.scrollTop=log.scrollHeight;
 }
 function selectSavedStyle(slug){
   $('sPreset').value=slug;
@@ -1594,7 +1596,7 @@ function selectSavedStyle(slug){
   renderSavedStyles();
 }
 async function generateStyleThumb(slug,btn){
-  if(!await sqConfirm('Generate new thumbnail?','Generate a new example thumbnail for this house style?\n\nUses the style rules plus the default thumbnail prompt from Settings. Runs one local generation under the memory guard.','Generate'))return;
+  if(!await sqConfirm('Generate new thumbnail?','Regenerate the example thumbnail for this house style?\n\nUses the style rules plus the default thumbnail prompt from Settings and applies the new image as this style\'s thumbnail. Runs one local generation under the memory guard.','Yes',false,'No'))return;
   const old=btn.textContent; btn.disabled=true; btn.textContent='Generating…';
   $('savedStylesNote').textContent='Generating thumbnail for '+slug+'…';
   appendStyleLog('['+slug+'] Request sent — starting local generation under the memory guard…');

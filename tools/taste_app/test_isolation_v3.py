@@ -164,10 +164,12 @@ class MakeConfigTests(unittest.TestCase):
             p.stop()
         self.tmp.cleanup()
 
-    def test_make_default_remains_legacy_flat_ink(self):
-        r = transparent.make(self.key, "ink", "legacy-cut")
+    def test_make_legacy_config_remains_flat_ink_and_default_is_ai(self):
+        self.assertEqual(transparent.default_method_for(self.key), "ai")
+        self.assertEqual(transparent.default_method_for(self.key, transparent.LEGACY_CONFIG), "ink")
+        r = transparent.make(self.key, "ink", "legacy-cut", config=transparent.LEGACY_CONFIG)
         self.assertTrue(r["ok"])
-        self.assertEqual(r["config"], transparent.DEFAULT_CONFIG)
+        self.assertEqual(r["config"], transparent.LEGACY_CONFIG)
         arr = np.array(Image.open(self.out / "legacy-cut.png").convert("RGBA"))
         opaque = arr[arr[..., 3] > 200]
         self.assertTrue((opaque[:, :3] == transparent.INK).all())
@@ -192,6 +194,26 @@ class MakeConfigTests(unittest.TestCase):
         self.assertIn("cavity_suspect", html)
         app = (here / "taste_app.py").read_text(encoding="utf-8")
         self.assertIn('config=data.get("config")', app)
+        self.assertIn('data.get("replace", False)', app)
+
+    def test_replace_archives_prior_cutout_with_verified_checksum(self):
+        import tempfile as tf
+        with tf.TemporaryDirectory() as td:
+            root = Path(td)
+            archive = root / "taste" / "archive"
+            out_dir = root / "transparent"
+            out_dir.mkdir(parents=True)
+            old = out_dir / "old-cut.png"
+            old.write_bytes(b"old-png-bytes")
+            old.with_suffix(".json").write_text('{"method":"ink"}')
+            with mock.patch.object(transparent.taste, "TASTE", root / "taste"):
+                rel = transparent._archive_existing_cutout(old)
+            dest = root / "taste" / rel
+            self.assertFalse(old.exists())
+            self.assertEqual((dest / "old-cut.png").read_bytes(), b"old-png-bytes")
+            manifest = json.loads((dest / "SHA256SUMS.json").read_text())
+            self.assertEqual(manifest["old-cut.png"],
+                             __import__("hashlib").sha256(b"old-png-bytes").hexdigest())
 
 
 if __name__ == "__main__":

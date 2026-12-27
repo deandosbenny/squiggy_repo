@@ -40,15 +40,17 @@ class IsolationV2Tests(unittest.TestCase):
         return str(p)
 
     def test_default_method_ink_for_graphite_and_ai_for_colour(self):
+        # Legacy config path (before eval-verified AI default, see test_isolation_v3).
+        cfg = transparent.LEGACY_CONFIG
         key = "20261225T010101/candidate-00.png"
         self._source({"tool": "graphite", "base": "soft graphite pencil drawing on warm cream paper, no colour"})
-        self.assertEqual(transparent.default_method_for(key), "ink")
+        self.assertEqual(transparent.default_method_for(key, cfg), "ink")
         self._source({"tool": "coloured-pencil", "base": "coloured pencil drawing on cream paper"})
-        self.assertEqual(transparent.default_method_for(key), "ai")
+        self.assertEqual(transparent.default_method_for(key, cfg), "ai")
         self._source({"tool": "graphite", "base": "colourful watercolour on paper"})
-        self.assertEqual(transparent.default_method_for(key), "ai")
+        self.assertEqual(transparent.default_method_for(key, cfg), "ai")
         self._source({})
-        self.assertEqual(transparent.default_method_for(key), "ink")
+        self.assertEqual(transparent.default_method_for(key, cfg), "ink")
 
     def test_clean_components_removes_specks_keeps_main_figure(self):
         arr = np.zeros((120, 120, 4), dtype=np.uint8)
@@ -79,7 +81,8 @@ class IsolationV2Tests(unittest.TestCase):
         self._source({"tool": "graphite", "base": "soft graphite pencil drawing, no colour"})
         with mock.patch.object(transparent.taste, "image_path",
                                return_value=self.cands / "20261225T010101" / "candidate-00.png"):
-            r = transparent.make("20261225T010101/candidate-00.png", "ink", "test-cut")
+            r = transparent.make("20261225T010101/candidate-00.png", "ink", "test-cut",
+                                 config=transparent.LEGACY_CONFIG)
         self.assertTrue(r["ok"])
         self.assertIn("qa", r)
         self.assertIn("edge_touch", r["qa"])

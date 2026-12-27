@@ -529,7 +529,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, bulk.stop(data.get("id", ""), data.get("mode", "")))
             if self.path == "/api/isolate/start":
                 return self._json(200, transparent.isolate_start(data.get("keys", []),
-                                                                 data.get("config")))
+                                                                 data.get("config"),
+                                                                 bool(data.get("replace", False))))
             if self.path == "/api/isolate/stop":
                 return self._json(200, transparent.isolate_stop())
             if self.path == "/api/raw/sync":
@@ -576,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/bulk/delete":
                 return self._json(200, bulk.delete(data.get("id", "")))
             if self.path == "/api/transparent/make":
-                method = data.get("method") or transparent.default_method_for(data.get("key", ""))
+                method = data.get("method") or transparent.default_method_for(data.get("key", ""), data.get("config"))
                 return self._json(200, transparent.make(data.get("key", ""), method,
                                                         data.get("name", ""), bool(data.get("crop", True)),
                                                         data.get("ink"), bool(data.get("clean", True)),

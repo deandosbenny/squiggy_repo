@@ -12,6 +12,7 @@ with edge decontamination, near-aware speckle cleanup, silhouette fill, cavity
 QA, and a choice of rembg model with session reuse across batches. The default
 config is exactly the legacy path above; see scripts/eval_bg_removal.py.
 """
+import hashlib
 import json
 import re
 import shutil
@@ -261,9 +262,13 @@ def _slug(name):
     return s
 
 
-def default_method_for(key):
-    """Step 5: ink-on-paper default for pencil/graphite line art; ai (rembg)
-    reserved for colour or photo-like sources. Reads the run's style snapshot."""
+def default_method_for(key, config=None):
+    """Default isolation method. Eval-verified ai-u2net for graphite/pencil too
+    (opaque interior tones, feathered edges; legacy ink selectable via config).
+    Reads the run's style snapshot only to honour explicit legacy preference."""
+    cfg = normalize_config(config)
+    if cfg.get("default_method") in ("ink", "ai"):
+        return cfg["default_method"]
     run = str(key or "").split("/")[0]
     meta = taste.CANDS / run / "prompt.json"
     if meta.is_file():
@@ -281,11 +286,18 @@ def default_method_for(key):
     return "ink"
 
 
-# ---------- provider interface + config (v3); default config == legacy behaviour ----------
+# ---------- provider interface + config (v3) ----------
 
-DEFAULT_CONFIG = {"ink_mode": "legacy", "model": "u2net", "strip_frame": False,
+# Default (eval-verified 2026-12-26): ai-u2net beat baseline on BOTH light and
+# dark composites across all 5 fixtures, preserving opaque graphite tones and
+# real holes (eye.png anchor quality). Legacy ink remains selectable via config.
+DEFAULT_CONFIG = {"ink_mode": "legacy", "default_method": "ai",
+                  "model": "u2net", "strip_frame": True,
                   "decontaminate": True, "silhouette_fill": False,
-                  "clean_mode": "legacy", "cavity_qa": False}
+                  "clean_mode": "near", "cavity_qa": True}
+LEGACY_CONFIG = {"ink_mode": "legacy", "default_method": None, "model": "u2net", "strip_frame": False,
+                 "decontaminate": True, "silhouette_fill": False,
+                 "clean_mode": "legacy", "cavity_qa": False}
 
 
 def normalize_config(config=None):
@@ -448,7 +460,44 @@ def isolate_name(key):
     return _slug(f"{words} {run} {Path(stem_png).stem}")
 
 
-def isolate_start(keys, config=None):
+def _archive_existing_cutout(out):
+    """Move an existing cutout + sidecar to taste/archive with SHA-256 records.
+    Move, never delete; raises OSError if any checksum mismatches."""
+    files = [p for p in (out, out.with_suffix(".json")) if p.is_file()]
+    if not files:
+        return ""
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    dest = taste.TASTE / "archive" / f"fontgen-none-transparent-replace-{out.stem[:40]}-{stamp}"
+    dest.mkdir(parents=True, exist_ok=False)
+    moved = []
+    manifest = {}
+    try:
+        for p in files:
+            digest = hashlib.sha256(p.read_bytes()).hexdigest()
+            target = dest / p.name
+            p.rename(target)
+            if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                raise OSError(f"checksum mismatch while archiving {p.name}")
+            moved.append((p, target))
+            manifest[p.name] = digest
+        (dest / "SHA256SUMS.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        return dest.relative_to(taste.TASTE).as_posix()
+    except Exception:
+        for src, target in reversed(moved):
+            if target.exists() and not src.exists():
+                target.rename(src)
+        raise
+
+
+def _restore_archived_cutout(archive_rel, out_dir):
+    """Put an archived cutout back if its replacement failed before writing."""
+    archive = taste.TASTE / archive_rel
+    for p in archive.iterdir():
+        if p.is_file():
+            p.rename(Path(out_dir) / p.name)
+
+
+def isolate_start(keys, config=None, replace=False):
     keys = [k for k in (keys or []) if isinstance(k, str)]
     if not keys:
         raise ValueError("choose at least one image")
@@ -459,7 +508,7 @@ def isolate_start(keys, config=None):
     if not REMBG_PY.exists():
         raise ValueError("the AI cutout environment is not installed")
     cfg_method = (config or {}).get("method")
-    if cfg_method or any(default_method_for(k) == "ai" for k in keys):
+    if cfg_method or any(default_method_for(k, config) == "ai" for k in keys):
         import memguard
         check = memguard.check("isolate-ai")
         if not check.get("ok"):
@@ -471,16 +520,16 @@ def isolate_start(keys, config=None):
         _iso.update(state="running", total=len(keys), done=0, failed=0, skipped=0, current=None,
                     started=_time.time(), stop=False, items=[], message=f"Isolating {len(keys)} images…")
     _ilog(f"started: {len(keys)} image(s), ink/AI method by medium + component cleanup + crop + QA")
-    threading.Thread(target=_iso_worker, args=(keys, config), daemon=True).start()
+    threading.Thread(target=_iso_worker, args=(keys, config, bool(replace)), daemon=True).start()
     return {"ok": True, "total": len(keys)}
 
 
-def _iso_worker(keys, config=None):
+def _iso_worker(keys, config=None, replace=False):
     cfg = normalize_config(config)
     cfg_method = (config or {}).get("method")
     precut = {}
     tmpdir_obj = None
-    ai_keys = [k for k in keys if (cfg_method or default_method_for(k)) == "ai"]
+    ai_keys = [k for k in keys if (cfg_method or default_method_for(k, config)) == "ai"]
     if ai_keys and not _iso["stop"]:
         try:
             tmpdir_obj = tempfile.TemporaryDirectory(dir="/tmp/opencode")
@@ -495,13 +544,13 @@ def _iso_worker(keys, config=None):
             _ilog(f"AI batch segmentation failed ({exc}); falling back to per-image AI")
             precut = {}
     try:
-        _iso_worker_loop(keys, config, cfg_method, precut)
+        _iso_worker_loop(keys, config, cfg_method, precut, replace)
     finally:
         if tmpdir_obj:
             tmpdir_obj.cleanup()
 
 
-def _iso_worker_loop(keys, config, cfg_method, precut):
+def _iso_worker_loop(keys, config, cfg_method, precut, replace=False):
     for key in keys:
         if _iso["stop"]:
             break
@@ -511,8 +560,18 @@ def _iso_worker_loop(keys, config, cfg_method, precut):
             _iso["current"] = key
         try:
             pre = precut.get(key)
-            make(key, cfg_method or default_method_for(key), name, crop=True,
-                 config=config, precut_path=str(pre) if pre else None)
+            archived = ""
+            if replace:
+                archived = _archive_existing_cutout(OUT / f"{name}.png")
+            try:
+                made = make(key, cfg_method or default_method_for(key, config), name, crop=True,
+                            config=config, precut_path=str(pre) if pre else None)
+            except ValueError:
+                if archived and not (OUT / f"{name}.png").exists():
+                    _restore_archived_cutout(archived, OUT)
+                raise
+            if archived:
+                made["archived"] = archived
             with _iso_lock:
                 _iso["done"] += 1
             status, msg = "done", f"{name}.png"

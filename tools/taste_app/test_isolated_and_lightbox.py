@@ -25,7 +25,8 @@ class IsolatedListingTests(unittest.TestCase):
             Image.fromarray(g, "L").convert("RGB").save(cands / "candidate-00.png")
             with mock.patch.object(taste, "CANDS", root / "benchmark"), \
                  mock.patch.object(transparent, "OUT", root / "transparent"):
-                made = transparent.make("20261224T101119/candidate-00.png", "ink", "test-robot", crop=True)
+                made = transparent.make("20261224T101119/candidate-00.png", "ink", "test-robot",
+                                        crop=True, config=transparent.LEGACY_CONFIG)
                 self.assertTrue(made["ok"])
                 rows = transparent.listing()
             self.assertEqual(len(rows), 1)

@@ -507,6 +507,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, rotate_token())
             if self.path == "/api/thumbs":
                 return self._json(200, style_thumbs.set_thumb(data.get("slug", ""), data.get("key", "")))
+            if self.path == "/api/thumbs/generate":
+                return self._json(200, style_thumbs.generate_thumb(data.get("slug", ""), data.get("prompt") or None))
             if self.path == "/api/thumbs/latest":
                 key = style_thumbs.latest_approved()
                 if not key:

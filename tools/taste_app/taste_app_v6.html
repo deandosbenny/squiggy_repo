@@ -274,7 +274,11 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div id="settingsCards">
 <div class="thumbs card" id="settings-thumbs" tabindex="-1" style="margin-top:0">
   <h2>House style thumbnails</h2>
-  <p class="note">Each house style shows one example image on the Generate page. Replacing a thumbnail never changes the style text or any generation.</p>
+  <p class="note">Each house style shows one example image on the Generate page. Replacing or generating a thumbnail never changes the style text or any generation; new thumbnails use the selected house style's rules plus the prompt below, one local generation at a time under the memory guard.</p>
+  <div class="lbl">Default prompt for new thumbnails</div>
+  <textarea id="setThumbPrompt" class="box" rows="3" aria-label="Default thumbnail prompt"></textarea>
+  <div class="btns"><button class="btn on" id="setThumbPromptSave">Save thumbnail prompt</button></div>
+  <p class="note" id="thumbPromptNote">Used when you press “Generate thumbnail” in Settings or House Generation Style.</p>
   <div id="thumbRows"></div>
 </div>
 <div class="thumbs card" id="settings-appearance" tabindex="-1" style="margin-top:0">
@@ -852,6 +856,18 @@ function renderThumbRows(d){
     const pick=document.createElement('div'); pick.className='picker hidden';
     rep.addEventListener('click',()=>{ if(pick.classList.contains('hidden')){ fillPicker(pick,st.slug); pick.classList.remove('hidden'); } else pick.classList.add('hidden'); });
     btns.appendChild(rep);
+    const gen=document.createElement('button'); gen.className='btn ghost'; gen.textContent='Generate new thumbnail';
+    gen.addEventListener('click',async()=>{
+      const old=gen.textContent; gen.disabled=true; gen.textContent='Generating…';
+      sub.textContent='Generating an example thumbnail under the memory guard…';
+      try{
+        const r=await api('/api/thumbs/generate',{slug:st.slug});
+        sub.textContent=r.ok?('Thumbnail: run '+r.run):(r.message||'Could not generate thumbnail.');
+        if(r.ok) loadThumbs();
+      }catch(e){sub.textContent='Thumbnail failed: '+(e.message||e);}
+      finally{gen.disabled=false;gen.textContent=old;}
+    });
+    btns.appendChild(gen);
     if(d.latest_approved){
       const lat=document.createElement('button'); lat.className='btn'; lat.textContent='Use latest 👍';
       lat.addEventListener('click',async()=>{ const r=await api('/api/thumbs/latest',{slug:st.slug}); sub.textContent=r.ok?r.message:(r.message||'Could not save.'); loadThumbs(); });
@@ -1361,6 +1377,7 @@ async function loadSettingsCards(){
   $('bkLast').textContent=b.latest ? (b.latest.stamp+' · '+b.latest.files+' files in manifest') : 'None yet';
   renderBackupStatus(b.status);
   $('setPatternPaper').value=SETTINGS.pattern_paper_rgb||'#F3ECDC';
+  $('setThumbPrompt').value=SETTINGS.default_thumb_prompt||'';
   // Card 3
   WORDS=(SETTINGS.avoid_words||[]).slice();
   renderWords();
@@ -1497,6 +1514,11 @@ $('memCheckBtn').addEventListener('click',async()=>{
   $('devMem').textContent=(m.ok?'Safe':'Blocked')+' · '+(m.free_gb??'—')+' GB free (floor '+(m.min_free_gb??'—')+' GB)';
   $('devState').textContent=(d.generation||{}).state||'—';
   $('devNote').textContent=m.ok?'Memory guard: safe to generate.':'Memory guard: blocked — '+((m.reasons||[]).join(' ')||'not enough free memory.');
+});
+$('setThumbPromptSave').addEventListener('click',async()=>{
+  const r=await api('/api/settings',{default_thumb_prompt:$('setThumbPrompt').value.trim()});
+  $('thumbPromptNote').textContent=r.ok?'Saved: new house-style thumbnails will use this prompt.':(r.message||'Could not save thumbnail prompt.');
+  if(r.ok) await loadSettings();
 });
 $('setPatternPaperSave').addEventListener('click',async()=>{
   const color=$('setPatternPaper').value.toUpperCase();

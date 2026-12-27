@@ -74,6 +74,9 @@ def save_preset(name, style: dict, overwrite: bool = False):
 
 
 def delete_preset(slug: str, confirm: str):
+    """Archive a saved house-style preset (move, never delete, SHA-256 verified)."""
+    import hashlib
+    from datetime import datetime
     if confirm != "delete":
         raise ValueError("confirm must be 'delete'")
     if not re.fullmatch(r"[a-z0-9-]{1,90}", slug or ""):
@@ -81,5 +84,13 @@ def delete_preset(slug: str, confirm: str):
     p = DIR / f"{slug}.json"
     if not p.exists():
         raise ValueError("that house style no longer exists")
-    p.unlink()
-    return {"ok": True}
+    digest = hashlib.sha256(p.read_bytes()).hexdigest()
+    dest = taste.TASTE / "archive" / f"house-style-deleted-{slug}-{datetime.now().strftime('%Y%m%dT%H%M%S%f')}"
+    dest.mkdir(parents=True, exist_ok=False)
+    target = dest / p.name
+    p.rename(target)
+    if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+        raise OSError("checksum mismatch while archiving house style")
+    (dest / "SHA256SUMS.json").write_text(
+        json.dumps({"slug": slug, "sha256": {p.name: digest}}, indent=2) + "\n", encoding="utf-8")
+    return {"ok": True, "archived": dest.relative_to(taste.TASTE).as_posix(), "sha256": digest}

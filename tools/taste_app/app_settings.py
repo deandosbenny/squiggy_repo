@@ -12,9 +12,11 @@ THEMES = ("light", "dark")
 DEFAULT_CHECKS = ["Subject", "Line weight", "Shading", "Composition", "Mood", "Too busy",
                   "Anatomy", "Looks like ink", "Unwanted border"]
 DEFAULT_AVOID = ["kawaii", "chibi", "anime", "manga", "adorable", "sparkles", "hearts", "polished", "realistic", "photorealistic"]
+DEFAULT_THUMB_PROMPT = ("A sitting orange tabby cat on a wooden windowsill next to a ceramic mug "
+                        "and a small potted plant, soft natural daylight, neutral background.")
 DEFAULTS = {"theme": "light", "blank_after": True, "house_style_on_start": True, "default_steps": 8,
             "default_size": "384x384", "feedback_checks": list(DEFAULT_CHECKS), "avoid_words": list(DEFAULT_AVOID),
-            "pattern_paper_rgb": "#F3ECDC"}
+            "pattern_paper_rgb": "#F3ECDC", "default_thumb_prompt": DEFAULT_THUMB_PROMPT}
 SIZE_PRESETS = ("384", "512", "content", "wordmark", "tall", "headshot", "og")
 SIZE_RE = re.compile(r"^(\d{3,4})x(\d{3,4})$")
 HEX_RGB = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -51,6 +53,8 @@ def get() -> dict:
             data["feedback_checks"] = [c for c in stored["feedback_checks"] if isinstance(c, str) and c.strip()][:20]
         if isinstance(stored.get("pattern_paper_rgb"), str) and HEX_RGB.match(stored["pattern_paper_rgb"].strip()):
             data["pattern_paper_rgb"] = stored["pattern_paper_rgb"].strip().upper()
+        if isinstance(stored.get("default_thumb_prompt"), str) and stored["default_thumb_prompt"].strip():
+            data["default_thumb_prompt"] = " ".join(stored["default_thumb_prompt"].split())[:600]
     return data
 
 
@@ -91,6 +95,11 @@ def update(changes: dict) -> dict:
         if not HEX_RGB.match(val):
             raise ValueError("paper colour must be a 6-digit hex RGB value such as #F3ECDC")
         data["pattern_paper_rgb"] = val
+    if "default_thumb_prompt" in changes:
+        val = " ".join(str(changes["default_thumb_prompt"] or "").split())[:600]
+        if not val:
+            raise ValueError("the default thumbnail prompt cannot be empty")
+        data["default_thumb_prompt"] = val
     STORE.parent.mkdir(parents=True, exist_ok=True)
     STORE.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return {"ok": True, "message": "Saved.", "settings": data}

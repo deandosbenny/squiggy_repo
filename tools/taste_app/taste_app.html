@@ -390,13 +390,34 @@ body.embed{background-image:none}
 </div>
 
 <div class="card" id="style">
-  <p class="eyebrow">Look &amp; feel</p><h2>House style</h2>
-  <p class="hint">A house style is the text added to every prompt, the looks you switch on, and the words removed from your scene text. Pick a saved style to read its settings in these fields. Press <b>Use this style for new generations</b> to make it active. <b>Save as new house style</b> keeps a named copy you can load again later.</p>
-  <div class="row" style="margin:12px 0">
-    <label class="hint" style="flex:1;min-width:280px">Saved house styles <select id="sPreset" onchange="showSelectedPreset()" style="width:100%"></select></label>
-    <button class="btn ghost" onclick="showSelectedPreset()">Show selected</button>
-    <button class="btn danger-ghost" onclick="deleteStyle()">Delete saved style</button>
+<section id="savedStylesSection">
+  <p class="eyebrow" style="margin-top:0">Saved styles</p><h2>Saved House Styles</h2>
+  <p class="hint">Pick a saved house style with a radio button to load its full configuration into <b>Look &amp; Feel</b> below. Each style shows its example thumbnail; <b>Generate thumbnail</b> makes a fresh example using that style's rules plus the default thumbnail prompt (editable in Settings → House style thumbnails). <b>Delete Saved Style</b> appears only when a style is selected and archives it safely.</p>
+  <div class="row" style="margin:8px 0">
+    <label class="hint" style="flex:1;min-width:240px">Saved house style <select id="sPreset" onchange="selectSavedStyle(this.value)" style="width:100%"></select></label>
+    <button class="btn ghost" id="showSavedStyleBtn" onclick="showSelectedPreset()">Load into Look &amp; Feel</button>
+    <button class="btn danger-ghost hidden" id="deleteSavedStyleBtn" onclick="deleteStyle()">Delete Saved Style</button>
   </div>
+  <div id="savedStylesList" style="max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px 0"></div>
+  <p id="savedStylesNote" class="hint" style="margin:6px 0 12px"></p>
+  <details class="howto"><summary>What is a House Style? (every field explained)</summary>
+    <p class="hint"><b>House style = the reusable drawing rules added to every generation.</b> Your scene text says <i>what</i> is in the picture; the house style says <i>how it is drawn</i>. It is applied at generation time only — changing a style never edits existing images, and it never trains or uploads anything.</p>
+    <ul class="hint">
+      <li><b>Style name</b> — label used to identify this saved preset and its thumbnail. The active style's name is recorded in every run's <code>prompt.json</code>.</li>
+      <li><b>Tool (drawing medium)</b> — graphite pencil, charcoal, coloured pencil or crayon. Adds tool-specific prompt wording and negatives, and chooses the finish: graphite stays black-and-white with the hand-finish pass, charcoal gets a warm grain, colour tools keep their colour.</li>
+      <li><b>Surface (paper)</b> — warm cream, white or toned tan. Adds a paper-fragment to the prompt so tone stays consistent.</li>
+      <li><b>Adapter (own model, optional)</b> — a trained LoRA adapter from My model and its prompt-token strength (0.6 / 0.8 / 1.0). Blank = plain generation, unchanged.</li>
+      <li><b>Base style</b> — the main style paragraph appended after your scene text (medium, wobble, shading, composition, what must not appear). This is the largest single influence on look.</li>
+      <li><b>Negative prompt</b> — things the generator should avoid (colour, 3D, frames, text, anime, photorealism). Combined with medium negatives and enabled look negatives.</li>
+      <li><b>Looks</b> — switchable prompt fragments (Hand-drawn pen, Paper grain texture, Minimal detail, Asymmetric composition, etc.) with their own positives and negatives; on = added to every prompt.</li>
+      <li><b>Words removed from your scene text</b> — removes listed words from your typed scene before the prompt is built (e.g. cute, polished). The house style text is never edited by this list.</li>
+      <li><b>cat_default / hand_finish</b> — stored metadata: whether a cat is auto-added (off in current versions; include a cat in your scene text when you want one) and whether the black-and-white hand-finish pass is enabled.</li>
+    </ul>
+    <p class="hint"><b>How to use this page:</b> choose a saved style above to copy its settings into the fields below, edit them, then press <b>Use this style for new generations</b> to make it active, or <b>Save as new house style…</b> to keep a separate named copy. <b>Preview prompt</b> shows the exact text the runner receives for the current scene.</p>
+  </details>
+</section>
+  <div class="sep" style="height:1px;background:var(--line);margin:14px 0"></div>
+  <p class="eyebrow">Look &amp; feel</p><h2>House style fields</h2>
   <h3>Style name</h3>
   <input id="sName" style="width:100%" placeholder="Name of this house style">
   <h3>Tool (drawing medium)</h3>
@@ -1485,6 +1506,42 @@ async function loadPresetList(selectName){
   const sel=$('sPreset');
   sel.innerHTML=PRESETS.length?PRESETS.map(p=>`<option value="${esc(p.slug)}">${esc(p.name)}</option>`).join(''):'<option value="">(no saved styles yet)</option>';
   const m=PRESETS.find(p=>p.name===selectName); if(m)sel.value=m.slug;
+  renderSavedStyles();
+}
+async function renderSavedStyles(){
+  const host=$('savedStylesList'); if(!host)return;
+  let d={styles:[],default_thumb_prompt:''};
+  try{ d=await get('/api/thumbs'); }catch(_){}
+  const bySlug=Object.fromEntries((d.styles||[]).map(s=>[s.slug,s]));
+  const active=$('sPreset').value;
+  host.innerHTML=PRESETS.map(p=>{
+    const t=bySlug[p.slug]||{};
+    const thumb=t.thumb_url
+      ? `<img src="${esc(t.thumb_url)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)">`
+      : `<span class="hint" style="width:64px;height:64px;display:inline-block;border:1px dashed var(--line);border-radius:8px;text-align:center;line-height:62px">none</span>`;
+    return `<div class="row" style="align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px">
+      <input type="radio" name="savedStyle" value="${esc(p.slug)}" ${p.slug===active?'checked':''} aria-label="Select ${esc(p.name)}" onchange="selectSavedStyle(this.value)">
+      ${thumb}
+      <div style="flex:1;min-width:0"><b>${esc(p.name)}</b>${p.slug===d.active_slug?' <span class="tag">active</span>':''}<div class="hint">${esc(t.tool||'')} · ${esc(t.surface||'')}${t.adapter_name?' · adapter '+esc(t.adapter_name):''}${t.key?' · run '+esc(t.key.split('/')[0]):' · no thumbnail yet'}</div></div>
+      <button class="btn ghost" onclick="generateStyleThumb('${esc(p.slug)}',this)">Generate thumbnail</button>
+    </div>`;
+  }).join('');
+  const del=$('deleteSavedStyleBtn'); if(del) del.classList.toggle('hidden',!active);
+}
+function selectSavedStyle(slug){
+  $('sPreset').value=slug;
+  showSelectedPreset();
+  renderSavedStyles();
+}
+async function generateStyleThumb(slug,btn){
+  if(!confirm('Generate a new example thumbnail for this house style?\n\nUses the style rules plus the default thumbnail prompt from Settings. Runs one local generation under the memory guard.'))return;
+  const old=btn.textContent; btn.disabled=true; btn.textContent='Generating…';
+  $('savedStylesNote').textContent='Generating thumbnail for '+slug+'…';
+  try{
+    const r=await api('/api/thumbs/generate',{slug});
+    $('savedStylesNote').textContent=r.ok?'New thumbnail saved (run '+r.run+').':(r.message||'Could not generate thumbnail.');
+  }catch(e){$('savedStylesNote').textContent='Thumbnail failed: '+(e.message||e);}
+  finally{btn.disabled=false;btn.textContent=old;await renderSavedStyles();}
 }
 async function loadStyle(){
   const r=await get('/api/style');STYLE=r.style;
@@ -1524,7 +1581,7 @@ async function deleteStyle(){
   if(!confirm('Delete the saved house style "'+(p?p.name:slug)+'"? This cannot be undone.'))return;
   const r=await api('/api/presets/delete',{slug,confirm:'delete'});
   if(!r.ok){alert(r.message||'Not deleted');return}
-  await loadPresetList(); $('sStatus').textContent='Deleted the saved house style.';
+  await loadPresetList(); $('sStatus').textContent='Archived the saved house style (kept, not deleted).';
 }
 async function resetStyle(){
   if(!confirm('Reset the active house style to the built-in default?'))return;

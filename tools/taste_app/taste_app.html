@@ -406,6 +406,8 @@ body.embed{background-image:none}
   </div>
   <div id="savedStylesList" style="max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px 0"></div>
   <p id="savedStylesNote" class="hint" style="margin:6px 0 12px"></p>
+  <div class="lbl">Thumbnail generation activity</div>
+  <div id="savedStylesLog" class="logbox" aria-live="polite" style="height:110px"></div>
   <details class="howto"><summary>What is a House Style? (every field explained)</summary>
     <p class="hint"><b>House style = the reusable drawing rules added to every generation.</b> Your scene text says <i>what</i> is in the picture; the house style says <i>how it is drawn</i>. It is applied at generation time only — changing a style never edits existing images, and it never trains or uploads anything.</p>
     <ul class="hint">
@@ -1554,6 +1556,13 @@ async function renderSavedStyles(){
     </div>`;
   }).join('');
   const del=$('deleteSavedStyleBtn'); if(del) del.classList.toggle('hidden',!active);
+  const log=$('savedStylesLog'); if(log && !log.dataset.pending) log.textContent=(d.log||[]).join('\n')||'No thumbnail activity yet.';
+}
+function appendStyleLog(line){
+  const log=$('savedStylesLog'); if(!log)return;
+  log.dataset.pending='1';
+  const stamp=new Date().toTimeString().slice(0,8);
+  log.textContent=(log.textContent?log.textContent+'\n':'')+stamp+' '+line;
 }
 function selectSavedStyle(slug){
   $('sPreset').value=slug;
@@ -1564,11 +1573,13 @@ async function generateStyleThumb(slug,btn){
   if(!await sqConfirm('Generate new thumbnail?','Generate a new example thumbnail for this house style?\n\nUses the style rules plus the default thumbnail prompt from Settings. Runs one local generation under the memory guard.','Generate'))return;
   const old=btn.textContent; btn.disabled=true; btn.textContent='Generating…';
   $('savedStylesNote').textContent='Generating thumbnail for '+slug+'…';
+  appendStyleLog('['+slug+'] Request sent — starting local generation under the memory guard…');
   try{
     const r=await api('/api/thumbs/generate',{slug});
+    appendStyleLog('['+slug+'] '+(r.ok?'SUCCESS · thumbnail saved from '+r.key:'FAILED · '+(r.message||'unknown error')));
     $('savedStylesNote').textContent=r.ok?'New thumbnail saved (run '+r.run+').':(r.message||'Could not generate thumbnail.');
-  }catch(e){$('savedStylesNote').textContent='Thumbnail failed: '+(e.message||e);}
-  finally{btn.disabled=false;btn.textContent=old;await renderSavedStyles();}
+  }catch(e){appendStyleLog('['+slug+'] FAILED · '+(e.message||e));$('savedStylesNote').textContent='Thumbnail failed: '+(e.message||e);}
+  finally{btn.disabled=false;btn.textContent=old;const log=$('savedStylesLog');if(log)delete log.dataset.pending;await renderSavedStyles();}
 }
 async function loadStyle(){
   const r=await get('/api/style');STYLE=r.style;

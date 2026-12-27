@@ -17,8 +17,19 @@ import memguard
 import presets
 
 STORE = taste.TASTE / "style_thumbs.json"
+LOG = Path.home() / ".local/state/squiggy-style-thumbs.log"
 KEY_RE = re.compile(r"^\d{8}T\d{6}/candidate-\d{2}\.png$")
 REF_KEY_RE = re.compile(r"^ref:[0-9a-f]{16}\.webp$")
+
+
+def _log(msg):
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n")
+
+
+def thumb_log(limit=20):
+    return LOG.read_text(encoding="utf-8").splitlines()[-limit:] if LOG.is_file() else []
 
 
 def _load():
@@ -72,7 +83,8 @@ def overview() -> dict:
         if p["name"] == active_name:
             active_slug = p["slug"]
     return {"styles": styles, "active_slug": active_slug, "latest_approved": latest_approved(),
-            "default_thumb_prompt": app_settings.get()["default_thumb_prompt"]}
+            "default_thumb_prompt": app_settings.get()["default_thumb_prompt"],
+            "log": thumb_log()}
 
 
 def generate_thumb(slug: str, prompt_override=None) -> dict:
@@ -86,30 +98,45 @@ def generate_thumb(slug: str, prompt_override=None) -> dict:
     context = " ".join(str(prompt_override or app_settings.get()["default_thumb_prompt"] or "").split())[:600]
     if not context:
         raise ValueError("give a thumbnail prompt first")
-    memguard.check_or_raise("style-thumbnail", gpu=generate._GPU_BACKEND,
-                            min_order9=generate._MIN_ORDER9)
+    try:
+        memguard.check_or_raise("style-thumbnail", gpu=generate._GPU_BACKEND,
+                                min_order9=generate._MIN_ORDER9)
+    except Exception as exc:
+        _log(f"[{slug}] REFUSED BY MEMGUARD · {str(exc)[:240]}")
+        raise
     prompt = generate.build_prompt(context, include_cat=False, style=style, require_scene=True)
     _, negative = generate.compose_style(style)
+    check = memguard.check("style-thumbnail", gpu=generate._GPU_BACKEND,
+                           min_order9=generate._MIN_ORDER9)
+    _log(f"[{slug}] request accepted · prompt={context[:90]!r} · memguard={check.get('free_gb')} GB free")
     stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
     run = taste.CANDS / stamp
     run.mkdir(parents=True, exist_ok=False)
     out = run / "candidate-00.png"
     seed = int(_time.time() * 1000) % 1000000
+    steps = int(app_settings.get()["default_steps"])
     adapter = generate._clean_adapter_name(style.get("adapter_name"))
-    cmd = generate.sd_command(prompt, negative, out, 384, 384,
-                              int(app_settings.get()["default_steps"]), seed, adapter_name=adapter)
-    with (run / "log.txt").open("w", encoding="utf-8") as log:
-        proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=__import__("os").environ.copy())
-    guard = generate._check_blank_image(out, run)
-    if proc.returncode != 0 or not guard.get("ok"):
-        raise ValueError("thumbnail generation produced a blank or failed image; see run " + stamp)
-    generate._apply_medium_postprocess(out, tool=style.get("tool", "graphite"))
-    (run / "prompt.json").write_text(json.dumps(
-        {"context": context, "prompt": prompt, "negative": negative, "size": "384",
-         "house_style": style, "style_slug": slug, "seed": seed, "backend": generate.BACKEND,
-         "source": "style-thumbnail", "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
-        indent=2), encoding="utf-8")
-    key = f"{stamp}/candidate-00.png"
-    set_thumb(slug, key)
-    return {"ok": True, "slug": slug, "key": key,
-            "url": "/api/taste/image?kind=cand&key=" + quote(key), "run": stamp}
+    _log(f"[{slug}] starting local runner run={stamp} · 384x384 · {steps} steps · seed={seed}"
+         + (f" · adapter={adapter}" if adapter else ""))
+    try:
+        cmd = generate.sd_command(prompt, negative, out, 384, 384, steps, seed, adapter_name=adapter)
+        with (run / "log.txt").open("w", encoding="utf-8") as log:
+            proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT,
+                                  env=__import__("os").environ.copy())
+        guard = generate._check_blank_image(out, run)
+        if proc.returncode != 0 or not guard.get("ok"):
+            raise ValueError("thumbnail generation produced a blank or failed image; see run " + stamp)
+        finish = generate._apply_medium_postprocess(out, tool=style.get("tool", "graphite"))
+        (run / "prompt.json").write_text(json.dumps(
+            {"context": context, "prompt": prompt, "negative": negative, "size": "384",
+             "house_style": style, "style_slug": slug, "seed": seed, "backend": generate.BACKEND,
+             "source": "style-thumbnail", "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+            indent=2), encoding="utf-8")
+        key = f"{stamp}/candidate-00.png"
+        set_thumb(slug, key)
+        _log(f"[{slug}] SUCCESS · thumbnail saved from {key} · finish={finish.get('message', 'ok')}")
+        return {"ok": True, "slug": slug, "key": key,
+                "url": "/api/taste/image?kind=cand&key=" + quote(key), "run": stamp}
+    except Exception as exc:
+        _log(f"[{slug}] FAILED · run={stamp} · {str(exc)[:240]}")
+        raise

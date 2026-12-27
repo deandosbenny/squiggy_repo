@@ -78,6 +78,7 @@ class ThumbnailGenerationTests(unittest.TestCase):
         (self.pdir / "ink-cat.json").write_text(json.dumps({"name": "Ink Cat", "style": style}))
         (self.store / "app_settings.json").write_text(json.dumps(app_settings.DEFAULTS))
         self._patches = [mock.patch.object(style_thumbs, "STORE", self.store / "style_thumbs.json"),
+                         mock.patch.object(style_thumbs, "LOG", root / "style-thumbs.log"),
                          mock.patch.object(app_settings, "STORE", self.store / "app_settings.json"),
                          mock.patch.object(presets, "DIR", self.pdir),
                          mock.patch.object(taste, "TASTE", self.store),
@@ -119,12 +120,16 @@ class ThumbnailGenerationTests(unittest.TestCase):
         self.assertIn("no panels", meta["prompt"])
         self.assertEqual(style_thumbs.overview()["styles"][0]["key"], res["key"])
         self.assertIn("candidate-00.png", style_thumbs.overview()["styles"][0]["thumb_url"])
+        lines = style_thumbs.thumb_log()
+        self.assertTrue(any("request accepted" in l and "ink-cat" in l for l in lines))
+        self.assertTrue(any("SUCCESS" in l and res["key"] in l for l in lines))
 
     def test_generate_thumb_respects_memguard(self):
         with mock.patch.object(style_thumbs.memguard, "check_or_raise",
                                side_effect=RuntimeError("Refused to start: not enough RAM")):
             with self.assertRaisesRegex(RuntimeError, "not enough RAM"):
                 style_thumbs.generate_thumb("ink-cat")
+        self.assertTrue(any("REFUSED BY MEMGUARD" in l for l in style_thumbs.thumb_log()))
 
     def test_ui_wiring(self):
         here = Path(__file__).resolve().parent
@@ -133,11 +138,13 @@ class ThumbnailGenerationTests(unittest.TestCase):
         app = (here / "taste_app.py").read_text(encoding="utf-8")
         for token in ("id=\"savedStylesSection\"", "id=\"savedStylesList\"", "id=\"deleteSavedStyleBtn\"",
                       "selectSavedStyle(", "generateStyleThumb(", "What is a House Style?",
-                      "id=\"sqModal\"", "function sqConfirm(", "await sqConfirm("):
+                      "id=\"sqModal\"", "function sqConfirm(", "await sqConfirm(",
+                      "id=\"savedStylesLog\"", "appendStyleLog(", "Thumbnail generation activity"):
             self.assertIn(token, old, token)
         self.assertNotIn("if(!confirm('Generate a new example thumbnail", old)
         for token in ("id=\"setThumbPrompt\"", "id=\"setThumbPromptSave\"",
-                      "Generate new thumbnail", "/api/thumbs/generate"):
+                      "Generate new thumbnail", "/api/thumbs/generate",
+                      "id=\"thumbActivityLog\"", "Request sent — starting local generation"):
             self.assertIn(token, v6, token)
         self.assertIn("/api/thumbs/generate", app)
 

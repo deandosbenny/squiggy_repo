@@ -280,6 +280,8 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="btns"><button class="btn on" id="setThumbPromptSave">Save thumbnail prompt</button></div>
   <p class="note" id="thumbPromptNote">Used when you press “Generate thumbnail” in Settings or House Generation Style.</p>
   <div id="thumbRows"></div>
+  <div class="lbl">Thumbnail generation activity</div>
+  <div class="logbox" id="thumbActivityLog" aria-live="polite" style="height:110px"></div>
 </div>
 <div class="thumbs card" id="settings-appearance" tabindex="-1" style="margin-top:0">
   <h2>Appearance</h2>
@@ -836,6 +838,7 @@ function thumbUrl(key){ if(key.startsWith('ref:')) return '/api/taste/image?kind
 async function loadThumbs(){
   const d=await api('/api/thumbs');
   renderActiveThumb(d); renderThumbRows(d);
+  const log=$('thumbActivityLog'); if(log && !log.dataset.pending) log.textContent=(d.log||[]).join('\n')||'No thumbnail activity yet.';
 }
 function renderActiveThumb(d){
   const s=(d.styles||[]).find(x=>x.slug===d.active_slug);
@@ -860,12 +863,14 @@ function renderThumbRows(d){
     gen.addEventListener('click',async()=>{
       const old=gen.textContent; gen.disabled=true; gen.textContent='Generating…';
       sub.textContent='Generating an example thumbnail under the memory guard…';
+      const log=$('thumbActivityLog'); if(log){log.dataset.pending='1';log.textContent=(log.textContent?log.textContent+'\n':'')+new Date().toTimeString().slice(0,8)+' ['+st.slug+'] Request sent — starting local generation…';}
       try{
         const r=await api('/api/thumbs/generate',{slug:st.slug});
         sub.textContent=r.ok?('Thumbnail: run '+r.run):(r.message||'Could not generate thumbnail.');
+        if(log)log.textContent+='\n'+new Date().toTimeString().slice(0,8)+' ['+st.slug+'] '+(r.ok?'SUCCESS · thumbnail saved from '+r.key:'FAILED · '+(r.message||'unknown error'));
         if(r.ok) loadThumbs();
-      }catch(e){sub.textContent='Thumbnail failed: '+(e.message||e);}
-      finally{gen.disabled=false;gen.textContent=old;}
+      }catch(e){sub.textContent='Thumbnail failed: '+(e.message||e);if(log)log.textContent+='\n'+new Date().toTimeString().slice(0,8)+' ['+st.slug+'] FAILED · '+(e.message||e);}
+      finally{if(log)delete log.dataset.pending;gen.disabled=false;gen.textContent=old;loadThumbs();}
     });
     btns.appendChild(gen);
     if(d.latest_approved){

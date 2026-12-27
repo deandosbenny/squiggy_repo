@@ -114,6 +114,34 @@ class BackgroundAuditTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unknown background"):
                 ps.retire_backgrounds(["does-not-exist"])
 
+    def test_rename_background_updates_sidecar_registry_and_layouts(self):
+        import hashlib
+        root = Path(self.tmp.name)
+        layouts = root / "layouts"
+        layouts.mkdir(parents=True)
+        (root / "curated.json").write_text(json.dumps({"names": ["uniform-paper"]}), encoding="utf-8")
+        (self.bg / "uniform-paper.json").write_text(
+            json.dumps({"name": "uniform-paper", "seam_score": 0.5, "seam_ok": True}), encoding="utf-8")
+        (layouts / "l1.json").write_text(
+            json.dumps({"name": "l1", "background": "bg:uniform-paper", "placements": []}), encoding="utf-8")
+        before = hashlib.sha256((self.bg / "uniform-paper.png").read_bytes()).hexdigest()
+        with mock.patch.object(ps, "LAYOUT_DIR", layouts), \
+             mock.patch.object(ps.taste, "TASTE", root / "taste"):
+            res = ps.rename_background("uniform-paper", "fine-stipple-dots")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["layouts_updated"], ["l1.json"])
+            self.assertEqual(ps.curated_backgrounds(), ["fine-stipple-dots"])
+            self.assertEqual(json.loads((layouts / "l1.json").read_text())["background"],
+                             "bg:fine-stipple-dots")
+            self.assertEqual(json.loads((self.bg / "fine-stipple-dots.json").read_text())["name"],
+                             "fine-stipple-dots")
+            self.assertEqual(hashlib.sha256((self.bg / "fine-stipple-dots.png").read_bytes()).hexdigest(), before)
+            self.assertFalse((self.bg / "uniform-paper.png").exists())
+            self.assertEqual(ps.repair_retired_layouts(["fine-stipple-dots"])["layouts"], ["l1.json"])
+            self.assertEqual(json.loads((layouts / "l1.json").read_text())["background"], "paper")
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                ps.rename_background("fine-stipple-dots", "striped-paper")
+
 
 if __name__ == "__main__":
     unittest.main()

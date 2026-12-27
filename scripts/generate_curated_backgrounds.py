@@ -28,6 +28,16 @@ BASE = "http://127.0.0.1:8799"
 TOKEN_FILE = Path.home() / ".local/state/taste-app/token"
 STOP_FILE = Path("/tmp/opencode/stop-curated-backgrounds")
 REPORT = Path.home() / "Documents/Deandos/eval-bg-removal/curated-backgrounds-report.json"
+# Owner-curated descriptive names for the surviving backgrounds; indices 1, 4, 11
+# were retired by the owner on 2026-12-26 and are intentionally not regenerated.
+RETIRED = {1, 4, 11}
+CURATED_NAMES = {
+    2: "fine-stipple-dots", 3: "wobbly-pencil-grid", 5: "wavy-map-contours",
+    6: "sparse-dashes-crosses", 7: "torn-paper-texture", 8: "diagonal-graphite-streaks",
+    9: "concentric-pencil-ripples", 10: "broken-dash-rows", 12: "tiny-stars-and-dots",
+    13: "pencil-pebble-texture", 14: "horizontal-pencil-grain", 15: "faint-spiral-doodles",
+    16: "mottled-paper-flecks",
+}
 
 
 def req(path, payload=None):
@@ -69,8 +79,11 @@ def main(argv=None):
                                                    min(len(prompts), args.last) + 1)]
     t_start = time.time()
     for pos, (idx, prompt) in enumerate(selected, 1):
-        name = f"curated-bg-{idx:02d}"
-        if idx in done or name in pattern_studio.curated_backgrounds():
+        if idx in RETIRED:
+            print(f"[{idx:02d}/16] retired by owner; skipped", flush=True)
+            continue
+        name = CURATED_NAMES.get(idx, f"curated-bg-{idx:02d}")
+        if name in pattern_studio.curated_backgrounds():
             print(f"[{idx:02d}/16] already registered: {name}", flush=True)
             continue
         if STOP_FILE.exists():

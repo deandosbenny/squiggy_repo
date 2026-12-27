@@ -369,6 +369,112 @@ def retire_backgrounds(names, reason="owner removed from Pattern Studio picker")
             "sha256": manifest, "curated_remaining": remaining}
 
 
+def _archive_layouts(layout_files):
+    """Copy layout JSONs to taste/archive before rewriting their background ref."""
+    import hashlib
+    from datetime import datetime
+    if not layout_files:
+        return ""
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    dest = taste.TASTE / "archive" / f"pattern-layouts-bg-change-{stamp}"
+    dest.mkdir(parents=True, exist_ok=False)
+    manifest = {}
+    for p in layout_files:
+        digest = hashlib.sha256(p.read_bytes()).hexdigest()
+        copy = dest / p.name
+        copy.write_bytes(p.read_bytes())
+        if hashlib.sha256(copy.read_bytes()).hexdigest() != digest:
+            raise OSError(f"checksum mismatch while archiving layout {p.name}")
+        manifest[p.name] = digest
+    (dest / "SHA256SUMS.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return dest.relative_to(taste.TASTE).as_posix()
+
+
+def rename_background(old, new, archive_layouts=True):
+    """Rename a library background (PNG + sidecar + curated registry + saved
+    layout references). Checksum-verified; never deletes."""
+    import hashlib
+    old, new = str(old or "").strip(), str(new or "").strip()
+    if not SLUG.match(old) or not SLUG.match(new):
+        raise ValueError("background names must use letters, numbers and dashes")
+    files = _background_files()
+    if old not in files:
+        raise ValueError(f"unknown background: {old}")
+    if new in files:
+        raise ValueError(f"a background called {new} already exists")
+    src = files[old]
+    dst = src.parent / f"{new}{src.suffix.lower()}"
+    moved = []
+    manifest = {}
+    for p, target in ((src, dst), (src.with_suffix(".json"), dst.with_suffix(".json"))):
+        if not p.is_file():
+            continue
+        digest = hashlib.sha256(p.read_bytes()).hexdigest()
+        p.rename(target)
+        if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+            raise OSError(f"checksum mismatch while renaming {p.name}")
+        moved.append((p, target))
+        manifest[p.name] = digest
+    try:
+        side = dst.with_suffix(".json")
+        if side.is_file():
+            try:
+                info = json.loads(side.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                info = {}
+            info["name"] = new
+            side.write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
+        curated = curated_backgrounds()
+        if old in curated:
+            curated = [new if n == old else n for n in curated]
+            BG_CURATED_FILE.parent.mkdir(parents=True, exist_ok=True)
+            BG_CURATED_FILE.write_text(json.dumps({"names": curated}, indent=1) + "\n", encoding="utf-8")
+        changed = []
+        archived = ""
+        if archive_layouts:
+            for p in sorted(LAYOUT_DIR.glob("*.json")) if LAYOUT_DIR.exists() else []:
+                try:
+                    lay = json.loads(p.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if lay.get("background") == "bg:" + old:
+                    changed.append(p)
+            archived = _archive_layouts(changed)
+            for p in changed:
+                lay = json.loads(p.read_text(encoding="utf-8"))
+                lay["background"] = "bg:" + new
+                p.write_text(json.dumps(lay, indent=2) + "\n", encoding="utf-8")
+    except Exception:
+        for src2, target2 in reversed(moved):
+            if target2.exists() and not src2.exists():
+                target2.rename(src2)
+        raise
+    return {"ok": True, "old": old, "new": new, "sha256": manifest,
+            "layouts_updated": [p.name for p in changed], "archived": archived if archive_layouts else ""}
+
+
+def repair_retired_layouts(retired_names):
+    """Saved layouts pointing at retired backgrounds fall back to warm paper
+    and keep a `retired_background` note. Originals archived first."""
+    retired = set(retired_names or [])
+    changed = []
+    for p in sorted(LAYOUT_DIR.glob("*.json")) if LAYOUT_DIR.exists() else []:
+        try:
+            lay = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        bg = str(lay.get("background") or "")
+        if bg.startswith("bg:") and bg[3:] in retired:
+            changed.append(p)
+    archived = _archive_layouts(changed)
+    for p in changed:
+        lay = json.loads(p.read_text(encoding="utf-8"))
+        lay["retired_background"] = lay["background"]
+        lay["background"] = "paper"
+        p.write_text(json.dumps(lay, indent=2) + "\n", encoding="utf-8")
+    return {"ok": True, "layouts": [p.name for p in changed], "archived": archived}
+
+
 def background_path(name):
     if not SLUG.match(name or ""):
         raise ValueError("unknown background")

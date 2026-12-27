@@ -142,7 +142,8 @@ class ThumbnailGenerationTests(unittest.TestCase):
                       "id=\"savedStylesLog\"", "appendStyleLog(", "Thumbnail generation activity",
                       "id=\"thumbProgressFill\"", "function thumbProgress(", "thumbProgress('start')",
                       "id=\"styleGuideBox\"", "id=\"thumbnailActivitySection\"", "id=\"styleFieldsSection\"",
-                      ".style-box{", "window.parent.loadThumbs()", "New thumbnail saved and applied"):
+                      ".style-box{", "window.parent.loadThumbs()", "New thumbnail saved and applied",
+                      "ch.id!=='sqModal'", "wrap.style.display='flex'"):
             self.assertIn(token, old, token)
         self.assertIn('Frequently Asked Questions', old)
         self.assertIn("'Yes',false,'No'", old)

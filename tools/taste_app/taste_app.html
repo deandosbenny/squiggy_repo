@@ -1538,8 +1538,8 @@ function sqConfirm(title,message,okText='OK',danger=false,cancelText='Cancel'){
     $('sqModalTitle').textContent=title; $('sqModalMsg').textContent=message;
     const ok=$('sqModalOk'), cancel=$('sqModalCancel');
     ok.textContent=okText; ok.className=danger?'btn danger-ghost':'btn on'; cancel.textContent=cancelText;
-    wrap.classList.remove('hidden'); ok.focus();
-    const close=(val)=>{wrap.classList.add('hidden');ok.onclick=null;cancel.onclick=null;wrap.onclick=null;document.removeEventListener('keydown',onKey);resolve(val)};
+    wrap.classList.remove('hidden'); wrap.style.display='flex'; ok.focus();
+    const close=(val)=>{wrap.classList.add('hidden');wrap.style.display='none';ok.onclick=null;cancel.onclick=null;wrap.onclick=null;document.removeEventListener('keydown',onKey);resolve(val)};
     const onKey=(e)=>{if(e.key==='Escape')close(false);if(e.key==='Enter')close(true)};
     ok.onclick=()=>close(true); cancel.onclick=()=>close(false);
     wrap.onclick=(e)=>{if(e.target===wrap)close(false)};
@@ -1682,7 +1682,7 @@ get('/api/generate/status').then(s=>{if(s.state==='running')pollGen();else showP
     var node=target;
     while(node.parentElement && node!==document.body){
       var parent=node.parentElement;
-      Array.prototype.forEach.call(parent.children,function(ch){ if(ch!==node && ch.id!=='lightbox'){ ch.style.display='none'; } });
+      Array.prototype.forEach.call(parent.children,function(ch){ if(ch!==node && ch.id!=='lightbox' && ch.id!=='sqModal'){ ch.style.display='none'; } });
       node=parent;
     }
     // Saved patterns now lives on the dedicated #savedpatterns v6 page.

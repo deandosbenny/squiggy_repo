@@ -102,6 +102,12 @@ footer{color:var(--faint);font-size:12.5px;text-align:center;padding:8px 0 26px}
 .lb .btn{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.35);box-shadow:none;backdrop-filter:blur(6px)}
 .lb .btn:hover{background:rgba(255,255,255,.22)}
 .tile img.thumb{cursor:zoom-in}
+.sq-modal-backdrop{position:fixed;inset:0;z-index:150;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(18,16,13,.62);backdrop-filter:blur(4px)}
+.sq-modal-backdrop.hidden{display:none}
+.sq-modal{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);max-width:460px;width:100%;padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.sq-modal h3{margin:0 0 8px;font:400 16px/1.3 'Architects Daughter',Georgia,serif}
+.sq-modal p{margin:0 0 14px;font-size:13px;color:var(--ink2);white-space:pre-wrap}
+.sq-modal .btns{display:flex;justify-content:flex-end;gap:8px}
 .gal-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;overflow-y:auto;padding:4px;scroll-behavior:auto}
 .gal-count{margin-left:auto}
 .gal-tile .thumb{aspect-ratio:auto;height:230px}
@@ -779,6 +785,13 @@ body.embed{background-image:none}
   <div class="card" id="bulkHelp"><h3>Bulk image creation</h3><p>Paste one scene per line and create a batch. Squiggy runs the lines one after another with the active house style, saves every result to Curate and Gallery, and shows progress, a time estimate, and a log. Stop after current finishes the image in progress; Stop now cancels it. Batches survive a restart and can be resumed. Only one batch runs at a time.</p></div>
   <div class="card" id="transparentHelp"><h3>Transparent background</h3><p>Pick any finished image and make a transparent PNG for website use. Ink on paper removes the paper and keeps the ink; AI cutout removes a photo background. Choose cream ink for dark backgrounds. Saved files appear below the section.</p></div>
   <button class="btn ghost" onclick="toggleHelp()">Close help</button>
+</div>
+<div id="sqModal" class="sq-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sqModalTitle">
+  <div class="sq-modal">
+    <h3 id="sqModalTitle"></h3>
+    <p id="sqModalMsg"></p>
+    <div class="btns"><button class="btn ghost" id="sqModalCancel">Cancel</button><button class="btn on" id="sqModalOk">OK</button></div>
+  </div>
 </div>
 <div id="lightbox" class="lb" hidden>
   <img id="lbImg" alt="Expanded image">
@@ -1508,6 +1521,20 @@ async function loadPresetList(selectName){
   const m=PRESETS.find(p=>p.name===selectName); if(m)sel.value=m.slug;
   renderSavedStyles();
 }
+function sqConfirm(title,message,okText='OK',danger=false){
+  return new Promise(resolve=>{
+    const wrap=$('sqModal'); if(!wrap){resolve(confirm(message));return}
+    $('sqModalTitle').textContent=title; $('sqModalMsg').textContent=message;
+    const ok=$('sqModalOk'), cancel=$('sqModalCancel');
+    ok.textContent=okText; ok.className=danger?'btn danger-ghost':'btn on';
+    wrap.classList.remove('hidden'); ok.focus();
+    const close=(val)=>{wrap.classList.add('hidden');ok.onclick=null;cancel.onclick=null;wrap.onclick=null;document.removeEventListener('keydown',onKey);resolve(val)};
+    const onKey=(e)=>{if(e.key==='Escape')close(false);if(e.key==='Enter')close(true)};
+    ok.onclick=()=>close(true); cancel.onclick=()=>close(false);
+    wrap.onclick=(e)=>{if(e.target===wrap)close(false)};
+    document.addEventListener('keydown',onKey);
+  });
+}
 async function renderSavedStyles(){
   const host=$('savedStylesList'); if(!host)return;
   let d={styles:[],default_thumb_prompt:''};
@@ -1534,7 +1561,7 @@ function selectSavedStyle(slug){
   renderSavedStyles();
 }
 async function generateStyleThumb(slug,btn){
-  if(!confirm('Generate a new example thumbnail for this house style?\n\nUses the style rules plus the default thumbnail prompt from Settings. Runs one local generation under the memory guard.'))return;
+  if(!await sqConfirm('Generate new thumbnail?','Generate a new example thumbnail for this house style?\n\nUses the style rules plus the default thumbnail prompt from Settings. Runs one local generation under the memory guard.','Generate'))return;
   const old=btn.textContent; btn.disabled=true; btn.textContent='Generating…';
   $('savedStylesNote').textContent='Generating thumbnail for '+slug+'…';
   try{
@@ -1578,7 +1605,7 @@ async function saveNewStyle(){
 async function deleteStyle(){
   const slug=$('sPreset').value; if(!slug)return;
   const p=PRESETS.find(x=>x.slug===slug);
-  if(!confirm('Delete the saved house style "'+(p?p.name:slug)+'"? This cannot be undone.'))return;
+  if(!await sqConfirm('Delete saved house style?','Move the saved house style "'+(p?p.name:slug)+'" to the local archive?\n\nThe preset file is kept with a SHA-256 record; nothing is permanently deleted.', 'Delete', true))return;
   const r=await api('/api/presets/delete',{slug,confirm:'delete'});
   if(!r.ok){alert(r.message||'Not deleted');return}
   await loadPresetList(); $('sStatus').textContent='Archived the saved house style (kept, not deleted).';

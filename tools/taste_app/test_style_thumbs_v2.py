@@ -132,8 +132,10 @@ class ThumbnailGenerationTests(unittest.TestCase):
         v6 = (here / "taste_app_v6.html").read_text(encoding="utf-8")
         app = (here / "taste_app.py").read_text(encoding="utf-8")
         for token in ("id=\"savedStylesSection\"", "id=\"savedStylesList\"", "id=\"deleteSavedStyleBtn\"",
-                      "selectSavedStyle(", "generateStyleThumb(", "What is a House Style?"):
+                      "selectSavedStyle(", "generateStyleThumb(", "What is a House Style?",
+                      "id=\"sqModal\"", "function sqConfirm(", "await sqConfirm("):
             self.assertIn(token, old, token)
+        self.assertNotIn("if(!confirm('Generate a new example thumbnail", old)
         for token in ("id=\"setThumbPrompt\"", "id=\"setThumbPromptSave\"",
                       "Generate new thumbnail", "/api/thumbs/generate"):
             self.assertIn(token, v6, token)

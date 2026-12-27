@@ -167,10 +167,10 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <nav class="nav">
     <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-creation" data-group="creation">Image Creation</button>
     <div class="nav-items" id="navgrp-creation">
-      <a class="on" id="navGen" href="#generate">Generate</a>
+      <a class="on" id="navGen" href="#generate">Generate New Image</a>
       <a href="#style">House Generation Style</a>
-      <a href="#gallery">Gallery</a>
-      <a href="#curate">Curate</a>
+      <a href="#gallery">Generated Image Gallery</a>
+      <a href="#curate">Generated Image Curation</a>
       <a href="#bulk">Bulk Image Generation</a>
       <a href="#ranker">Image Quality Ranker</a>
       <a href="#refs">Model References</a>
@@ -184,8 +184,8 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     </div>
     <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-model" data-group="model">My AI Model</button>
     <div class="nav-items" id="navgrp-model">
-      <a href="#refine">Refine</a>
-      <a href="#mymodel">My model</a>
+      <a href="#refine">Refine Squiggy Generation</a>
+      <a href="#mymodel">My Image Model</a>
     </div>
     <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-settings" data-group="settings">My Settings</button>
     <div class="nav-items" id="navgrp-settings">
@@ -872,7 +872,7 @@ async function fillPicker(pick,slug){
     pick.appendChild(im);
   });
 }
-const EMBED={curate:['curate','Curate'],gallery:['gallery','Gallery'],isolated:['isolated','Cropped Images'],patterns:['studio','Repeating Pattern Studio'],bulk:['bulk','Bulk Image Generation'],refs:['refs','Model References'],export:['export','Bulk Image Export'],style:['style','House Generation Style'],ranker:['ranker-card','Image Quality Ranker'],mymodel:['ownmodel','My model'],refine:['refine','Refine']};
+const EMBED={curate:['curate','Generated Image Curation'],gallery:['gallery','Generated Image Gallery'],isolated:['isolated','Cropped Images'],patterns:['studio','Repeating Pattern Studio'],bulk:['bulk','Bulk Image Generation'],refs:['refs','Model References'],export:['export','Bulk Image Export'],style:['style','House Generation Style'],ranker:['ranker-card','Image Quality Ranker'],mymodel:['ownmodel','My Image Model'],refine:['refine','Refine Squiggy Generation']};
 function jumpSet(ev,id){
   // Settings jump-nav: scroll inside the Settings page without changing the
   // #settings hash (the hash router owns location.hash for page routing).
@@ -919,7 +919,7 @@ function route(){
   show('archiveView', archive);
   show('embedView', !!emb);
   if(emb){ const f=$('embedView'); const want='/?only='+emb[0]; if(f.getAttribute('data-src')!==want){ f.setAttribute('data-src',want); f.src=want; } }
-  $('topTitle').textContent = settings ? 'Settings' : (fontgen ? 'Text Font Generator' : (archive ? 'Image Archive' : (sp ? 'Saved Patterns' : (emb ? emb[1] : 'Generate'))));
+  $('topTitle').textContent = settings ? 'Settings' : (fontgen ? 'Text Font Generator' : (archive ? 'Image Archive' : (sp ? 'Saved Patterns' : (emb ? emb[1] : 'Generate New Image'))));
   const full = !settings && !emb && !fontgen && !archive && !sp;
   $('rightPanel').classList.toggle('hidden', !full);
   document.body.style.gridTemplateColumns = full ? '220px 1fr 300px' : '220px 1fr';

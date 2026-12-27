@@ -146,14 +146,18 @@ class ArchiveManagerTests(unittest.TestCase):
         self.assertIn('.nav-items[hidden]{display:none}', v6)
         self.assertIn('navExpandFor(h);', v6)
         expected_links = [
-            'id="navGen" href="#generate">Generate</a>',
+            'id="navGen" href="#generate">Generate New Image</a>',
             '<a href="#style">House Generation Style</a>',
+            '<a href="#gallery">Generated Image Gallery</a>',
+            '<a href="#curate">Generated Image Curation</a>',
             '<a href="#bulk">Bulk Image Generation</a>',
             '<a href="#ranker">Image Quality Ranker</a>',
             '<a href="#refs">Model References</a>',
             '<a href="#isolated">Cropped Images</a>',
             '<a href="#patterns">Repeating Pattern Studio</a>',
             '<a href="#fontgen">Text Font Generator</a>',
+            '<a href="#refine">Refine Squiggy Generation</a>',
+            '<a href="#mymodel">My Image Model</a>',
             '<a href="#export">Bulk Image Export</a>',
             '<a href="#archive">Image Archive</a>',
         ]

@@ -145,16 +145,18 @@ nav a[aria-current="true"]{background:var(--ink);color:var(--bg)}
 table.items{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 table.items td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 .tlist .tile .thumb{background:repeating-conic-gradient(#e6e1d6 0 25%,#fbfaf6 0 50%) 0 0/18px 18px}
-.studio-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:start}
-@media (max-width:1100px){.studio-grid{grid-template-columns:1fr}}
-.studio-col h3{margin-top:0}
+#studioNav{position:sticky;top:0;z-index:5;display:flex;gap:8px;flex-wrap:wrap;padding:8px 0;margin-bottom:14px;background:var(--bg);border-bottom:1px solid var(--line)}
+#studioNav a{font-size:12.5px;font-weight:600;color:var(--ink2);text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:var(--pill)}
+#studioNav a:hover,#studioNav a:focus-visible{background:var(--sel);color:var(--ink)}
+.studio-flow{display:flex;flex-direction:column;gap:18px;max-width:980px;margin:0 auto}
+.studio-step{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.studio-step h3{margin:0 0 10px}
 .studio-tray{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;max-height:360px;overflow:auto;padding:4px}
 .studio-tray .sf{border:1px solid var(--line);border-radius:12px;padding:4px;background:var(--bg);cursor:pointer;text-align:center}
 .studio-tray .sf img{width:100%;height:84px;object-fit:contain;background:repeating-conic-gradient(#e6e1d6 0 25%,#fbfaf6 0 50%) 0 0/16px 16px;border-radius:8px}
 .studio-tray .sf small{display:block;font-size:11px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#sCanvas{width:100%;max-width:512px;aspect-ratio:1;border-radius:14px;background:#f3efe4;border:1px solid var(--line);touch-action:none;cursor:grab}
+#sCanvas{width:100%;max-width:512px;aspect-ratio:1;border-radius:14px;background:#f3efe4;border:1px solid var(--line);touch-action:none;cursor:grab;display:block;margin:8px auto}
 #sCanvas.dragging{cursor:grabbing}
-.studio-canvas-col{min-width:0}
 
 .iso-box{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px;background:var(--bg)}
 details.howto{border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0 14px;background:var(--bg)}
@@ -564,37 +566,27 @@ body.embed{background-image:none}
 <div class="card" id="studio" style="display:none">
   <p class="eyebrow">Repeating patterns</p><h2>Pattern Studio</h2>
   <p class="hint">Make a background that repeats seamlessly, like wallpaper or a website background, from figures you have already approved. You choose which figures to use, how many appear on one square tile, and where they sit. Nothing is redrawn: each figure is kept as generated. Anything that crosses a tile edge continues on the opposite side, so the repeat has no visible join.</p>
-  <details class="howto" open>
+  <details class="howto">
     <summary>How to create a repeating image (step by step)</summary>
     <ol>
-      <li><b>Prepare figures.</b> Choose a generated image in <i>Figures</i>, give it a short name (for example <code>garden-cat</code>), set the shadow width, and press <b>Prepare figure</b>. It is cut out with its colour and the soft shadow close to it. Repeat for each figure you want to use (about 3 to 10 is a good start).</li>
-      <li><b>Fill the tile.</b> Under <i>Fill the tile</i>, set <i>Figures</i> to the number you want on one tile, give a seed (any number; the same seed gives the same layout), and press <b>Fill tile</b>. Ticks in the figure tray choose which figures are used.</li>
-      <li><b>Adjust by hand.</b> Drag a figure on the tile to move it. Click it to select it, then change its size, rotation or flips. <b>Duplicate</b> and <b>Delete</b> work on the selected figure. Tick <i>show 3×3 repeat</i> to see how the tile joins with itself.</li>
-      <li><b>Randomize orientation (optional).</b> Choose <i>small</i>, <i>quarter turns</i> or <i>any angle</i>, then <b>Randomize selected</b> or <b>Randomize all</b>. Positions stay exactly where you put them.</li>
-      <li><b>Background (optional).</b> Choose a background, or upload your own. The default is warm paper.</li>
-      <li><b>Name and save.</b> Give the layout a name and press <b>Save layout</b>. Open it again any time from the saved layouts list.</li>
-      <li><b>Apply.</b> Press <b>Apply: render seamless tile</b>. The result is saved to <i>Documents/Deandos/placeholders/patterns/manual/</i>: a paper-coloured tile, a transparent tile, and a 3×3 preview. The seam score should be about 1 to 2; anything above 3 is flagged.</li>
+      <li><b>1 · Prepare figures.</b> Choose a generated image, give it a short name (for example <code>garden-cat</code>), set the shadow width, and press <b>Prepare figure</b>. Tick figures in the tray to use them in a fill (about 3 to 10 is a good start).</li>
+      <li><b>2 · Background &amp; layout.</b> Choose a background or upload your own; give the layout a name and press <b>Save layout</b>. Drag figures on the tile to place them, click one to adjust scale/rotation/flips, and tick <i>show 3×3 repeat</i> to check the join.</li>
+      <li><b>3 · Fill &amp; orientation.</b> Set <i>Figures</i>, size range, seed and rotation, then press <b>Fill tile with this many figures</b>. <b>Randomize</b> changes angles only, never positions.</li>
+      <li><b>4 · Apply &amp; export.</b> Press <b>Apply: render seamless tile</b>. The result is saved to the chosen folder: a paper-coloured tile, a transparent tile, and a 3×3 preview. The seam score should be about 1 to 2; anything above 2 is flagged in the background picker and the report.</li>
     </ol>
-    <p class="hint"><b>Backgrounds.</b> The tile's background is a choice: <i>Warm paper</i> (plain, matches the drawings), <i>Transparent</i> (figures only, for placing on other designs), or any image in the library — including curated generated backgrounds marked <i>curated</i>. Press <b>Use as background</b> on any Gallery or Curate image to seam-ify it and add it here. Your own backgrounds: press <b>Upload background</b> and pick a picture; it is resized to a square and saved to <i>Documents/Deandos/pattern-backgrounds</i>. A background photo may not join seamlessly by itself; the seam score after Apply tells you if it does.</p>
-    <details class="howto"><summary>Background ideas and prompts for new backgrounds</summary>
-      <p class="hint">Paste a prompt into Generate with <i>Pattern mode</i> ticked, or queue several in Bulk. Each keeps the house style and asks for no figures.</p>
-      <ol>
-        <li>Light graphite hatching in loose parallel strokes on warm cream paper, empty and even, no figures, no text.</li>
-        <li>Fine stippled dot field in soft grey pencil on cream paper, even density, no figures, no text.</li>
-        <li>Faint wobbly hand-ruled grid of pencil lines on warm cream paper, very light, no figures, no text.</li>
-        <li>Soft charcoal smudges and light cloud shapes on warm paper, empty, no figures, no text.</li>
-        <li>Fine wavy contour lines like a map, pencil on cream paper, no figures, no text.</li>
-        <li>Sparse small sparkle dashes and tiny crosses scattered on warm paper, no figures, no text.</li>
-        <li>Torn-paper texture with dark ink edges in soft grey on warm cream, no figures, no text.</li>
-        <li>Diagonal brush-stroke streaks in light grey wash on cream paper, grainy, no figures, no text.</li>
-      </ol>
-    </details>
+    <p class="hint"><b>Backgrounds.</b> <i>Warm paper</i> (default, colour set in Settings → 2), <i>Transparent</i> (figures only), or any curated/library background. 13 curated backgrounds are ready in the picker — e.g. <code>fine-stipple-dots</code>, <code>wobbly-pencil-grid</code>, <code>concentric-pencil-ripples</code>, <code>horizontal-pencil-grain</code>. Press <b>Use as background</b> on a Gallery or Curate image to seam-ify it. A background photo may not join seamlessly by itself; the seam score tells you if it does.</p>
     <p class="hint"><b>Tips.</b> Fewer figures give a calmer pattern; more figures give a busier one. If the fill reports figures that did not fit, lower the count or the size range. Figures are placed on a square tile that repeats straight across and down. Half-drop and brick layouts are not included yet.</p>
     <p class="hint">Full guide: <i>Documents/Deandos/Share/PATTERN-STUDIO-GUIDE.md</i>.</p>
   </details>
-  <div class="studio-grid">
-    <div class="studio-col">
-      <h3>Figures</h3>
+  <nav id="studioNav" aria-label="Pattern Studio sections">
+    <a href="#studio-prepare" onclick="event.preventDefault();document.getElementById('studio-prepare').scrollIntoView({block:'start'})">1 · Prepare figures</a>
+    <a href="#studio-layout" onclick="event.preventDefault();document.getElementById('studio-layout').scrollIntoView({block:'start'})">2 · Background &amp; layout</a>
+    <a href="#studio-fill" onclick="event.preventDefault();document.getElementById('studio-fill').scrollIntoView({block:'start'})">3 · Fill &amp; orientation</a>
+    <a href="#studio-apply" onclick="event.preventDefault();document.getElementById('studio-apply').scrollIntoView({block:'start'})">4 · Apply &amp; export</a>
+  </nav>
+  <div class="studio-flow">
+    <section class="studio-step" id="studio-prepare" tabindex="-1">
+      <h3>1 · Prepare figures</h3>
       <div class="row"><label class="hint" style="flex:1;min-width:0"><select id="sSource" style="width:100%"></select></label></div>
       <div class="row" style="margin-top:6px">
         <input id="sMotifName" placeholder="figure name" style="width:150px">
@@ -614,8 +606,9 @@ body.embed{background-image:none}
         <span id="sTrayPage" class="hint"></span>
         <button class="btn ghost" id="sTrayNext" onclick="studioTrayReload(STU.tray.page+1)">Next</button></div>
       <p class="hint" style="margin:4px 0 0">Every cropped image from the Gallery appears here automatically (shown as <b>isolated</b>), along with your prepared figures. Tick the ones a fill may use (ticks persist). Click one to centre it on the tile, or drag it onto the tile.</p>
-    </div>
-    <div class="studio-col studio-canvas-col">
+    </section>
+    <section class="studio-step" id="studio-layout" tabindex="-1">
+      <h3>2 · Background &amp; layout</h3>
       <div class="row" style="margin-bottom:8px">
         <label class="hint">Background <select id="sBgPick" onchange="studioSetBg(this.value)" style="width:230px"></select></label>
         <img id="sBgThumb" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:none">
@@ -642,9 +635,9 @@ body.embed{background-image:none}
         <button class="btn ghost" onclick="studioDup()" id="sDupBtn" disabled>Duplicate</button>
         <button class="btn danger-ghost" onclick="studioDel()" id="sDelBtn" disabled>Delete</button>
       </div>
-    </div>
-    <div class="studio-col">
-      <h3>Fill the tile</h3>
+    </section>
+    <section class="studio-step" id="studio-fill" tabindex="-1">
+      <h3>3 · Fill &amp; orientation</h3>
       <div class="row"><label class="hint">Figures <input id="sCountN" type="number" min="1" max="200" value="12" style="width:76px"></label>
         <label class="hint">Seed <input id="sSeed" placeholder="new" style="width:90px"></label></div>
       <div class="row" style="margin-top:6px"><label class="hint">Size from <input id="sSmin" type="number" step="0.05" value="0.55" style="width:70px"></label>
@@ -653,18 +646,20 @@ body.embed{background-image:none}
         <label class="hint"><input type="checkbox" id="sFlips" checked> random flips</label></div>
       <div class="row" style="margin-top:8px"><button class="btn" onclick="studioFill()">Fill tile with this many figures</button></div>
       <p id="sFillStatus" class="hint" style="margin-top:6px"></p>
-      <h3>Orientation</h3>
+      <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
       <div class="row"><select id="sRandMode"><option value="small">small (±30°)</option><option value="quarter">quarter turns</option><option value="full">any angle</option></select>
         <label class="hint">Seed <input id="sRandSeed" placeholder="new" style="width:80px"></label></div>
       <div class="row" style="margin-top:6px"><button class="btn ghost" onclick="studioRandomize(false)">Randomize selected</button><button class="btn ghost" onclick="studioRandomize(true)">Randomize all</button></div>
-      <h3>Apply</h3>
+    </section>
+    <section class="studio-step" id="studio-apply" tabindex="-1">
+      <h3>4 · Apply &amp; export</h3>
       <div class="row"><label class="hint">Save tiles to <select id="sOutDir" onchange="studioOutToggle()"></select></label></div>
       <input id="sOutCustom" class="hidden" style="width:100%;padding:7px;margin-top:6px" placeholder="Folder path, e.g. ~/Documents/Deandos/my-patterns">
       <p class="hint">Paper, transparent and 3×3 files go to the chosen folder. Custom folders must be under Documents/Deandos, Desktop or Pictures.</p>
       <div class="row"><button class="btn" onclick="studioApply()">Apply: render seamless tile</button></div>
       <p id="sApplyStatus" class="hint" style="margin-top:6px"></p>
       <div id="sResult" style="margin-top:8px"></div>
-    </div>
+    </section>
   </div>
 </div>
 

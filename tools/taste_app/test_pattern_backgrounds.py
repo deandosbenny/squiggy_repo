@@ -53,6 +53,29 @@ class PaperTintTests(unittest.TestCase):
         self.assertNotIn("studio.seed_backgrounds", app)
 
 
+class PatternStudioUiTests(unittest.TestCase):
+    def test_intent_sections_preserve_every_control_and_linear_dom_order(self):
+        html = (Path(__file__).resolve().parent / "taste_app.html").read_text(encoding="utf-8")
+        self.assertIn('id="studioNav"', html)
+        self.assertNotIn("studio-grid", html)
+        self.assertIn('class="studio-flow"', html)
+        ids = ["studio-prepare", "studio-layout", "studio-fill", "studio-apply"]
+        positions = [html.index(f'id="{x}"') for x in ids]
+        self.assertEqual(positions, sorted(positions))
+        for cid in ("sSource", "sMotifName", "sShadow", "sShadowV", "sPrepBtn", "sPrepStatus",
+                    "sTraySearch", "sTrayKind", "sTrayTag", "sTrayCount", "sTray", "sTrayPrev",
+                    "sTrayPage", "sTrayNext", "sBgPick", "sBgThumb", "sBgFile", "sPaperHint",
+                    "sLayoutName", "sLayoutPick", "sCount", "sCanvas", "sShow3", "sSel", "sScale",
+                    "sRot", "sFlipH", "sFlipV", "sDupBtn", "sDelBtn", "sCountN", "sSeed", "sSmin",
+                    "sSmax", "sRotMode", "sFlips", "sFillStatus", "sRandMode", "sRandSeed",
+                    "sOutDir", "sOutCustom", "sApplyStatus", "sResult"):
+            self.assertEqual(html.count(f'id="{cid}"'), 1, cid)
+        for fn in ("studioPrepare()", "studioFill()", "studioRandomize(false)", "studioApply()",
+                   "studioLoad()", "studioSave()", "studioTrayReload(1)"):
+            self.assertIn(fn, html)
+        self.assertIn('<details class="howto">', html)
+
+
 class BackgroundAuditTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

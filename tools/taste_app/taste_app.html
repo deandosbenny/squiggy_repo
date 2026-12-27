@@ -31,6 +31,8 @@ nav{display:flex;gap:4px;flex-wrap:wrap}
 nav a{color:var(--ink2);text-decoration:none;font-size:13.5px;font-weight:500;padding:6px 12px;border-radius:var(--pill);transition:background .15s,color .15s}
 nav a:hover{background:rgba(28,25,23,.07);color:var(--ink)}
 main{padding:26px 22px 60px;max-width:1440px;margin:0 auto}
+.style-box{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin:0 0 18px}
+.style-box:last-child{margin-bottom:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
   padding:22px;margin-bottom:18px;box-shadow:var(--shadow)}
 .eyebrow{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin:0 0 2px}
@@ -396,19 +398,7 @@ body.embed{background-image:none}
 </div>
 
 <div class="card" id="style">
-<section id="savedStylesSection">
-  <p class="eyebrow" style="margin-top:0">Saved styles</p><h2>Saved House Styles</h2>
-  <p class="hint">Pick a saved house style with a radio button to load its full configuration into <b>Look &amp; Feel</b> below. Each style shows its example thumbnail; <b>Generate thumbnail</b> makes a fresh example using that style's rules plus the default thumbnail prompt (editable in Settings → House style thumbnails). <b>Delete Saved Style</b> appears only when a style is selected and archives it safely.</p>
-  <div class="row" style="margin:8px 0">
-    <label class="hint" style="flex:1;min-width:240px">Saved house style <select id="sPreset" onchange="selectSavedStyle(this.value)" style="width:100%"></select></label>
-    <button class="btn ghost" id="showSavedStyleBtn" onclick="showSelectedPreset()">Load into Look &amp; Feel</button>
-    <button class="btn danger-ghost hidden" id="deleteSavedStyleBtn" onclick="deleteStyle()">Delete Saved Style</button>
-  </div>
-  <div id="savedStylesList" style="max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px 0"></div>
-  <p id="savedStylesNote" class="hint" style="margin:6px 0 12px"></p>
-  <div class="lbl">Thumbnail generation activity <span id="thumbActivityState" class="hint">Idle</span></div>
-  <div class="progress-track" role="progressbar" aria-label="Thumbnail generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill" id="thumbProgressFill" style="width:0%"></div></div>
-  <div id="savedStylesLog" class="logbox" aria-live="polite" style="height:110px"></div>
+<section class="style-box" id="styleGuideBox">
   <details class="howto"><summary>What is a House Style? (every field explained)</summary>
     <p class="hint"><b>House style = the reusable drawing rules added to every generation.</b> Your scene text says <i>what</i> is in the picture; the house style says <i>how it is drawn</i>. It is applied at generation time only — changing a style never edits existing images, and it never trains or uploads anything.</p>
     <ul class="hint">
@@ -422,11 +412,27 @@ body.embed{background-image:none}
       <li><b>Words removed from your scene text</b> — removes listed words from your typed scene before the prompt is built (e.g. cute, polished). The house style text is never edited by this list.</li>
       <li><b>cat_default / hand_finish</b> — stored metadata: whether a cat is auto-added (off in current versions; include a cat in your scene text when you want one) and whether the black-and-white hand-finish pass is enabled.</li>
     </ul>
-    <p class="hint"><b>How to use this page:</b> choose a saved style above to copy its settings into the fields below, edit them, then press <b>Use this style for new generations</b> to make it active, or <b>Save as new house style…</b> to keep a separate named copy. <b>Preview prompt</b> shows the exact text the runner receives for the current scene.</p>
+    <p class="hint"><b>How to use this page:</b> choose a saved style below to copy its settings into the fields further down, edit them, then press <b>Use this style for new generations</b> to make it active, or <b>Save as new house style…</b> to keep a separate named copy. <b>Preview prompt</b> shows the exact text the runner receives for the current scene.</p>
   </details>
 </section>
-  <div class="sep" style="height:1px;background:var(--line);margin:14px 0"></div>
-  <p class="eyebrow">Look &amp; feel</p><h2>House style fields</h2>
+<section class="style-box" id="savedStylesSection">
+  <p class="eyebrow" style="margin-top:0">Saved styles</p><h2>Saved House Styles</h2>
+  <p class="hint">Pick a saved house style with a radio button to load its full configuration into <b>Look &amp; Feel</b> below. Each style shows its example thumbnail; <b>Generate thumbnail</b> makes a fresh example using that style's rules plus the default thumbnail prompt (editable in Settings → House style thumbnails). <b>Delete Saved Style</b> appears only when a style is selected and archives it safely.</p>
+  <div class="row" style="margin:8px 0">
+    <label class="hint" style="flex:1;min-width:240px">Saved house style <select id="sPreset" onchange="selectSavedStyle(this.value)" style="width:100%"></select></label>
+    <button class="btn ghost" id="showSavedStyleBtn" onclick="showSelectedPreset()">Load into Look &amp; Feel</button>
+    <button class="btn danger-ghost hidden" id="deleteSavedStyleBtn" onclick="deleteStyle()">Delete Saved Style</button>
+  </div>
+  <div id="savedStylesList" style="max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px 0"></div>
+  <p id="savedStylesNote" class="hint" style="margin:6px 0 0"></p>
+</section>
+<section class="style-box" id="thumbnailActivitySection">
+  <div class="lbl" style="margin-top:0">Thumbnail generation activity <span id="thumbActivityState" class="hint">Idle</span></div>
+  <div class="progress-track" role="progressbar" aria-label="Thumbnail generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill" id="thumbProgressFill" style="width:0%"></div></div>
+  <div id="savedStylesLog" class="logbox" aria-live="polite" style="height:110px"></div>
+</section>
+<section class="style-box" id="styleFieldsSection">
+  <p class="eyebrow" style="margin-top:0">Look &amp; feel</p><h2>House style fields</h2>
   <h3>Style name</h3>
   <input id="sName" style="width:100%" placeholder="Name of this house style">
   <h3>Tool (drawing medium)</h3>
@@ -467,6 +473,7 @@ body.embed{background-image:none}
   </div>
   <p id="sStatus" class="hint" style="margin-top:10px"></p>
   <pre id="sPreview" class="hint" style="margin-top:10px"></pre>
+</section>
 </div>
 
 <div class="card" id="generate">
@@ -1596,7 +1603,8 @@ async function generateStyleThumb(slug,btn){
     const r=await api('/api/thumbs/generate',{slug});
     appendStyleLog('['+slug+'] '+(r.ok?'SUCCESS · thumbnail saved from '+r.key:'FAILED · '+(r.message||'unknown error')));
     thumbProgress(r.ok?'done':'fail');
-    $('savedStylesNote').textContent=r.ok?'New thumbnail saved (run '+r.run+').':(r.message||'Could not generate thumbnail.');
+    if(r.ok && window.parent && window.parent!==window && typeof window.parent.loadThumbs==='function') window.parent.loadThumbs();
+    $('savedStylesNote').textContent=r.ok?'New thumbnail saved and applied to "'+slug+'" (run '+r.run+').':(r.message||'Could not generate thumbnail.');
   }catch(e){appendStyleLog('['+slug+'] FAILED · '+(e.message||e));thumbProgress('fail');$('savedStylesNote').textContent='Thumbnail failed: '+(e.message||e);}
   finally{btn.disabled=false;btn.textContent=old;const log=$('savedStylesLog');if(log)delete log.dataset.pending;await renderSavedStyles();}
 }

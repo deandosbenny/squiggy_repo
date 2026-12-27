@@ -140,8 +140,13 @@ class ThumbnailGenerationTests(unittest.TestCase):
                       "selectSavedStyle(", "generateStyleThumb(", "What is a House Style?",
                       "id=\"sqModal\"", "function sqConfirm(", "await sqConfirm(",
                       "id=\"savedStylesLog\"", "appendStyleLog(", "Thumbnail generation activity",
-                      "id=\"thumbProgressFill\"", "function thumbProgress(", "thumbProgress('start')"):
+                      "id=\"thumbProgressFill\"", "function thumbProgress(", "thumbProgress('start')",
+                      "id=\"styleGuideBox\"", "id=\"thumbnailActivitySection\"", "id=\"styleFieldsSection\"",
+                      ".style-box{", "window.parent.loadThumbs()", "New thumbnail saved and applied"):
             self.assertIn(token, old, token)
+        self.assertLess(old.index('id="styleGuideBox"'), old.index('id="savedStylesSection"'))
+        self.assertLess(old.index('id="savedStylesSection"'), old.index('id="thumbnailActivitySection"'))
+        self.assertLess(old.index('id="thumbnailActivitySection"'), old.index('id="styleFieldsSection"'))
         self.assertNotIn("if(!confirm('Generate a new example thumbnail", old)
         for token in ("id=\"setThumbPrompt\"", "id=\"setThumbPromptSave\"",
                       "Generate new thumbnail", "/api/thumbs/generate",

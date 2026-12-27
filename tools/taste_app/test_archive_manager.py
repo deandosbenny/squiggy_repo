@@ -166,6 +166,7 @@ class ArchiveManagerTests(unittest.TestCase):
         self.assertIn('<small>Your Local AI Image Generation Assistant</small>', v6)
         self.assertIn('.brand{font:400 30px/', v6)
         self.assertIn('text-align:center}', v6)
+        self.assertIn('.nav a:hover,.nav a:focus-visible{background:var(--field);color:var(--ink);', v6)
 
     def test_trash_and_archive_saved_pattern_all_tile_variants(self):
         import pattern_studio

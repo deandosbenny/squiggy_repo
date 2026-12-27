@@ -16,7 +16,9 @@ aside.rail{background:var(--surface);border-right:1px solid var(--line);padding:
 [data-theme="dark"] .brand .logo-on-light{display:none}
 html:not([data-theme="dark"]) .brand .logo-on-dark{display:none}
 .nav a{display:block;padding:7px 10px;border-radius:var(--r-btn);color:var(--muted);text-decoration:none;font-size:14px}
+.nav a:hover,.nav a:focus-visible{background:var(--field);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 .nav a.on{background:var(--bg);color:var(--ink);font-weight:600}
+.nav a.on:hover,.nav a.on:focus-visible{background:var(--field);color:var(--ink)}
 .nav .sep{height:1px;background:var(--line);margin:8px 0}
 .nav-group{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:8px;padding:8px 11px;font-family:inherit;font-size:11.5px;font-weight:700;line-height:1.2;letter-spacing:.07em;text-transform:uppercase;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:var(--r-btn);cursor:pointer;text-align:left}
 .nav-group:first-child{margin-top:0}

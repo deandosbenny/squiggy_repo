@@ -59,6 +59,8 @@ class PatternStudioUiTests(unittest.TestCase):
         self.assertIn('id="studioNav"', html)
         self.assertNotIn("studio-grid", html)
         self.assertIn('class="studio-flow"', html)
+        self.assertEqual(html.count('class="studio-row"'), 2)
+        self.assertIn('@media (max-width:1024px){.studio-row{grid-template-columns:1fr}}', html)
         ids = ["studio-prepare", "studio-layout", "studio-fill", "studio-apply"]
         positions = [html.index(f'id="{x}"') for x in ids]
         self.assertEqual(positions, sorted(positions))

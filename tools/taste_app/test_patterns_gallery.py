@@ -117,19 +117,18 @@ class CustomDirRegistryTests(unittest.TestCase):
 
 
 class GalleryLayoutTests(unittest.TestCase):
-    def test_saved_patterns_is_its_own_card_below_gallery_without_inner_scroll(self):
-        # Roadmap 10.1 + owner adjustment: two separate .card windows —
-        # #gallery ("Every generated image") then #galPatternsWrap
-        # ("Saved patterns"), with normal .card margin spacing between them.
-        html = (Path(__file__).resolve().parent / "taste_app.html").read_text(encoding="utf-8")
-        gallery_end = html.index('</div>\n\n<div class="card hidden" id="galPatternsWrap">')
-        self.assertLess(html.index('id="galGrid"'), gallery_end)
-        self.assertIn('</div>\n\n<div class="card hidden" id="galPatternsWrap">', html)
-        self.assertIn('id="galPatterns" class="gal-grid"></div>', html)
-        self.assertNotIn('id="galPatterns" class="gal-grid" style=', html)
-        # embed must reveal both windows, not hide the patterns sibling
-        self.assertIn("if(only==='gallery'){", html)
-        self.assertIn("document.getElementById('galPatternsWrap')", html)
+    def test_saved_patterns_moved_to_dedicated_v6_page(self):
+        here = Path(__file__).resolve().parent
+        old = (here / "taste_app.html").read_text(encoding="utf-8")
+        v6 = (here / "taste_app_v6.html").read_text(encoding="utf-8")
+        self.assertNotIn('id="galPatternsWrap"', old)
+        self.assertNotIn("renderGalPatterns()", old)
+        self.assertIn('id="savedPatternsView"', v6)
+        self.assertIn('href="#savedpatterns"', v6)
+        self.assertIn("sp=h==='savedpatterns'", v6)
+        self.assertIn("loadSavedPatterns()", v6)
+        self.assertIn("/api/archive/trash/patterns", v6)
+        self.assertIn("/api/archive/patterns", v6)
 
 
 if __name__ == "__main__":

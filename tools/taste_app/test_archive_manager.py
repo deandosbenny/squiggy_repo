@@ -129,11 +129,29 @@ class ArchiveManagerTests(unittest.TestCase):
         self.assertIn('id="archiveView"', v6)
         self.assertIn('archive=h===\'archive\'', v6)
         for route in ("/api/archive/runs", "/api/archive/bulk", "/api/archive/trash/runs",
-                      "/api/archive/trash/cutouts", "/api/archive/trash/empty", "/api/archive/status"):
+                      "/api/archive/trash/cutouts", "/api/archive/trash/patterns",
+                      "/api/archive/patterns", "/api/archive/trash/empty", "/api/archive/status"):
             self.assertIn(route, app)
         self.assertIn("galArchiveKeys(", old)
         self.assertIn("galTrashKeys(", old)
         self.assertIn("isoTrash(", old)
+        for group in ("Image Creation", "Image Adjustments", "My AI Model", "My Settings"):
+            self.assertIn(f'<div class="nav-group">{group}</div>', v6)
+
+    def test_trash_and_archive_saved_pattern_all_tile_variants(self):
+        import pattern_studio
+        tile_dir = self.store / "tiles" / "manual"
+        tile_dir.mkdir(parents=True)
+        for suffix in (".png", "-transparent.png", "-3x3.jpg", "-report.json"):
+            (tile_dir / f"my-tile{suffix}").write_bytes(b"tile-data")
+        item = {"kind": "tile", "name": "my-tile", "dir_param": "manual"}
+        with mock.patch.object(pattern_studio, "TILE_DIR", tile_dir):
+            res = am.trash_patterns([item])
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["moved"], 4)
+        self.assertEqual(list(tile_dir.iterdir()), [])
+        self.assertEqual(am.status()["trash"]["patterns"], 2)  # tile + transparent PNG
+        self.assertTrue((Path(res["trash"]) / "SHA256SUMS.json").is_file())
 
 
 if __name__ == "__main__":

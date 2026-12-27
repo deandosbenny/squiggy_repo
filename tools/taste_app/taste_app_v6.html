@@ -18,6 +18,8 @@ html:not([data-theme="dark"]) .brand .logo-on-dark{display:none}
 .nav a{display:block;padding:7px 10px;border-radius:var(--r-btn);color:var(--muted);text-decoration:none;font-size:14px}
 .nav a.on{background:var(--bg);color:var(--ink);font-weight:600}
 .nav .sep{height:1px;background:var(--line);margin:8px 0}
+.nav-group{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:10px 10px 4px;opacity:.8}
+.nav .nav-group+.nav-group{margin-top:4px}
 .nav .later{opacity:.55;pointer-events:none}
 .rail .foot{margin-top:auto;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:var(--s1)}
 section.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
@@ -115,6 +117,11 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 .fg-glyph .busy-spin{width:14px;height:14px;flex:0 0 14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:fg-spin .8s linear infinite}
 @keyframes fg-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.fg-glyph .busy-spin{animation:none}}
+#spGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+#spGrid .tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r-btn);overflow:hidden}
+#spGrid .thumb{width:100%;aspect-ratio:1;object-fit:contain;display:block;background:repeating-conic-gradient(var(--line) 0% 25%,var(--surface) 0% 50%) 0 0/16px 16px}
+#spGrid .tile-body{padding:10px}
+#spGrid .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .fg-preview{background:var(--paper);color:#2C2924;border:1px solid var(--line);border-radius:var(--r-btn);padding:18px 20px;min-height:140px}
 .fg-preview .fg-para{margin:0;font-size:25px;line-height:1.65;white-space:pre-wrap}
 .fg-preview .fg-sym{margin-top:14px;padding-top:12px;border-top:1px dashed #b8ae99;font-size:19px;line-height:1.6}
@@ -140,7 +147,8 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   body:has(#fontgenView:not(.hidden)) #rightPanel{display:none}
   body:has(#fontgenView:not(.hidden)) .nav{display:flex;align-items:center;gap:4px;min-width:0;overflow-x:auto;white-space:nowrap}
   body:has(#fontgenView:not(.hidden)) .nav a{flex:0 0 auto;padding:6px 9px}
-  body:has(#fontgenView:not(.hidden)) .nav .sep{display:none}
+  body:has(#fontgenView:not(.hidden)) .nav .sep,
+  body:has(#fontgenView:not(.hidden)) .nav-group{display:none}
   body:has(#fontgenView:not(.hidden)) section.main{grid-column:1;grid-row:2;min-height:0}
   body:has(#fontgenView:not(.hidden)) .stage{padding:10px}
   .fg-grid{grid-template-columns:minmax(0,1fr);gap:7px}
@@ -151,23 +159,26 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 <aside class="rail">
   <h2 class="brand"><img class="logo-on-light" src="/assets/squiggy-logo-transparent.png" alt=""><img class="logo-on-dark" src="/assets/squiggy-logo-transparent-light.png" alt="">Squiggy<small>local image studio</small></h2>
   <nav class="nav">
+    <div class="nav-group">Image Creation</div>
     <a class="on" id="navGen" href="#generate">Generate</a>
-    <a href="#curate">Curate</a>
     <a href="#gallery">Gallery</a>
+    <a href="#curate">Curate</a>
+    <a href="#style">Style</a>
+    <a href="#bulk">Bulk</a>
+    <a href="#ranker">Ranker</a>
+    <a href="#refs">References</a>
+    <div class="nav-group">Image Adjustments</div>
     <a href="#isolated">Isolated Images</a>
     <a href="#patterns">Patterns</a>
+    <a href="#savedpatterns">Saved Patterns</a>
     <a href="#fontgen">Font Generator</a>
-    <a href="#bulk">Bulk</a>
-    <a href="#refs">References</a>
-    <a href="#export">Export</a>
-    <a href="#archive">Archive</a>
-    <div class="sep"></div>
-    <a href="#style">Style</a>
-    <a href="#ranker">Ranker</a>
-    <a id="navSettings" href="#settings">Settings</a>
-    <div class="sep"></div>
+    <div class="nav-group">My AI Model</div>
     <a href="#refine">Refine</a>
     <a href="#mymodel">My model</a>
+    <div class="nav-group">My Settings</div>
+    <a id="navSettings" href="#settings">Settings</a>
+    <a href="#export">Export</a>
+    <a href="#archive">Archive</a>
   </nav>
   <div class="foot">GPU ready · one job at a time<br>Local only · nothing uploaded</div>
 </aside>
@@ -377,6 +388,17 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="btns" style="margin-top:var(--s1)"><a class="btn" href="#mymodel">Open My model</a></div>
   <div class="note" id="trNote"></div>
 </div>
+  </div>
+</div>
+
+<div id="savedPatternsView" class="hidden">
+  <div class="card" id="savedPatternsCard">
+    <p class="eyebrow" style="margin-top:0">Repeating patterns · Saved work</p>
+    <h2>Saved Patterns</h2>
+    <p class="note">Pattern tiles and prepared figures you made in Pattern Studio. <b>Delete</b> moves the tile's files (paper, transparent, 3×3 and report) or prepared figure into reversible Trash; <b>Archive</b> compresses them to <code>.tar.zst</code> with SHA-256 on M.2. Nothing is deleted silently.</p>
+    <div class="row" style="margin:10px 0"><input class="box" id="spSearch" placeholder="search saved patterns" style="width:280px" oninput="renderSavedPatterns()"><span class="note" id="spCount"></span><button class="btn ghost" id="spRefresh">Refresh</button></div>
+    <div id="spGrid" class="gal-grid"></div>
+    <p class="note" id="spNote"></p>
   </div>
 </div>
 
@@ -850,22 +872,25 @@ function route(){
   const settings=h==='settings'||h.startsWith('settings-');
   const fontgen=h==='fontgen';
   const archive=h==='archive';
+  const sp=h==='savedpatterns';
   const emb=EMBED[h];
-  show('genView', !settings && !emb && !fontgen && !archive);
+  show('genView', !settings && !emb && !fontgen && !archive && !sp);
   show('settingsView', settings);
   show('fontgenView', fontgen);
+  show('savedPatternsView', sp);
   show('archiveView', archive);
   show('embedView', !!emb);
   if(emb){ const f=$('embedView'); const want='/?only='+emb[0]; if(f.getAttribute('data-src')!==want){ f.setAttribute('data-src',want); f.src=want; } }
-  $('topTitle').textContent = settings ? 'Settings' : (fontgen ? 'Font Generator' : (archive ? 'Archive' : (emb ? emb[1] : 'Generate')));
-  const full = !settings && !emb && !fontgen && !archive;
+  $('topTitle').textContent = settings ? 'Settings' : (fontgen ? 'Font Generator' : (archive ? 'Archive' : (sp ? 'Saved Patterns' : (emb ? emb[1] : 'Generate'))));
+  const full = !settings && !emb && !fontgen && !archive && !sp;
   $('rightPanel').classList.toggle('hidden', !full);
   document.body.style.gridTemplateColumns = full ? '220px 1fr 300px' : '220px 1fr';
-  const active = emb ? h : (settings ? 'settings' : (fontgen ? 'fontgen' : (archive ? 'archive' : 'generate')));
+  const active = emb ? h : (settings ? 'settings' : (fontgen ? 'fontgen' : (archive ? 'archive' : (sp ? 'savedpatterns' : 'generate'))));
   document.querySelectorAll('.nav a[href^="#"]').forEach(a=>a.classList.toggle('on', a.getAttribute('href')==='#'+active));
   if(settings){ loadThumbs(); loadSettingsCards(); if(h.startsWith('settings-')){ const el=document.getElementById(h); if(el){ setTimeout(()=>el.scrollIntoView(),60); setTimeout(()=>el.scrollIntoView(),450); } } }
   else if(fontgen){ loadFontgen(); }
   else if(archive){ loadArchive(); }
+  else if(sp){ loadSavedPatterns(); }
   else if(!emb){ loadStyle(); loadThumbs(); loadStyles(); }
 }
 // ---------- Font Generator ----------
@@ -1511,6 +1536,45 @@ $('arStart').addEventListener('click',async()=>{
   await loadArchive();
 });
 $('arStop').addEventListener('click',async()=>{const r=await api('/api/archive/stop',{});$('arNote').textContent=r.ok?'Stop requested.':(r.message||'Could not stop.');await loadArchive();});
+let SP_ALL=[];
+async function loadSavedPatterns(){
+  try{ const s=await api('/api/taste'); SP_ALL=s.patterns||[]; }catch(_){ SP_ALL=[]; }
+  renderSavedPatterns();
+}
+function renderSavedPatterns(){
+  const q=($('spSearch').value||'').toLowerCase().trim();
+  const rows=SP_ALL.filter(p=>!q||(p.name+' '+p.kind).toLowerCase().includes(q));
+  $('spCount').textContent=`${rows.length} saved pattern(s)`;
+  $('spGrid').innerHTML=rows.length?rows.map(p=>{
+    const item={kind:p.kind,name:p.name,dir_param:p.dir_param||'manual'};
+    const arg=JSON.stringify(item).replace(/"/g,'&quot;');
+    const cap=(p.kind==='tile'?'User pattern tile · ':'User pattern figure · ')+p.name;
+    const meta=p.kind==='tile'
+      ? `${p.figures??'—'} figures · seam ${p.seam_score??'—'}${p.created?' · '+esc(p.created.replace('T',' ').replace('Z','')):''}`
+      : `pattern figure · from ${esc(p.source||'—')}${p.created?' · '+esc(p.created.replace('T',' ').replace('Z','')):''}`;
+    return `<div class="tile"><img class="thumb" loading="lazy" src="${esc(p.url)}" alt="" onclick="openV6Lb('${esc(p.url)}','${esc(cap)}')">
+      <div class="tile-body"><span class="tag provided">User pattern</span> <span class="tag">${p.kind==='tile'?'pattern tile':'pattern figure'}</span>
+      <div style="font-size:12px;word-break:break-all;margin-top:4px">${esc(p.name)}</div>
+      <div class="note">${meta}</div>
+      <div class="row"><button class="btn ghost" onclick="openV6Lb('${esc(p.url)}','${esc(cap)}')">Enlarge</button>
+      <a class="btn ghost" href="${esc(p.url)}" download="${esc(p.file||p.name)}" style="text-decoration:none">Download</a>
+      <button class="btn ghost" onclick="spArchive(${arg})">Archive</button>
+      <button class="btn danger-ghost" onclick="spTrash(${arg})">Delete</button></div>
+      </div></div>`;}).join('')
+    :'<span class="note">No saved patterns yet. Apply a tile in Pattern Studio to see it here.</span>';
+}
+async function spTrash(item){
+  if(!confirm(`Move saved pattern "${item.name}" to reversible Trash?\n\nAll files for this tile or figure are kept in taste/trash/ until you empty Trash permanently.`))return;
+  const r=await api('/api/archive/trash/patterns',{items:[item]});
+  $('spNote').textContent=r.ok?`Moved ${r.moved} file(s) to Trash.`:(r.message||'Could not move to Trash.');
+  await loadSavedPatterns();
+}
+async function spArchive(item){
+  if(!confirm(`Archive saved pattern "${item.name}" into a compressed .tar.zst with SHA-256 on M.2?\n\nIts files leave the active studio and stay inside the verified archive.`))return;
+  const r=await api('/api/archive/patterns',{items:[item],name:item.name});
+  $('spNote').textContent=r.ok?'Archive started. Open Archive in the left rail to see progress.':(r.message||'Could not archive.');
+}
+$('spRefresh').addEventListener('click',loadSavedPatterns);
 $('arEmpty').addEventListener('click',async()=>{
   const c=$('arEmptyConfirm').value.trim();
   if(!confirm('Permanently delete ALL files in Trash? This cannot be undone.'))return;

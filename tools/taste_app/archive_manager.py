@@ -253,9 +253,15 @@ def start_job(kind, payload):
             for jid in jids:
                 bulk._read(jid)
             payload = {"jids": jids, "name": payload.get("name")}
+        elif kind == "patterns":
+            items = payload.get("items") or []
+            if not items:
+                raise ValueError("choose at least one saved pattern")
+            payload = {"items": items, "name": payload.get("name")}
+            total = len(items)
         else:
             raise ValueError("unknown archive job kind")
-        _state.update(state="running", kind=kind, done=0, total=len(keys if kind == "runs" else jids),
+        _state.update(state="running", kind=kind, done=0, total=total if kind == "patterns" else len(keys if kind == "runs" else jids),
                       current=None, started=_time.time(), stop=False,
                       message=f"Starting {kind} archive…", result=None)
     threading.Thread(target=_run_job, args=(kind, payload), daemon=True).start()
@@ -306,6 +312,28 @@ def _run_job(kind, payload):
                 _state["message"] = f"Compressing {len(jids)} bulk process(es)…"
             out = _compress(stage, payload.get("name") or "bulk-processes")
             result = {"ok": True, "kind": "bulk", "jids": jids, "keys": len(keys), "archive": out}
+        elif kind == "patterns":
+            items = payload["items"]
+            files = _pattern_files(items)
+            with _lock:
+                _state["total"] = len(files)
+            manifest = {}
+            for i, p in enumerate(files, 1):
+                if _state["stop"]:
+                    break
+                with _lock:
+                    _state["current"] = p.name
+                    _state["done"] = i
+                _move_verified(p, stage / "patterns" / p.parent.name / p.name, manifest,
+                               f"patterns/{p.parent.name}")
+            (stage / "SHA256SUMS.json").write_text(json.dumps(
+                {"label": "saved-patterns", "created": _now(), "items": items,
+                 "sha256": manifest}, indent=2) + "\n", encoding="utf-8")
+            with _lock:
+                _state["current"] = "compressing"
+                _state["message"] = f"Compressing {len(files)} pattern file(s)…"
+            out = _compress(stage, payload.get("name") or "saved-patterns")
+            result = {"ok": True, "kind": "patterns", "items": len(items), "files": len(files), "archive": out}
         else:
             raise ValueError("unknown archive job kind")
         elapsed = round(_time.time() - _state["started"], 1)
@@ -359,6 +387,56 @@ def trash_cutouts(names):
     return {"ok": True, "moved": len(names), "trash": str(dest), "sha256": manifest}
 
 
+def _pattern_files(items):
+    """Resolve all files belonging to saved pattern tiles or prepared figures."""
+    import pattern_studio
+    files = []
+    for item in items or []:
+        if isinstance(item, str):
+            kind, name, dir_param = "tile", item, "manual"
+        else:
+            kind = str(item.get("kind") or "tile")
+            name = str(item.get("name") or "")
+            dir_param = str(item.get("dir_param") or "manual")
+        if not SLUG.match(name):
+            raise ValueError(f"invalid saved pattern name: {name}")
+        if kind == "figure":
+            candidates = [pattern_studio.MOTIF_DIR / f"{name}.png",
+                          pattern_studio.MOTIF_DIR / f"{name}.json"]
+            files += [p for p in candidates if p.is_file()]
+        else:
+            try:
+                root, _ = pattern_studio.resolve_save_dir(dir_param)
+            except ValueError as exc:
+                raise ValueError(f"invalid pattern save location {dir_param!r}: {exc}")
+            root = Path(root).resolve()
+            for ext in (".png", "-transparent.png", "-3x3.jpg", "-report.json"):
+                p = (root / f"{name}{ext}").resolve()
+                if p.parent == root and p.is_file():
+                    files.append(p)
+    return files
+
+
+def trash_patterns(items):
+    """Reversible delete for saved pattern tiles / prepared figures."""
+    files = _pattern_files(items)
+    if not files:
+        raise ValueError("no saved pattern files were found")
+    dest = taste.TASTE / "trash" / "patterns" / _stamp()
+    manifest = {}
+    for p in files:
+        _move_verified(p, dest / p.parent.name / p.name, manifest,
+                       f"patterns/{p.parent.name}")
+    (dest / "SHA256SUMS.json").write_text(json.dumps(
+        {"created": _now(), "items": items, "sha256": manifest}, indent=2) + "\n", encoding="utf-8")
+    _log(f"trashed {len(files)} saved-pattern file(s) -> {dest}")
+    return {"ok": True, "moved": len(files), "trash": str(dest), "sha256": manifest}
+
+
+def archive_patterns(items, name=None):
+    return start_job("patterns", {"items": items or [], "name": name})
+
+
 def empty_trash(confirm=""):
     """Permanent removal of trashed files, only with explicit typed confirmation."""
     if confirm != "delete":
@@ -381,7 +459,7 @@ def status():
             archives.append({"file": p.name, "bytes": p.stat().st_size,
                              "sha256_file": Path(str(p) + ".sha256").is_file()})
     trash = taste.TASTE / "trash"
-    trash_counts = {"runs": 0, "cutouts": 0}
+    trash_counts = {"runs": 0, "cutouts": 0, "patterns": 0}
     if trash.is_dir():
         for kind in trash_counts:
             d = trash / kind

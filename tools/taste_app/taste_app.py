@@ -540,6 +540,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, archive_manager.trash_runs(data.get("keys", [])))
             if self.path == "/api/archive/trash/cutouts":
                 return self._json(200, archive_manager.trash_cutouts(data.get("names", [])))
+            if self.path == "/api/archive/trash/patterns":
+                return self._json(200, archive_manager.trash_patterns(data.get("items", [])))
+            if self.path == "/api/archive/patterns":
+                return self._json(200, archive_manager.archive_patterns(data.get("items", []), data.get("name")))
             if self.path == "/api/archive/trash/empty":
                 return self._json(200, archive_manager.empty_trash(data.get("confirm", "")))
             if self.path == "/api/isolate/start":

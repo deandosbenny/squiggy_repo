@@ -124,6 +124,12 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 .fg-glyph .busy-spin{width:14px;height:14px;flex:0 0 14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:fg-spin .8s linear infinite}
 @keyframes fg-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.fg-glyph .busy-spin{animation:none}}
+.sq-modal-backdrop{position:fixed;inset:0;z-index:210;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(18,16,13,.62);backdrop-filter:blur(4px)}
+.sq-modal-backdrop.hidden{display:none}
+.sq-modal{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-card);max-width:460px;width:100%;padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.sq-modal h3{margin:0 0 8px;font:400 16px/1.3 'Architects Daughter',Georgia,serif}
+.sq-modal p{margin:0 0 14px;font-size:13px;color:var(--muted);white-space:pre-wrap}
+.sq-modal .btns{display:flex;justify-content:flex-end;gap:8px}
 #spGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
 #spGrid .tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r-btn);overflow:hidden}
 #spGrid .thumb{width:100%;aspect-ratio:1;object-fit:contain;display:block;background:repeating-conic-gradient(var(--line) 0% 25%,var(--surface) 0% 50%) 0 0/16px 16px}
@@ -836,6 +842,20 @@ $('useBtn').addEventListener('click',async()=>{
 });
 
 function thumbUrl(key){ if(key.startsWith('ref:')) return '/api/taste/image?kind=ref&key='+encodeURIComponent(key.slice(4)); return '/api/taste/image?kind=cand&key='+encodeURIComponent(key);}
+function sqConfirm(title,message,okText='Yes',cancelText='No'){
+  return new Promise(resolve=>{
+    const wrap=$('sqModal'); if(!wrap){resolve(confirm(message));return}
+    $('sqModalTitle').textContent=title; $('sqModalMsg').textContent=message;
+    const ok=$('sqModalOk'), cancel=$('sqModalCancel');
+    ok.textContent=okText; cancel.textContent=cancelText;
+    wrap.classList.remove('hidden'); ok.focus();
+    const close=(val)=>{wrap.classList.add('hidden');ok.onclick=null;cancel.onclick=null;wrap.onclick=null;document.removeEventListener('keydown',onKey);resolve(val)};
+    const onKey=(e)=>{if(e.key==='Escape')close(false);if(e.key==='Enter')close(true)};
+    ok.onclick=()=>close(true); cancel.onclick=()=>close(false);
+    wrap.onclick=(e)=>{if(e.target===wrap)close(false)};
+    document.addEventListener('keydown',onKey);
+  });
+}
 let THUMB_PROG=null;
 function thumbProgress(phase){
   const bar=$('thumbProgressFill'), track=bar&&bar.parentElement, label=$('thumbActivityState');
@@ -876,6 +896,7 @@ function renderThumbRows(d){
     btns.appendChild(rep);
     const gen=document.createElement('button'); gen.className='btn ghost'; gen.textContent='Generate new thumbnail';
     gen.addEventListener('click',async()=>{
+      if(!await sqConfirm('Regenerate thumbnail?','Regenerate the example thumbnail for "'+st.name+'"?\n\nUses this house style\'s rules plus the default thumbnail prompt and applies the result as this style\'s thumbnail. Runs one local generation under the memory guard.','Yes','No'))return;
       const old=gen.textContent; gen.disabled=true; gen.textContent='Generating…';
       sub.textContent='Generating an example thumbnail under the memory guard…';
       const log=$('thumbActivityLog'); if(log){log.dataset.pending='1';log.textContent=(log.textContent?log.textContent+'\n':'')+new Date().toTimeString().slice(0,8)+' ['+st.slug+'] Request sent — starting local generation…';}
@@ -1667,5 +1688,12 @@ $('arEmpty').addEventListener('click',async()=>{
   $('arEmptyConfirm').value=''; await loadArchive();
 });
 </script>
+<div id="sqModal" class="sq-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sqModalTitle">
+  <div class="sq-modal">
+    <h3 id="sqModalTitle"></h3>
+    <p id="sqModalMsg"></p>
+    <div class="btns"><button class="btn ghost" id="sqModalCancel">No</button><button class="btn on" id="sqModalOk">Yes</button></div>
+  </div>
+</div>
 <div id="v6Lb" hidden onclick="closeV6Lb()"><img id="v6LbImg" alt="Expanded image"><div id="v6LbCap"></div><button class="btn" onclick="closeV6Lb()">Close ✕</button></div>
 </body></html>

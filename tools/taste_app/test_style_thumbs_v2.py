@@ -154,7 +154,8 @@ class ThumbnailGenerationTests(unittest.TestCase):
                       "Generate new thumbnail", "/api/thumbs/generate",
                       "id=\"thumbActivityLog\"", "id=\"thumbProgressFill\"",
                       "function thumbProgress(", "thumbProgress('start')",
-                      "Request sent — starting local generation"):
+                      "Request sent — starting local generation",
+                      "id=\"sqModal\"", "function sqConfirm(", "await sqConfirm("):
             self.assertIn(token, v6, token)
         self.assertIn("/api/thumbs/generate", app)
         self.assertIn('self.send_header("Cache-Control", "no-store")', app)

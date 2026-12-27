@@ -323,6 +323,52 @@ def backgrounds():
     return rows
 
 
+def retire_backgrounds(names, reason="owner removed from Pattern Studio picker"):
+    """Move selected backgrounds (image + sidecar) to taste/archive with
+    SHA-256 verification and unregister them from curated_backgrounds.json.
+    Move, never delete; restores moved files if any checksum fails."""
+    import hashlib
+    from datetime import datetime
+    names = [n for n in dict.fromkeys(names or []) if SLUG.match(str(n))]
+    if not names:
+        raise ValueError("choose at least one background to retire")
+    files = _background_files()
+    missing = [n for n in names if n not in files]
+    if missing:
+        raise ValueError("unknown background(s): " + ", ".join(missing))
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    dest = taste.TASTE / "archive" / f"pattern-backgrounds-retired-{stamp}"
+    dest.mkdir(parents=True, exist_ok=False)
+    moved = []
+    manifest = {}
+    for name in names:
+        src = files[name]
+        for p in (src, src.with_suffix(".json")):
+            if not p.is_file():
+                continue
+            digest = hashlib.sha256(p.read_bytes()).hexdigest()
+            target = dest / p.name
+            p.rename(target)
+            if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                raise OSError(f"checksum mismatch while retiring {p.name}")
+            moved.append((p, target))
+            manifest[p.name] = digest
+    try:
+        (dest / "SHA256SUMS.json").write_text(
+            json.dumps({"reason": reason, "names": names, "sha256": manifest}, indent=2) + "\n",
+            encoding="utf-8")
+        remaining = [n for n in curated_backgrounds() if n not in names]
+        BG_CURATED_FILE.parent.mkdir(parents=True, exist_ok=True)
+        BG_CURATED_FILE.write_text(json.dumps({"names": remaining}, indent=1) + "\n", encoding="utf-8")
+    except Exception:
+        for src, target in reversed(moved):
+            if target.exists() and not src.exists():
+                target.rename(src)
+        raise
+    return {"ok": True, "retired": names, "archived": dest.relative_to(taste.TASTE).as_posix(),
+            "sha256": manifest, "curated_remaining": remaining}
+
+
 def background_path(name):
     if not SLUG.match(name or ""):
         raise ValueError("unknown background")

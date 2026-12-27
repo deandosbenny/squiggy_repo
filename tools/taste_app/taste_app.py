@@ -632,16 +632,9 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     bulk.recover()
     font_library.resume_pending()
-    try:
-        studio.seed_backgrounds({
-            "owner-random-background-1": Path.home() / "Pictures/random_background1.jpg",
-            "owner-wood-pattern": Path.home() / "Pictures/repeating_wood_pattern.jpg",
-            "owner-rock-pattern": Path.home() / "Pictures/repeating_rock_pattern.jpg",
-            "owner-random-pattern-3": Path.home() / "Pictures/random_pattern3.jpg",
-            "owner-eye-pattern-1": Path.home() / "Pictures/eye_pattern1.jpg",
-        })
-    except OSError as exc:
-        print("background seed skipped:", exc, flush=True)
+    # Initial-build owner-* backgrounds were retired by the owner on 2026-12-26
+    # (they were decorative strips, not seamless tiles). Do not re-seed them on
+    # startup; originals in ~/Pictures/ remain untouched.
     try:
         raw_export.sync()  # keep the Pictures archive current at every start
     except OSError as exc:

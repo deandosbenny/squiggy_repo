@@ -50,6 +50,7 @@ class PaperTintTests(unittest.TestCase):
         self.assertIn("sPaperHint", old)
         self.assertIn("b.seam_ok===false", old)
         self.assertIn("app_settings.update(data)", app)
+        self.assertNotIn("studio.seed_backgrounds", app)
 
 
 class BackgroundAuditTests(unittest.TestCase):
@@ -92,6 +93,26 @@ class BackgroundAuditTests(unittest.TestCase):
         # source PNGs are never modified by the audit
         self.assertEqual(Image.open(self.bg / "uniform-paper.png").getpixel((0, 0))[:3],
                          (240, 235, 225))
+
+    def test_retire_backgrounds_moves_archives_and_unregisters(self):
+        import hashlib
+        root = Path(self.tmp.name)
+        archive = root / "taste" / "archive"
+        (root / "curated.json").write_text(
+            json.dumps({"names": ["uniform-paper", "striped-paper"]}), encoding="utf-8")
+        before = hashlib.sha256((self.bg / "uniform-paper.png").read_bytes()).hexdigest()
+        with mock.patch.object(ps.taste, "TASTE", root / "taste"):
+            res = ps.retire_backgrounds(["uniform-paper"])
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["curated_remaining"], ["striped-paper"])
+        dest = root / "taste" / res["archived"]
+        self.assertFalse((self.bg / "uniform-paper.png").exists())
+        self.assertEqual(hashlib.sha256((dest / "uniform-paper.png").read_bytes()).hexdigest(), before)
+        self.assertEqual(json.loads((dest / "SHA256SUMS.json").read_text())["sha256"]["uniform-paper.png"], before)
+        self.assertEqual({r["name"] for r in ps.backgrounds()}, {"striped-paper"})
+        with mock.patch.object(ps.taste, "TASTE", root / "taste"):
+            with self.assertRaisesRegex(ValueError, "unknown background"):
+                ps.retire_backgrounds(["does-not-exist"])
 
 
 if __name__ == "__main__":

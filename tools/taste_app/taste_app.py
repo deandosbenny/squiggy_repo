@@ -34,6 +34,7 @@ import unified_tags  # noqa: E402
 import font_library  # noqa: E402
 import raw_export  # noqa: E402
 import transparent  # noqa: E402
+import archive_manager  # noqa: E402
 import headshot_status  # noqa: E402
 import style_thumbs  # noqa: E402
 import app_settings  # noqa: E402
@@ -212,6 +213,8 @@ class Handler(BaseHTTPRequestHandler):
             ctx = qs.get("context", [""])[0]
             base, neg = generate.compose_style()
             self._json(200, {"prompt": generate.build_prompt(ctx, True), "negative": neg})
+        elif url.path == "/api/archive/status":
+            self._json(200, archive_manager.status())
         elif url.path == "/api/isolate/status":
             self._json(200, transparent.isolate_status())
         elif url.path == "/api/studio/state":
@@ -527,6 +530,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, bulk.start(data.get("id", "")))
             if self.path == "/api/bulk/stop":
                 return self._json(200, bulk.stop(data.get("id", ""), data.get("mode", "")))
+            if self.path == "/api/archive/runs":
+                return self._json(200, archive_manager.archive_runs(data.get("keys", []), data.get("name")))
+            if self.path == "/api/archive/bulk":
+                return self._json(200, archive_manager.archive_bulk_jobs(data.get("jids", []), data.get("name")))
+            if self.path == "/api/archive/stop":
+                return self._json(200, archive_manager.stop())
+            if self.path == "/api/archive/trash/runs":
+                return self._json(200, archive_manager.trash_runs(data.get("keys", [])))
+            if self.path == "/api/archive/trash/cutouts":
+                return self._json(200, archive_manager.trash_cutouts(data.get("names", [])))
+            if self.path == "/api/archive/trash/empty":
+                return self._json(200, archive_manager.empty_trash(data.get("confirm", "")))
             if self.path == "/api/isolate/start":
                 return self._json(200, transparent.isolate_start(data.get("keys", []),
                                                                  data.get("config"),

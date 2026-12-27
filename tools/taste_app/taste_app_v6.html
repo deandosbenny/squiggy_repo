@@ -160,6 +160,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
     <a href="#bulk">Bulk</a>
     <a href="#refs">References</a>
     <a href="#export">Export</a>
+    <a href="#archive">Archive</a>
     <div class="sep"></div>
     <a href="#style">Style</a>
     <a href="#ranker">Ranker</a>
@@ -376,6 +377,43 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="btns" style="margin-top:var(--s1)"><a class="btn" href="#mymodel">Open My model</a></div>
   <div class="note" id="trNote"></div>
 </div>
+  </div>
+</div>
+
+<div id="archiveView" class="hidden">
+  <div class="card" id="archiveHelpCard">
+    <p class="eyebrow" style="margin-top:0">Library maintenance</p>
+    <h2>Archive · move bulk processes off Squiggy</h2>
+    <p class="note">Select any bulk generation processes below to move their job records and generated runs out of the active studio into <b id="arRoot">M.2 / Squiggy-Archive</b> as a compressed <code>.tar.zst</code> with a SHA-256 manifest. Verified with <code>tar --zstd -tf</code> before the staging copy is removed. Nothing is silently deleted.</p>
+    <p class="note">To remove individual images without archiving them, use <b>Archive</b> or <b>Delete</b> on a Gallery card, or <b>Delete</b> on an Isolated Image. Delete moves files into a reversible local Trash; permanent removal requires typing <code>delete</code> in Empty trash.</p>
+  </div>
+  <div class="card" id="archiveBulkCard">
+    <h3>Bulk generation processes</h3>
+    <div class="row" style="margin:8px 0">
+      <button class="btn ghost" id="arSelectAll">Select all</button>
+      <button class="btn ghost" id="arClear">Clear selection</button>
+      <span class="note" id="arJobCount"></span>
+    </div>
+    <div id="arJobs" class="kvg"></div>
+    <div class="row" style="margin-top:10px">
+      <input class="box" id="arName" placeholder="archive name (optional)" style="width:240px">
+      <button class="btn on" id="arStart">Archive selected processes</button>
+      <button class="btn ghost" id="arStop" disabled>Stop after current step</button>
+    </div>
+    <p class="note" id="arNote"></p>
+  </div>
+  <div class="card" id="archiveStatusCard">
+    <h3>Archive progress &amp; stored archives</h3>
+    <p class="note" id="arProgress">Idle</p>
+    <div class="logbox" id="arLog"></div>
+    <div class="lbl">Recent compressed archives on M.2</div>
+    <div id="arList" class="kvg"></div>
+  </div>
+  <div class="card" id="archiveTrashCard">
+    <h3>Trash (reversible delete)</h3>
+    <p class="note" id="arTrashCount">0 images in Trash</p>
+    <div class="row"><input class="box" id="arEmptyConfirm" placeholder="type delete to empty permanently" style="width:260px"><button class="btn danger-ghost" id="arEmpty">Empty trash permanently</button></div>
+    <p class="note" id="arTrashNote">Empty trash is irreversible and only runs after you type <code>delete</code>.</p>
   </div>
 </div>
 
@@ -811,20 +849,23 @@ function route(){
   const h=(location.hash||'#generate').slice(1);
   const settings=h==='settings'||h.startsWith('settings-');
   const fontgen=h==='fontgen';
+  const archive=h==='archive';
   const emb=EMBED[h];
-  show('genView', !settings && !emb && !fontgen);
+  show('genView', !settings && !emb && !fontgen && !archive);
   show('settingsView', settings);
   show('fontgenView', fontgen);
+  show('archiveView', archive);
   show('embedView', !!emb);
   if(emb){ const f=$('embedView'); const want='/?only='+emb[0]; if(f.getAttribute('data-src')!==want){ f.setAttribute('data-src',want); f.src=want; } }
-  $('topTitle').textContent = settings ? 'Settings' : (fontgen ? 'Font Generator' : (emb ? emb[1] : 'Generate'));
-  const full = !settings && !emb && !fontgen;
+  $('topTitle').textContent = settings ? 'Settings' : (fontgen ? 'Font Generator' : (archive ? 'Archive' : (emb ? emb[1] : 'Generate')));
+  const full = !settings && !emb && !fontgen && !archive;
   $('rightPanel').classList.toggle('hidden', !full);
   document.body.style.gridTemplateColumns = full ? '220px 1fr 300px' : '220px 1fr';
-  const active = emb ? h : (settings ? 'settings' : (fontgen ? 'fontgen' : 'generate'));
+  const active = emb ? h : (settings ? 'settings' : (fontgen ? 'fontgen' : (archive ? 'archive' : 'generate')));
   document.querySelectorAll('.nav a[href^="#"]').forEach(a=>a.classList.toggle('on', a.getAttribute('href')==='#'+active));
   if(settings){ loadThumbs(); loadSettingsCards(); if(h.startsWith('settings-')){ const el=document.getElementById(h); if(el){ setTimeout(()=>el.scrollIntoView(),60); setTimeout(()=>el.scrollIntoView(),450); } } }
   else if(fontgen){ loadFontgen(); }
+  else if(archive){ loadArchive(); }
   else if(!emb){ loadStyle(); loadThumbs(); loadStyles(); }
 }
 // ---------- Font Generator ----------
@@ -1435,6 +1476,48 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeV6Lb(); });
 showTheme(document.documentElement.dataset.theme==='dark'?'dark':'light');
 boot().then(route);
 async function loadSettings(){ SETTINGS=await api('/api/settings'); CHECKS=SETTINGS.feedback_checks||CHECKS; }
+let AR_POLL=null;
+async function loadArchive(){
+  const st=await api('/api/archive/status');
+  $('arRoot').textContent=st.archive_root+(st.drive_mounted?'':' (not mounted)');
+  const running=st.state==='running';
+  $('arStop').disabled=!running;
+  $('arProgress').textContent=st.message||'Idle';
+  $('arLog').textContent=(st.log||[]).join('\n');
+  const tr=st.trash||{};
+  $('arTrashCount').textContent=`${(tr.runs||0)+(tr.cutouts||0)} image(s) in Trash · ${tr.runs||0} from Gallery, ${tr.cutouts||0} Isolated cutouts`;
+  $('arList').innerHTML=(st.archives||[]).length
+    ? st.archives.map(a=>`<div>${esc(a.file)} · ${(a.bytes/1048576).toFixed(1)} MB · ${a.sha256_file?'SHA-256 ✓':'no checksum'}</div>`).join('')
+    : '<div class="note">No compressed archives yet.</div>';
+  const jobs=(await api('/api/bulk/jobs')).jobs||[];
+  const bulk=jobs.filter(j=>!String(j.id||'').startsWith('fontgen-'));
+  $('arJobCount').textContent=`${bulk.length} bulk process(es)`;
+  const prev=new Set([...document.querySelectorAll('#arJobs input.arJob:checked')].map(x=>x.value));
+  $('arJobs').innerHTML=bulk.length?bulk.map(j=>`<label class="row" style="justify-content:flex-start;gap:8px">
+    <input type="checkbox" class="arJob" value="${esc(j.id)}" ${prev.has(j.id)?'checked':''}>
+    <b>${esc(j.name||j.id)}</b><span class="note">${esc(j.created||'')} · ${esc(j.done||0)}/${esc(j.total||0)} · ${esc(j.state||'')}</span></label>`).join('')
+    :'<div class="note">No bulk generation processes recorded.</div>';
+  if(AR_POLL) clearTimeout(AR_POLL);
+  if(running) AR_POLL=setTimeout(()=>{if(location.hash==='#archive') loadArchive();},2500);
+}
+$('arSelectAll').addEventListener('click',()=>document.querySelectorAll('#arJobs input.arJob').forEach(x=>x.checked=true));
+$('arClear').addEventListener('click',()=>document.querySelectorAll('#arJobs input.arJob').forEach(x=>x.checked=false));
+$('arStart').addEventListener('click',async()=>{
+  const jids=[...document.querySelectorAll('#arJobs input.arJob:checked')].map(x=>x.value);
+  if(!jids.length){$('arNote').textContent='Select at least one bulk process first.';return}
+  if(!confirm(`Archive ${jids.length} bulk process(es) and all their generated runs into a compressed .tar.zst with SHA-256 on M.2?\n\nSelected files move out of the active Gallery and Bulk lists. They are kept inside the compressed archive.`))return;
+  const r=await api('/api/archive/bulk',{jids,name:$('arName').value.trim()});
+  $('arNote').textContent=r.ok?`Archive started: ${jids.length} process(es).`:(r.message||'Could not start archive.');
+  await loadArchive();
+});
+$('arStop').addEventListener('click',async()=>{const r=await api('/api/archive/stop',{});$('arNote').textContent=r.ok?'Stop requested.':(r.message||'Could not stop.');await loadArchive();});
+$('arEmpty').addEventListener('click',async()=>{
+  const c=$('arEmptyConfirm').value.trim();
+  if(!confirm('Permanently delete ALL files in Trash? This cannot be undone.'))return;
+  const r=await api('/api/archive/trash/empty',{confirm:c});
+  $('arTrashNote').textContent=r.ok?`Permanently removed ${r.permanently_removed} file(s).`:(r.message||'Could not empty trash.');
+  $('arEmptyConfirm').value=''; await loadArchive();
+});
 </script>
 <div id="v6Lb" hidden onclick="closeV6Lb()"><img id="v6LbImg" alt="Expanded image"><div id="v6LbCap"></div><button class="btn" onclick="closeV6Lb()">Close ✕</button></div>
 </body></html>

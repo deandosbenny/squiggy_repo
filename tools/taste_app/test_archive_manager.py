@@ -1,0 +1,140 @@
+"""Archive/Trash: compressed verified archives, bulk process archiving,
+reversible Trash, and explicit-confirmation empty. Synthetic fixtures only."""
+import json
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from PIL import Image
+
+import archive_manager as am
+import bulk
+import generate
+import transparent
+from deandos_manager import taste
+
+
+class ArchiveManagerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.store = root / "taste"
+        self.cands = root / "benchmark"
+        self.out = root / "transparent"
+        self.bulk_dir = self.store / "bulk"
+        self.archive_root = root / "m2-archive"
+        for d in (self.store, self.cands, self.out, self.bulk_dir, self.archive_root):
+            d.mkdir(parents=True, exist_ok=True)
+        (self.cands / "20261224T100000").mkdir()
+        (self.cands / "20261224T100001").mkdir()
+        self.key1 = "20261224T100000/candidate-00.png"
+        self.key2 = "20261224T100001/candidate-00.png"
+        for key, color in ((self.key1, (40, 40, 40)), (self.key2, (200, 200, 200))):
+            p = self.cands / key
+            Image.new("RGB", (32, 32), color).save(p)
+            (self.cands / key.split("/")[0] / "prompt.json").write_text(
+                json.dumps({"source": "bulk", "batch": "Morning scenes", "context": "a fence"}))
+        (self.store / "ratings.json").write_text(json.dumps({"cands": {self.key1: 1, self.key2: -1}}))
+        (self.store / "notes.json").write_text(json.dumps({self.key1: "liked", self.key2: "bad"}))
+        (self.store / "pairs.jsonl").write_text(
+            json.dumps({"a": self.key1, "b": self.key2, "winner": "a"}) + "\n")
+        self._patches = [
+            mock.patch.object(am, "ARCHIVE_ROOT", self.archive_root),
+            mock.patch.object(am, "LOG", root / "archive.log"),
+            mock.patch.object(taste, "TASTE", self.store),
+            mock.patch.object(generate, "CANDS", self.cands),
+            mock.patch.object(transparent, "OUT", self.out),
+            mock.patch.object(bulk, "DIR", self.bulk_dir),
+        ]
+        for p in self._patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self._patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def _wait(self, timeout=30):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            st = am.status()
+            if st["state"] != "running":
+                return st
+            time.sleep(0.05)
+        raise TimeoutError("archive job did not finish")
+
+    def test_archive_runs_compresses_verifies_and_cleans_metadata(self):
+        res = am.archive_runs([self.key1], name="test-run")
+        self.assertTrue(res["ok"])
+        st = self._wait()
+        self.assertEqual(st["state"], "done", st.get("message"))
+        arc = Path(st["result"]["archive"]["file"])
+        self.assertTrue(arc.is_file())
+        self.assertTrue(Path(str(arc) + ".sha256").is_file())
+        listing = subprocess.run(["tar", "--zstd", "-tf", str(arc)], capture_output=True, text=True)
+        self.assertEqual(listing.returncode, 0)
+        self.assertIn("candidate-00.png", listing.stdout)
+        self.assertIn("SHA256SUMS.json", listing.stdout)
+        self.assertFalse((self.cands / self.key1).exists())
+        self.assertTrue((self.cands / self.key2).is_file())
+        ratings = json.loads((self.store / "ratings.json").read_text())["cands"]
+        self.assertNotIn(self.key1, ratings)
+        self.assertIn(self.key2, ratings)
+        self.assertNotIn(self.key1, (self.store / "notes.json").read_text())
+
+    def test_archive_bulk_jobs_moves_job_and_runs(self):
+        jid = "0123456789ab"
+        (self.bulk_dir / f"{jid}.json").write_text(json.dumps({"id": jid, "name": "Morning scenes"}))
+        am.archive_bulk_jobs([jid], name="test-bulk")
+        st = self._wait()
+        self.assertEqual(st["state"], "done", st.get("message"))
+        self.assertEqual(st["result"]["jids"], [jid])
+        self.assertFalse((self.bulk_dir / f"{jid}.json").exists())
+        self.assertFalse((self.cands / self.key1).exists())
+        self.assertFalse((self.cands / self.key2).exists())
+        self.assertTrue(Path(st["result"]["archive"]["file"]).is_file())
+
+    def test_trash_reversible_and_empty_requires_confirmation(self):
+        (self.out / "cut.png").write_bytes(b"fake-png")
+        (self.out / "cut.json").write_text('{"method":"ai"}')
+        tr = am.trash_runs([self.key1])
+        self.assertTrue(tr["ok"])
+        self.assertFalse((self.cands / self.key1).exists())
+        self.assertEqual(am.status()["trash"]["runs"], 1)
+        cut = am.trash_cutouts(["cut.png"])
+        self.assertTrue(cut["ok"])
+        self.assertFalse((self.out / "cut.png").exists())
+        self.assertEqual(am.status()["trash"]["cutouts"], 1)
+        with self.assertRaises(ValueError):
+            am.empty_trash("yes")
+        res = am.empty_trash("delete")
+        self.assertGreaterEqual(res["permanently_removed"], 3)
+        self.assertEqual(am.status()["trash"]["runs"], 0)
+
+    def test_invalid_keys_rejected(self):
+        with self.assertRaises(ValueError):
+            am.archive_runs(["../etc/passwd"])
+        with self.assertRaises(ValueError):
+            am.trash_cutouts(["../evil.png"])
+
+    def test_ui_and_api_wiring(self):
+        here = Path(__file__).resolve().parent
+        v6 = (here / "taste_app_v6.html").read_text(encoding="utf-8")
+        old = (here / "taste_app.html").read_text(encoding="utf-8")
+        app = (here / "taste_app.py").read_text(encoding="utf-8")
+        self.assertIn('href="#archive"', v6)
+        self.assertIn('id="archiveView"', v6)
+        self.assertIn('archive=h===\'archive\'', v6)
+        for route in ("/api/archive/runs", "/api/archive/bulk", "/api/archive/trash/runs",
+                      "/api/archive/trash/cutouts", "/api/archive/trash/empty", "/api/archive/status"):
+            self.assertIn(route, app)
+        self.assertIn("galArchiveKeys(", old)
+        self.assertIn("galTrashKeys(", old)
+        self.assertIn("isoTrash(", old)
+
+
+if __name__ == "__main__":
+    unittest.main()

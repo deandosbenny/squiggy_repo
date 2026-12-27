@@ -495,6 +495,8 @@ body.embed{background-image:none}
   </div>
   <div class="row" style="margin:6px 0 10px">
     <button class="btn" onclick="isolateSelected()">Isolate selected</button>
+    <button class="btn ghost" onclick="galArchiveSelected()">Archive selected</button>
+    <button class="btn danger-ghost" onclick="galTrashSelected()">Move selected to Trash</button>
     <button class="btn ghost" onclick="galSelectAll(true)">Select all shown</button>
     <button class="btn ghost" onclick="galSelectAll(false)">Clear ticks</button>
     <span id="galSelCount" class="hint"></span>
@@ -1084,6 +1086,8 @@ function galTile(c,i){
         <button class="btn ghost ${c.rating<0?'bad':''}" onclick="galRate(${i},${c.rating<0?0:-1})">👎</button>
         <button class="btn ghost" onclick="isolateKeys(['${esc(c.key)}'])" title="Cut out, crop and make the background transparent">Isolate + transparent</button>
         <button class="btn ghost" onclick="studioUseAsBg('${esc(c.key)}')" title="Make a seamless Pattern Studio background from this image">Use as background</button>
+        <button class="btn ghost" onclick="galArchiveKeys(['${esc(c.key)}'])" title="Move this run into a compressed .tar.zst on M.2 with SHA-256">Archive</button>
+        <button class="btn danger-ghost" onclick="galTrashKeys(['${esc(c.key)}'])" title="Move this image to reversible Trash">Delete</button>
         <span class="hint" id="gs-${i}"></span>
       </div>
     </div></div>`;
@@ -1760,10 +1764,32 @@ function renderIsolated(){
         <button class="btn ghost" onclick="openLightSrc('${esc(r.url)}','${esc(r.file)}')">Enlarge</button>
         ${r.source?`<button class="btn ghost" onclick="openLightSrc('/api/taste/image?kind=cand&key='+encodeURIComponent('${esc(r.source)}'),'Source · ${esc(r.source)}')">View source</button>`:''}
         <a class="btn ghost" href="${esc(r.url)}" download="${esc(r.file)}" style="text-decoration:none">Download PNG</a>
+        <button class="btn danger-ghost" onclick="isoTrash('${esc(r.file)}')" title="Move this cutout to reversible Trash">Delete</button>
       </div>
     </div></div>`).join(''):'<span class="hint">No isolated images yet. In Gallery or Curate, press “Isolate + transparent” on an image and it will appear here.</span>';
 }
 if($('isolated')) loadIsolated();
+async function galArchiveKeys(keys){
+  if(!keys||!keys.length)return;
+  if(!confirm(`Archive ${keys.length} image(s) into a compressed .tar.zst with SHA-256 on M.2?\n\nThey leave the active Gallery but stay inside the verified archive.`))return;
+  const r=await api('/api/archive/runs',{keys});
+  alert(r.ok?'Archive started. Open Archive in the left rail to see progress and the stored file.':(r.message||'Could not start archive.'));
+}
+function galArchiveSelected(){galArchiveKeys([...document.querySelectorAll('.galSel:checked')].map(c=>c.value))}
+async function galTrashKeys(keys){
+  if(!keys||!keys.length)return;
+  if(!confirm(`Move ${keys.length} image(s) to reversible Trash?\n\nFiles and their ratings/notes are kept in taste/trash/ until you empty Trash permanently.`))return;
+  const r=await api('/api/archive/trash/runs',{keys});
+  if(!r.ok){alert(r.message||'Could not move to Trash.');return}
+  await renderGallery(false);
+}
+function galTrashSelected(){galTrashKeys([...document.querySelectorAll('.galSel:checked')].map(c=>c.value))}
+async function isoTrash(name){
+  if(!confirm(`Move ${name} to reversible Trash?\n\nThe cutout and its sidecar are kept in taste/trash/ until you empty Trash permanently.`))return;
+  const r=await api('/api/archive/trash/cutouts',{names:[name]});
+  if(!r.ok){alert(r.message||'Could not move to Trash.');return}
+  await loadIsolated();
+}
 </script>
 <script>
 let RF={band:'style',timer:null};

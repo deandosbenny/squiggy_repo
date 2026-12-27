@@ -1752,7 +1752,7 @@ function renderIsolated(){
     <div class="tile-body">
       <div style="font-size:12px;word-break:break-all">${esc(r.file)}</div>
       <div class="hint">source ${esc(r.source||'—')}${r.size&&r.size.length?' · '+r.size[0]+'×'+r.size[1]:''}${r.created?' · '+esc(r.created.replace('T',' ').replace('Z','')):''}${r.cropped===false?' · not cropped':''}</div>
-      ${r.qa?`<div class="critic-row"><span class="${r.qa.edge_touch?'critic-flag':'critic-ok'}">${r.qa.edge_touch?'QA: touches edge — check crop':'QA: clean crop'}</span>${r.qa.components_removed?`<span class="hint">· ${r.qa.components_removed} speck(s) removed</span>`:''}</div>`:''}
+      ${r.qa?`<div class="critic-row"><span class="${(r.qa.edge_touch||r.qa.cavity_suspect)?'critic-flag':'critic-ok'}">${r.qa.edge_touch?'QA: touches edge — check crop':(r.qa.cavity_suspect?'QA: interior cavity — check light areas':'QA: clean crop')}</span>${r.qa.components_removed?`<span class="hint">· ${r.qa.components_removed} speck(s) removed</span>`:''}</div>`:''}
       <div class="row" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn ghost" onclick="openLightSrc('${esc(r.url)}','${esc(r.file)}')">Enlarge</button>
         ${r.source?`<button class="btn ghost" onclick="openLightSrc('/api/taste/image?kind=cand&key='+encodeURIComponent('${esc(r.source)}'),'Source · ${esc(r.source)}')">View source</button>`:''}

@@ -3,11 +3,18 @@
 Methods
 - ink:  for our ink-on-paper drawings. Paper becomes transparent; dark ink and grey shading keep their
         strength as alpha; colour is the ink colour. Deterministic and fast.
-- ai:   for photos or busy backgrounds. Uses the local rembg (u2net) cutout; slower, first run may take longer.
+- ai:   for photos or busy backgrounds. Uses the local rembg cutout; slower, first run may take longer.
 Outputs go to ~/Documents/Deandos/transparent/ with a small JSON sidecar. Nothing is uploaded.
+
+Isolation v3 (config-gated, production default unchanged): `make(..., config={...})`
+can opt into border-ring paper measurement, frame stripping, RGB-preserving ink
+with edge decontamination, near-aware speckle cleanup, silhouette fill, cavity
+QA, and a choice of rembg model with session reuse across batches. The default
+config is exactly the legacy path above; see scripts/eval_bg_removal.py.
 """
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 from datetime import datetime, timezone
@@ -37,6 +44,155 @@ def ink_on_paper(im, ink=INK):
     rgba[..., 0:3] = ink
     rgba[..., 3] = (a * 255).astype(np.uint8)
     return Image.fromarray(rgba, "RGBA")
+
+
+def measure_paper(im, ring_frac=0.04):
+    """Sample a thin border ring (excluding the darkest 20% = ink outliers) to
+    measure the actual paper/stock colour downstream steps should treat as
+    background. Works on tinted stock where a global percentile fails."""
+    rgb = np.array(im.convert("RGB")).astype(float)
+    h, w = rgb.shape[:2]
+    t = max(1, int(round(min(h, w) * ring_frac)))
+    ring = np.concatenate([rgb[:t].reshape(-1, 3), rgb[-t:].reshape(-1, 3),
+                           rgb[:, :t].reshape(-1, 3), rgb[:, -t:].reshape(-1, 3)])
+    lum = ring.mean(axis=1)
+    keep = lum >= np.percentile(lum, 20)
+    paper = np.median(ring[keep], axis=0) if keep.any() else np.median(ring, axis=0)
+    return {"paper_rgb": [round(float(x), 1) for x in paper],
+            "paper_lum": round(float(paper.mean()), 1), "ring_px": int(t)}
+
+
+def frame_strip(im, tol=12.0):
+    """Optional pre-crop: strip a uniform outer frame (viewer chrome, rounded
+    paper-card border, or plain paper margin) before segmentation. Detects
+    contiguous edge rows/cols whose pixels match the measured paper colour;
+    never crops into the subject (contiguity stops at the first mixed row)."""
+    rgb = np.array(im.convert("RGB")).astype(float)
+    h, w = rgb.shape[:2]
+    paper = np.array(measure_paper(im)["paper_rgb"], dtype=float)
+    frame = np.abs(rgb - paper).max(axis=2) <= tol
+    rowf = frame.mean(axis=1) >= 0.92
+    colf = frame.mean(axis=0) >= 0.92
+    top = 0
+    while top < h and rowf[top]:
+        top += 1
+    bottom = h
+    while bottom > top and rowf[bottom - 1]:
+        bottom -= 1
+    left = 0
+    while left < w and colf[left]:
+        left += 1
+    right = w
+    while right > left and colf[right - 1]:
+        right -= 1
+    insets = [int(left), int(top), int(w - right), int(h - bottom)]
+    report = {"stripped": False, "inset": insets,
+              "paper_rgb": [round(float(x), 1) for x in paper]}
+    if max(insets) < 3 or (right - left) < w * 0.3 or (bottom - top) < h * 0.3:
+        return im, report
+    report["stripped"] = True
+    return im.crop((left, top, right, bottom)), report
+
+
+def ink_on_paper2(im, paper_rgb=None, decontaminate=True, silhouette_fill=False):
+    """v2 ink isolation: paper measured from the border ring, source RGB
+    preserved (no flat ink colour), edge-band pixels decontaminated against
+    the measured paper colour so cream fringes become subject colour.
+    `silhouette_fill` optionally makes enclosed interior regions opaque
+    (preserves light eye-style interiors) — off by default because it also
+    fills real holes (e.g. a gear centre); the eval harness judges it."""
+    rgb = np.array(im.convert("RGB")).astype(float)
+    if paper_rgb is None:
+        paper_rgb = measure_paper(im)["paper_rgb"]
+    paper = np.array(paper_rgb, dtype=float)
+    lum = rgb.mean(axis=2)
+    paper_lum = float(paper.mean())
+    darkest = np.percentile(lum, 1)
+    span = max(paper_lum - darkest, 40.0)
+    a = np.clip((paper_lum - lum) / span, 0, 1)
+    a = np.where(a < 0.06, 0.0, a)
+    out_rgb = rgb.copy()
+    if decontaminate:
+        band = (a >= 0.06) & (a <= 0.90)
+        if band.any():
+            ab = a[band]
+            fg = (rgb[band] - (1.0 - ab)[:, None] * paper) / np.maximum(ab, 0.06)[:, None]
+            out_rgb[band] = np.clip(fg, 0, 255)
+    if silhouette_fill:
+        import cv2
+        paper_close = (a < 0.10).astype(np.uint8)
+        num, labels, _, _ = cv2.connectedComponentsWithStats(paper_close, connectivity=8)
+        border = set(np.unique(np.concatenate(
+            [labels[0], labels[-1], labels[:, 0], labels[:, -1]])).tolist())
+        enclosed = np.array([i not in border for i in range(num)])
+        if len(enclosed):
+            enclosed[0] = False
+        fill = enclosed[labels]
+        a = np.where(fill, np.maximum(a, 0.95), a)
+        out_rgb[fill] = rgb[fill]
+    rgba = np.zeros((rgb.shape[0], rgb.shape[1], 4), np.uint8)
+    rgba[..., 0:3] = np.clip(out_rgb, 0, 255).astype(np.uint8)
+    rgba[..., 3] = (a * 255).astype(np.uint8)
+    return Image.fromarray(rgba, "RGBA")
+
+
+def clean_components2(rgba, min_area=None, near_px=6, min_alpha=24):
+    """Near-aware speckle cleanup: remove tiny components only when they are
+    both small AND far from the main silhouette, preserving intentional
+    stipple/shading dots that hug the subject. Large detached parts (feet,
+    beak tips) are always kept. Returns (rgba, report)."""
+    import cv2
+    arr = np.array(rgba.convert("RGBA"))
+    mask = (arr[..., 3] >= min_alpha).astype(np.uint8)
+    h, w = mask.shape
+    if min_area is None:
+        min_area = max(24, int(h * w * 0.0005))
+    num, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    if num <= 1:
+        return rgba, {"components": 0, "removed": 0, "kept_near_small": 0}
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    main = 1 + int(np.argmax(areas))
+    k = max(1, int(near_px))
+    kernel = np.ones((2 * k + 1, 2 * k + 1), np.uint8)
+    near = cv2.dilate((labels == main).astype(np.uint8), kernel) > 0
+    keep = np.zeros(num, bool)
+    kept_small = 0
+    for lab in range(1, num):
+        sel = labels == lab
+        if int(stats[lab, cv2.CC_STAT_AREA]) >= min_area:
+            keep[lab] = True
+        elif near[sel].any():
+            keep[lab] = True
+            kept_small += 1
+    removed = int((~keep[1:]).sum())
+    arr[..., 3] = np.where(keep[labels], arr[..., 3], 0).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA"), {"components": int(num - 1), "removed": removed,
+                                          "kept_near_small": kept_small}
+
+
+def cavity_check(rgba, min_cavity_px=64, suspect_frac=0.05):
+    """Conservative interior-cavity check: flood-fill transparency from the
+    image border; transparent regions never reached are enclosed cavities
+    (light subject areas wrongly made transparent, or real holes like a gear
+    centre). Diagnostic QA only — never auto-fills. `suspect` flags large
+    cavities for owner inspection."""
+    import cv2
+    a = np.array(rgba.convert("RGBA"))[..., 3]
+    transp = (a < 10).astype(np.uint8)
+    num, labels, stats, _ = cv2.connectedComponentsWithStats(transp, connectivity=8)
+    if num <= 1:
+        return {"cavities": 0, "cavity_px": 0, "largest_cavity_px": 0,
+                "cavity_frac": 0.0, "suspect": False}
+    border = set(np.unique(np.concatenate(
+        [labels[0], labels[-1], labels[:, 0], labels[:, -1]])).tolist())
+    cavs = [int(stats[i, cv2.CC_STAT_AREA]) for i in range(1, num)
+            if i not in border and int(stats[i, cv2.CC_STAT_AREA]) >= min_cavity_px]
+    subject_px = int((a >= 10).sum())
+    cavity_px = sum(cavs)
+    frac = cavity_px / max(subject_px + cavity_px, 1)
+    return {"cavities": len(cavs), "cavity_px": cavity_px,
+            "largest_cavity_px": max(cavs) if cavs else 0,
+            "cavity_frac": round(float(frac), 4), "suspect": bool(frac > suspect_frac)}
 
 
 def clean_components(rgba, min_area_frac=0.002, min_alpha=24):
@@ -125,38 +281,120 @@ def default_method_for(key):
     return "ink"
 
 
-def make(key, method, name, crop=True, ink=None, clean=True):
+# ---------- provider interface + config (v3); default config == legacy behaviour ----------
+
+DEFAULT_CONFIG = {"ink_mode": "legacy", "model": "u2net", "strip_frame": False,
+                  "decontaminate": True, "silhouette_fill": False,
+                  "clean_mode": "legacy", "cavity_qa": False}
+
+
+def normalize_config(config=None):
+    cfg = dict(DEFAULT_CONFIG)
+    cfg.update(config or {})
+    return cfg
+
+
+def segment_ai(src_path, model="u2net"):
+    """Run the rembg worker for one image; returns an RGBA image."""
+    if not REMBG_PY.exists():
+        raise ValueError("the AI cutout environment is not installed; use the ink method")
+    with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        dst = Path(tmp) / "cut.png"
+        p = subprocess.run([str(REMBG_PY), str(CUTOUT), "--model", model,
+                            str(src_path), str(dst)],
+                           capture_output=True, text=True, timeout=900)
+        if p.returncode != 0 or not dst.exists():
+            raise ValueError("AI cutout failed: " + (p.stderr or p.stdout)[-300:])
+        im = Image.open(dst).convert("RGBA")
+        im.load()
+        return im.copy()
+
+
+def segment_ai_batch(pairs, model="u2net"):
+    """Segment many images in ONE rembg process (session created once).
+    pairs: list of (src_path, dst_path). Raises ValueError on failure."""
+    if not REMBG_PY.exists():
+        raise ValueError("the AI cutout environment is not installed; use the ink method")
+    if not pairs:
+        return
+    argv = [str(REMBG_PY), str(CUTOUT), "--model", model]
+    for src, dst in pairs:
+        argv += [str(src), str(dst)]
+    p = subprocess.run(argv, capture_output=True, text=True, timeout=300 + 180 * len(pairs))
+    if p.returncode != 0 or any(not Path(d).exists() for _, d in pairs):
+        raise ValueError("AI batch cutout failed: " + (p.stderr or p.stdout)[-300:])
+
+
+def isolate_image(src_path, method="ink", config=None, precut_path=None, ink=None, clean=True):
+    """Core isolation pipeline on one source file. Returns (rgba, report);
+    cropping/QA-badging/saving stay with the caller (make / eval harness)."""
+    cfg = normalize_config(config)
+    im = Image.open(src_path).convert("RGB")
+    report = {"method": method, "config": cfg, "paper": measure_paper(im)}
+    seg_src = src_path
+    tmpdir = None
+    if cfg["strip_frame"]:
+        im, srep = frame_strip(im)
+        report["strip"] = srep
+        if srep["stripped"] and method == "ai" and not precut_path:
+            tmpdir = tempfile.mkdtemp(dir="/tmp/opencode")
+            seg_src = Path(tmpdir) / "stripped.png"
+            im.save(seg_src)
+    try:
+        if precut_path:
+            rgba = Image.open(precut_path).convert("RGBA")
+            rgba.load()
+            rgba = rgba.copy()
+        elif method == "ink":
+            if cfg["ink_mode"] == "v2":
+                rgba = ink_on_paper2(im, paper_rgb=report["paper"]["paper_rgb"],
+                                     decontaminate=cfg["decontaminate"],
+                                     silhouette_fill=cfg["silhouette_fill"])
+            else:
+                rgba = ink_on_paper(im, tuple(ink) if ink else INK)
+        elif method == "ai":
+            rgba = segment_ai(seg_src, model=cfg["model"])
+        else:
+            raise ValueError("method must be ink or ai")
+    finally:
+        if tmpdir:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+    comp = {"components": 0, "removed": 0}
+    if clean:
+        if cfg["clean_mode"] == "near":
+            rgba, comp = clean_components2(rgba)
+        else:
+            rgba, comp = clean_components(rgba)
+    report["components"] = comp
+    report["cavity"] = cavity_check(rgba)
+    return rgba, report
+
+
+def make(key, method, name, crop=True, ink=None, clean=True, config=None, precut_path=None):
     src = taste.image_path("cand", key)
     slug = _slug(name)
     OUT.mkdir(parents=True, exist_ok=True)
     out = OUT / f"{slug}.png"
     if out.exists():
         raise ValueError(f"{out.name} already exists; choose another name")
-    if method == "ink":
-        rgba = ink_on_paper(Image.open(src), tuple(ink) if ink else INK)
-    elif method == "ai":
-        if not REMBG_PY.exists():
-            raise ValueError("the AI cutout environment is not installed; use the ink method")
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
-            dst = Path(tmp) / "cut.png"
-            p = subprocess.run([str(REMBG_PY), str(CUTOUT), str(src), str(dst)],
-                               capture_output=True, text=True, timeout=600)
-            if p.returncode != 0 or not dst.exists():
-                raise ValueError("AI cutout failed: " + (p.stderr or p.stdout)[-200:])
-            rgba = Image.open(dst).convert("RGBA")
-    else:
-        raise ValueError("method must be ink or ai")
-    comp = {"components": 0, "removed": 0}
-    if clean:
-        rgba, comp = clean_components(rgba)
+    cfg = normalize_config(config)
+    rgba, report = isolate_image(src, method, cfg, precut_path=precut_path, ink=ink, clean=clean)
+    comp = report["components"]
     qa = {"edge_touch": False, "pad_px": 12, "size": list(rgba.size)}
     if crop:
         rgba, qa = qa_badge(rgba, pad=12)
+    cavity = report["cavity"]
+    cavity_suspect = bool(cavity.get("suspect") and cfg["cavity_qa"])
+    qa.update({"cavities": cavity.get("cavities", 0), "cavity_px": cavity.get("cavity_px", 0),
+               "cavity_frac": cavity.get("cavity_frac", 0.0),
+               "cavity_suspect": cavity_suspect,
+               "components_removed": comp["removed"],
+               "ok": not qa["edge_touch"] and not cavity_suspect})
     rgba.save(out, optimize=True)
     meta = {"file": out.name, "source": key, "method": method, "cropped": bool(crop),
             "size": list(rgba.size), "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "qa": {"edge_touch": qa["edge_touch"], "components_removed": comp["removed"],
-                   "pad_px": qa["pad_px"], "ok": not qa["edge_touch"]}}
+            "config": cfg, "paper": report["paper"], "strip": report.get("strip"),
+            "cavity": cavity, "qa": qa}
     out.with_suffix(".json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return {"ok": True, **meta, "url": f"/api/transparent/file?name={out.name}"}
 
@@ -210,7 +448,7 @@ def isolate_name(key):
     return _slug(f"{words} {run} {Path(stem_png).stem}")
 
 
-def isolate_start(keys):
+def isolate_start(keys, config=None):
     keys = [k for k in (keys or []) if isinstance(k, str)]
     if not keys:
         raise ValueError("choose at least one image")
@@ -220,17 +458,50 @@ def isolate_start(keys):
         taste.image_path("cand", k)  # validates each key exists
     if not REMBG_PY.exists():
         raise ValueError("the AI cutout environment is not installed")
+    cfg_method = (config or {}).get("method")
+    if cfg_method or any(default_method_for(k) == "ai" for k in keys):
+        import memguard
+        check = memguard.check("isolate-ai")
+        if not check.get("ok"):
+            raise ValueError(str(check.get("reason") or check.get("message")
+                                 or "memory guard refuses the AI isolation batch"))
     with _iso_lock:
         if _iso["state"] == "running":
             raise ValueError("an isolation run is already in progress; stop it or wait")
         _iso.update(state="running", total=len(keys), done=0, failed=0, skipped=0, current=None,
                     started=_time.time(), stop=False, items=[], message=f"Isolating {len(keys)} images…")
     _ilog(f"started: {len(keys)} image(s), ink/AI method by medium + component cleanup + crop + QA")
-    threading.Thread(target=_iso_worker, args=(keys,), daemon=True).start()
+    threading.Thread(target=_iso_worker, args=(keys, config), daemon=True).start()
     return {"ok": True, "total": len(keys)}
 
 
-def _iso_worker(keys):
+def _iso_worker(keys, config=None):
+    cfg = normalize_config(config)
+    cfg_method = (config or {}).get("method")
+    precut = {}
+    tmpdir_obj = None
+    ai_keys = [k for k in keys if (cfg_method or default_method_for(k)) == "ai"]
+    if ai_keys and not _iso["stop"]:
+        try:
+            tmpdir_obj = tempfile.TemporaryDirectory(dir="/tmp/opencode")
+            tmp = Path(tmpdir_obj.name)
+            pairs = []
+            for i, k in enumerate(ai_keys):
+                dst = tmp / f"pre-{i}.png"
+                pairs.append((taste.image_path("cand", k), dst))
+                precut[k] = dst
+            segment_ai_batch(pairs, model=cfg["model"])
+        except Exception as exc:  # fall back to per-image AI in make()
+            _ilog(f"AI batch segmentation failed ({exc}); falling back to per-image AI")
+            precut = {}
+    try:
+        _iso_worker_loop(keys, config, cfg_method, precut)
+    finally:
+        if tmpdir_obj:
+            tmpdir_obj.cleanup()
+
+
+def _iso_worker_loop(keys, config, cfg_method, precut):
     for key in keys:
         if _iso["stop"]:
             break
@@ -239,7 +510,9 @@ def _iso_worker(keys):
         with _iso_lock:
             _iso["current"] = key
         try:
-            make(key, default_method_for(key), name, crop=True)
+            pre = precut.get(key)
+            make(key, cfg_method or default_method_for(key), name, crop=True,
+                 config=config, precut_path=str(pre) if pre else None)
             with _iso_lock:
                 _iso["done"] += 1
             status, msg = "done", f"{name}.png"

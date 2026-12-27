@@ -528,7 +528,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/bulk/stop":
                 return self._json(200, bulk.stop(data.get("id", ""), data.get("mode", "")))
             if self.path == "/api/isolate/start":
-                return self._json(200, transparent.isolate_start(data.get("keys", [])))
+                return self._json(200, transparent.isolate_start(data.get("keys", []),
+                                                                 data.get("config")))
             if self.path == "/api/isolate/stop":
                 return self._json(200, transparent.isolate_stop())
             if self.path == "/api/raw/sync":
@@ -578,7 +579,8 @@ class Handler(BaseHTTPRequestHandler):
                 method = data.get("method") or transparent.default_method_for(data.get("key", ""))
                 return self._json(200, transparent.make(data.get("key", ""), method,
                                                         data.get("name", ""), bool(data.get("crop", True)),
-                                                        data.get("ink"), bool(data.get("clean", True))))
+                                                        data.get("ink"), bool(data.get("clean", True)),
+                                                        config=data.get("config")))
             if self.path == "/api/presets/save":
                 return self._json(200, presets.save_preset(data.get("name", ""), data.get("style", {}),
                                                            bool(data.get("overwrite", False))))

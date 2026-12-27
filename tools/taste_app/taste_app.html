@@ -801,6 +801,7 @@ body.embed{background-image:none}
   <div class="sq-modal">
     <h3 id="sqModalTitle"></h3>
     <p id="sqModalMsg"></p>
+    <input id="sqModalInput" class="box hidden" style="margin-bottom:14px" aria-label="New batch name">
     <div class="btns"><button class="btn ghost" id="sqModalCancel">Cancel</button><button class="btn on" id="sqModalOk">OK</button></div>
   </div>
 </div>
@@ -1159,7 +1160,7 @@ async function bCreate(){
 async function loadBatches(){
   const r=await get('/api/bulk/jobs'); const J=r.jobs||[];
   $('bList').innerHTML=J.length?J.map(j=>`<div class="bj bj-click" role="button" tabindex="0" onclick="openBatch('${esc(j.id)}')" onkeydown="if(event.key==='Enter')openBatch('${esc(j.id)}')"><span class="pill ${j.state.replace(/ /g,'-')}">${esc(j.state)}</span>
-    <b>${esc(j.name)}</b>${j.font_generator?'<span class="tag provided">Font Generator</span>':''}<span class="hint">${j.counts.done} done · ${j.counts.failed} failed · ${j.counts.pending} waiting of ${j.total}</span>
+    <b>${esc(j.name)}</b>${`<span class="tag" title="Exact submit time">submitted ${esc(j.submitted_local||(j.created||'').replace('T',' ').replace('Z',' UTC'))}</span>`}${j.font_generator?'<span class="tag provided">Font Generator</span>':''}<span class="hint">${j.counts.done} done · ${j.counts.failed} failed · ${j.counts.pending} waiting of ${j.total}</span>
     <span class="hint">${j.font_generator?'Open to review glyph queue and resume':'Open to view and edit prompts'}</span></div>`).join(''):'<span class="hint">No batches yet. Paste scenes above and press Create batch.</span>';
   if(BATCH_OPEN && J.some(j=>j.id===BATCH_OPEN && j.state==='running'))return; // detail poll keeps it fresh
 }
@@ -1196,12 +1197,14 @@ async function openBatch(id,poll){
   }).join('');
   $('bDetail').innerHTML=`<div class="card" style="margin:14px 0 0;box-shadow:none">
     <div class="row"><span class="pill ${j.state.replace(/ /g,'-')}">${esc(j.state)}</span><h3 style="margin:0">${esc(j.name)}</h3>
+      ${`<span class="tag" title="Exact submit time">submitted ${esc(j.submitted_local||(j.created||'').replace('T',' ').replace('Z',' UTC'))}</span>`}
       <span class="hint">${fin} of ${total} finished · ${c.done} done · ${c.failed} failed · ${c.pending} waiting · ETA ${eta}</span></div>
     <div class="bar"><div style="width:${Math.round(100*fin/Math.max(total,1))}%"></div></div>
     <div class="row">
        ${canStart?`<button class="btn" onclick="${fontgen?`bStartFontgen('${esc(j.slug)}')`:`bStart('${esc(id)}')`}">${fontgen?'Resume font generation':(j.state==='ready'?'Start batch':'Resume batch')}</button>`:''}
        ${running?fontgen?`<button class="btn ghost" onclick="bStopFontgen()">Stop after current glyph</button>`:`<button class="btn ghost" onclick="bStop('${esc(id)}','after')">Stop after current image</button><button class="btn bad" onclick="bStop('${esc(id)}','now')">Stop now</button>`:''}
        ${!running&&!fontgen&&c.failed?`<button class="btn ghost" onclick="bRetry('${esc(id)}')">Retry ${c.failed} failed</button>`:''}
+       ${!running&&!fontgen?`<button class="btn ghost" onclick="bRename('${esc(id)}')">Rename batch</button>`:''}
        ${!running&&!fontgen?`<button class="btn danger-ghost" onclick="bDelete('${esc(id)}')">Delete batch</button>`:''}
       <button class="btn ghost" onclick="openBatch('${esc(id)}')">Refresh</button>
     </div>
@@ -1232,6 +1235,15 @@ async function bStop(id,mode){
   const msg=mode==='now'?'Stop now? The image in progress is cancelled (it will be marked failed). Remaining scenes stay waiting.':'Stop after the image in progress? Remaining scenes stay waiting.';
   if(!confirm(msg))return; const r=await api('/api/bulk/stop',{id,mode});if(!r.ok)alert(r.message||'Not stopped');openBatch(id)}
 async function bRetry(id){const r=await api('/api/bulk/retry',{id});if(!r.ok){alert(r.message||'Not reset');return}openBatch(id)}
+async function bRename(id){
+  const cur=await get('/api/bulk/job?id='+encodeURIComponent(id));
+  if(!cur.job){alert(cur.message||'Batch not found');return}
+  const name=await sqPrompt('Rename batch?','Give this batch a new name. It updates in Bulk, Gallery, Curate, and Archive.',cur.job.name,'Save');
+  if(!name)return;
+  const r=await api('/api/bulk/rename',{id,name});
+  if(!r.ok){alert(r.message||'Could not rename batch');return}
+  await loadBatches(); openBatch(id);
+}
 async function bDelete(id){if(!confirm('Delete this batch and its list? Generated images are kept in Curate and Gallery.'))return;
   const r=await api('/api/bulk/delete',{id});if(!r.ok){alert(r.message);return}BATCH_OPEN=null;$('bDetail').innerHTML='';loadBatches()}
 
@@ -1538,11 +1550,28 @@ function sqConfirm(title,message,okText='OK',danger=false,cancelText='Cancel'){
     $('sqModalTitle').textContent=title; $('sqModalMsg').textContent=message;
     const ok=$('sqModalOk'), cancel=$('sqModalCancel');
     ok.textContent=okText; ok.className=danger?'btn danger-ghost':'btn on'; cancel.textContent=cancelText;
+    $('sqModalInput').classList.add('hidden');
     wrap.classList.remove('hidden'); wrap.style.display='flex'; ok.focus();
     const close=(val)=>{wrap.classList.add('hidden');wrap.style.display='none';ok.onclick=null;cancel.onclick=null;wrap.onclick=null;document.removeEventListener('keydown',onKey);resolve(val)};
     const onKey=(e)=>{if(e.key==='Escape')close(false);if(e.key==='Enter')close(true)};
     ok.onclick=()=>close(true); cancel.onclick=()=>close(false);
     wrap.onclick=(e)=>{if(e.target===wrap)close(false)};
+    document.addEventListener('keydown',onKey);
+  });
+}
+function sqPrompt(title,message,initial='',okText='Save'){
+  return new Promise(resolve=>{
+    const wrap=$('sqModal'); if(!wrap){resolve(prompt(message,initial));return}
+    $('sqModalTitle').textContent=title; $('sqModalMsg').textContent=message;
+    const input=$('sqModalInput'), ok=$('sqModalOk'), cancel=$('sqModalCancel');
+    input.value=initial||''; input.classList.remove('hidden');
+    ok.textContent=okText; ok.className='btn on'; cancel.textContent='Cancel';
+    wrap.classList.remove('hidden'); wrap.style.display='flex'; input.focus(); input.select();
+    const close=(val)=>{wrap.classList.add('hidden');wrap.style.display='none';input.classList.add('hidden');
+      ok.onclick=null;cancel.onclick=null;wrap.onclick=null;document.removeEventListener('keydown',onKey);resolve(val)};
+    const onKey=(e)=>{if(e.key==='Escape')close(null);if(e.key==='Enter')close(input.value.trim()||null)};
+    ok.onclick=()=>close(input.value.trim()||null); cancel.onclick=()=>close(null);
+    wrap.onclick=(e)=>{if(e.target===wrap)close(null)};
     document.addEventListener('keydown',onKey);
   });
 }

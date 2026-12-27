@@ -933,6 +933,7 @@ async function fillPicker(pick,slug){
     pick.appendChild(im);
   });
 }
+const EMBED_VERSION='__EMBED_VERSION__';
 const EMBED={curate:['curate','Generated Image Curation'],gallery:['gallery','Generated Image Gallery'],isolated:['isolated','Cropped Images'],patterns:['studio','Repeating Pattern Studio'],bulk:['bulk','Bulk Image Generation'],refs:['refs','Model References'],export:['export','Bulk Image Export'],style:['style','House Generation Style'],ranker:['ranker-card','Image Quality Ranker'],mymodel:['ownmodel','My Image Model'],refine:['refine','Refine Squiggy Generation']};
 function jumpSet(ev,id){
   // Settings jump-nav: scroll inside the Settings page without changing the
@@ -979,7 +980,7 @@ function route(){
   show('savedPatternsView', sp);
   show('archiveView', archive);
   show('embedView', !!emb);
-  if(emb){ const f=$('embedView'); const want='/?only='+emb[0]+'&v=20261227d'; if(f.getAttribute('data-src')!==want){ f.setAttribute('data-src',want); f.src=want; } }
+  if(emb){ const f=$('embedView'); const want='/?only='+emb[0]+'&v='+EMBED_VERSION; if(f.getAttribute('data-src')!==want){ f.setAttribute('data-src',want); f.src=want; } }
   $('topTitle').textContent = settings ? 'Settings' : (fontgen ? 'Text Font Generator' : (archive ? 'Image Archive' : (sp ? 'Saved Patterns' : (emb ? emb[1] : 'Generate New Image'))));
   const full = !settings && !emb && !fontgen && !archive && !sp;
   $('rightPanel').classList.toggle('hidden', !full);
@@ -1625,7 +1626,7 @@ async function loadArchive(){
   const prev=new Set([...document.querySelectorAll('#arJobs input.arJob:checked')].map(x=>x.value));
   $('arJobs').innerHTML=bulk.length?bulk.map(j=>`<label class="row" style="justify-content:flex-start;gap:8px">
     <input type="checkbox" class="arJob" value="${esc(j.id)}" ${prev.has(j.id)?'checked':''}>
-    <b>${esc(j.name||j.id)}</b><span class="note">${esc(j.created||'')} · ${esc(j.done||0)}/${esc(j.total||0)} · ${esc(j.state||'')}</span></label>`).join('')
+    <b>${esc(j.name||j.id)}</b><span class="tag">submitted ${esc(j.submitted_local||(j.created||'').replace('T',' ').replace('Z',' UTC'))}</span><span class="note">${esc(j.created||'')} · ${esc(j.done||0)}/${esc(j.total||0)} · ${esc(j.state||'')}</span></label>`).join('')
     :'<div class="note">No bulk generation processes recorded.</div>';
   if(AR_POLL) clearTimeout(AR_POLL);
   if(running) AR_POLL=setTimeout(()=>{if(location.hash==='#archive') loadArchive();},2500);

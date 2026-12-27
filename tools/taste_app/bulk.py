@@ -81,8 +81,10 @@ def create(prompts_text, size="384", steps=8, pattern=False, seed_mode="new", se
             raise ValueError("enter a seed number for fixed-seed batches")
         fixed = int(seed)
     jid = uuid.uuid4().hex[:12]
+    submitted_local = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     job = {"id": jid, "name": " ".join(str(name).split())[:80] or f"Batch {datetime.now():%Y-%m-%d %H:%M}",
-           "created": _now(), "state": "ready", "size": str(size), "steps": steps, "pattern": bool(pattern),
+           "created": _now(), "submitted_local": submitted_local,
+           "state": "ready", "size": str(size), "steps": steps, "pattern": bool(pattern),
            "seed_mode": seed_mode, "seed": fixed,
            "items": [{"n": i + 1, "context": l, "status": "pending", "run": None, "message": "", "seconds": None}
                      for i, l in enumerate(lines)]}
@@ -109,7 +111,8 @@ def _eta(job, c):
 def _summary(job):
     c = _counts(job)
     total = len(job["items"])
-    return {"id": job["id"], "name": job["name"], "created": job["created"], "state": job["state"],
+    return {"id": job["id"], "name": job["name"], "created": job["created"],
+            "submitted_local": job.get("submitted_local"), "state": job["state"],
             "total": total, "counts": c, "percent": round(100 * (c["done"] + c["failed"]) / total) if total else 0}
 
 
@@ -313,6 +316,45 @@ def retry_failed(jid):
         _write(j)
     _log(jid, f"{n} failed prompt(s) reset to waiting")
     return {"ok": True, "reset": n}
+
+
+def rename(jid, new_name):
+    """Rename a batch and propagate the new name everywhere it is referenced:
+    bulk job JSON, each run's prompt.json 'batch' field (so Gallery/Curate tags,
+    unified tags, Archive matching and future exports all use the new name)."""
+    name = " ".join(str(new_name or "").split())[:80]
+    if not name:
+        raise ValueError("give the batch a name first")
+    if _active["id"] == jid:
+        raise ValueError("stop the batch before renaming it")
+    job = _read(jid)
+    old = job.get("name", "")
+    if old == name:
+        return {"ok": True, "id": jid, "name": name, "updated_runs": 0}
+    job["name"] = name
+    _write(job)
+    updated = []
+    if generate.CANDS.is_dir():
+        runs = {it.get("run") for it in job.get("items", []) if it.get("run")}
+        for folder in generate.CANDS.iterdir():
+            if not (folder.is_dir() and (folder.name in runs or not runs)):
+                continue
+            meta = folder / "prompt.json"
+            if not meta.is_file():
+                continue
+            try:
+                data = json.loads(meta.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if data.get("source") == "bulk" and (data.get("batch") == old or folder.name in runs):
+                data["batch"] = name
+                tmp = meta.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                tmp.replace(meta)
+                updated.append(folder.name)
+    _log(jid, f"renamed '{old}' -> '{name}'; updated {len(updated)} run provenance record(s)")
+    return {"ok": True, "id": jid, "old": old, "name": name,
+            "submitted_local": job.get("submitted_local"), "updated_runs": len(updated)}
 
 
 def delete(jid):

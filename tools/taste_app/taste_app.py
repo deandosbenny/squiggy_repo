@@ -143,8 +143,10 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path in ("/", "/v6"):
             page_file = PAGE_V6 if url.path == "/v6" else PAGE
-            page = page_file.read_text(encoding="utf-8").replace("__TOKEN__", TOKEN).replace("__THEME__", app_settings.get()["theme"])
-            body = page.encode()
+            page = page_file.read_text(encoding="utf-8")
+            body = (page.replace("__TOKEN__", TOKEN)
+                        .replace("__THEME__", app_settings.get()["theme"])
+                        .replace("__EMBED_VERSION__", str(int(PAGE.stat().st_mtime)))).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -594,6 +596,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "layout": lay})
             if self.path == "/api/studio/apply":
                 return self._json(200, {"ok": True, **studio.apply_layout(data.get("name", ""), out_dir=data.get("out_dir") or None)})
+            if self.path == "/api/bulk/rename":
+                return self._json(200, bulk.rename(data.get("id", ""), data.get("name", "")))
             if self.path == "/api/bulk/edit":
                 return self._json(200, bulk.edit_item(data.get("id", ""), data.get("n"), data.get("context", "")))
             if self.path == "/api/bulk/retry":

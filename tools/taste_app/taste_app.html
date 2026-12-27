@@ -406,7 +406,8 @@ body.embed{background-image:none}
   </div>
   <div id="savedStylesList" style="max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px 0"></div>
   <p id="savedStylesNote" class="hint" style="margin:6px 0 12px"></p>
-  <div class="lbl">Thumbnail generation activity</div>
+  <div class="lbl">Thumbnail generation activity <span id="thumbActivityState" class="hint">Idle</span></div>
+  <div class="progress-track" role="progressbar" aria-label="Thumbnail generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-fill" id="thumbProgressFill" style="width:0%"></div></div>
   <div id="savedStylesLog" class="logbox" aria-live="polite" style="height:110px"></div>
   <details class="howto"><summary>What is a House Style? (every field explained)</summary>
     <p class="hint"><b>House style = the reusable drawing rules added to every generation.</b> Your scene text says <i>what</i> is in the picture; the house style says <i>how it is drawn</i>. It is applied at generation time only — changing a style never edits existing images, and it never trains or uploads anything.</p>
@@ -1558,6 +1559,22 @@ async function renderSavedStyles(){
   const del=$('deleteSavedStyleBtn'); if(del) del.classList.toggle('hidden',!active);
   const log=$('savedStylesLog'); if(log && !log.dataset.pending) log.textContent=(d.log||[]).join('\n')||'No thumbnail activity yet.';
 }
+let THUMB_PROG=null;
+function thumbProgress(phase){
+  const bar=$('thumbProgressFill'), track=bar&&bar.parentElement, label=$('thumbActivityState');
+  if(!bar)return;
+  if(THUMB_PROG){clearInterval(THUMB_PROG);THUMB_PROG=null;}
+  const set=pct=>{bar.style.width=pct+'%';if(track)track.setAttribute('aria-valuenow',String(pct));};
+  if(phase==='start'){
+    set(18); if(label)label.textContent='Working…';
+    let pct=18; THUMB_PROG=setInterval(()=>{pct=Math.min(88,pct+8);set(pct);},2500);
+  } else if(phase==='done'){
+    set(100); if(label)label.textContent='Finished ✓';
+    setTimeout(()=>{if(label&&label.textContent==='Finished ✓')label.textContent='Idle';},4000);
+  } else {
+    set(0); if(label)label.textContent='Failed';
+  }
+}
 function appendStyleLog(line){
   const log=$('savedStylesLog'); if(!log)return;
   log.dataset.pending='1';
@@ -1574,11 +1591,13 @@ async function generateStyleThumb(slug,btn){
   const old=btn.textContent; btn.disabled=true; btn.textContent='Generating…';
   $('savedStylesNote').textContent='Generating thumbnail for '+slug+'…';
   appendStyleLog('['+slug+'] Request sent — starting local generation under the memory guard…');
+  thumbProgress('start');
   try{
     const r=await api('/api/thumbs/generate',{slug});
     appendStyleLog('['+slug+'] '+(r.ok?'SUCCESS · thumbnail saved from '+r.key:'FAILED · '+(r.message||'unknown error')));
+    thumbProgress(r.ok?'done':'fail');
     $('savedStylesNote').textContent=r.ok?'New thumbnail saved (run '+r.run+').':(r.message||'Could not generate thumbnail.');
-  }catch(e){appendStyleLog('['+slug+'] FAILED · '+(e.message||e));$('savedStylesNote').textContent='Thumbnail failed: '+(e.message||e);}
+  }catch(e){appendStyleLog('['+slug+'] FAILED · '+(e.message||e));thumbProgress('fail');$('savedStylesNote').textContent='Thumbnail failed: '+(e.message||e);}
   finally{btn.disabled=false;btn.textContent=old;const log=$('savedStylesLog');if(log)delete log.dataset.pending;await renderSavedStyles();}
 }
 async function loadStyle(){

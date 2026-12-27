@@ -280,7 +280,8 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="btns"><button class="btn on" id="setThumbPromptSave">Save thumbnail prompt</button></div>
   <p class="note" id="thumbPromptNote">Used when you press “Generate thumbnail” in Settings or House Generation Style.</p>
   <div id="thumbRows"></div>
-  <div class="lbl">Thumbnail generation activity</div>
+  <div class="lbl">Thumbnail generation activity <span class="note" id="thumbActivityState">Idle</span></div>
+  <div class="bar" role="progressbar" aria-label="Thumbnail generation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="thumbProgressFill" style="width:0%"></div></div>
   <div class="logbox" id="thumbActivityLog" aria-live="polite" style="height:110px"></div>
 </div>
 <div class="thumbs card" id="settings-appearance" tabindex="-1" style="margin-top:0">
@@ -835,6 +836,20 @@ $('useBtn').addEventListener('click',async()=>{
 });
 
 function thumbUrl(key){ if(key.startsWith('ref:')) return '/api/taste/image?kind=ref&key='+encodeURIComponent(key.slice(4)); return '/api/taste/image?kind=cand&key='+encodeURIComponent(key);}
+let THUMB_PROG=null;
+function thumbProgress(phase){
+  const bar=$('thumbProgressFill'), track=bar&&bar.parentElement, label=$('thumbActivityState');
+  if(!bar)return;
+  if(THUMB_PROG){clearInterval(THUMB_PROG);THUMB_PROG=null;}
+  const set=pct=>{bar.style.width=pct+'%';if(track)track.setAttribute('aria-valuenow',String(pct));};
+  if(phase==='start'){
+    set(18); if(label)label.textContent='Working…';
+    let pct=18; THUMB_PROG=setInterval(()=>{pct=Math.min(88,pct+8);set(pct);},2500);
+  } else if(phase==='done'){
+    set(100); if(label)label.textContent='Finished ✓';
+    setTimeout(()=>{if(label&&label.textContent==='Finished ✓')label.textContent='Idle';},4000);
+  } else { set(0); if(label)label.textContent='Failed'; }
+}
 async function loadThumbs(){
   const d=await api('/api/thumbs');
   renderActiveThumb(d); renderThumbRows(d);
@@ -864,12 +879,14 @@ function renderThumbRows(d){
       const old=gen.textContent; gen.disabled=true; gen.textContent='Generating…';
       sub.textContent='Generating an example thumbnail under the memory guard…';
       const log=$('thumbActivityLog'); if(log){log.dataset.pending='1';log.textContent=(log.textContent?log.textContent+'\n':'')+new Date().toTimeString().slice(0,8)+' ['+st.slug+'] Request sent — starting local generation…';}
+      thumbProgress('start');
       try{
         const r=await api('/api/thumbs/generate',{slug:st.slug});
         sub.textContent=r.ok?('Thumbnail: run '+r.run):(r.message||'Could not generate thumbnail.');
         if(log)log.textContent+='\n'+new Date().toTimeString().slice(0,8)+' ['+st.slug+'] '+(r.ok?'SUCCESS · thumbnail saved from '+r.key:'FAILED · '+(r.message||'unknown error'));
+        thumbProgress(r.ok?'done':'fail');
         if(r.ok) loadThumbs();
-      }catch(e){sub.textContent='Thumbnail failed: '+(e.message||e);if(log)log.textContent+='\n'+new Date().toTimeString().slice(0,8)+' ['+st.slug+'] FAILED · '+(e.message||e);}
+      }catch(e){sub.textContent='Thumbnail failed: '+(e.message||e);thumbProgress('fail');if(log)log.textContent+='\n'+new Date().toTimeString().slice(0,8)+' ['+st.slug+'] FAILED · '+(e.message||e);}
       finally{if(log)delete log.dataset.pending;gen.disabled=false;gen.textContent=old;loadThumbs();}
     });
     btns.appendChild(gen);

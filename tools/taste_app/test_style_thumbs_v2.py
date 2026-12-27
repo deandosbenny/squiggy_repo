@@ -139,14 +139,18 @@ class ThumbnailGenerationTests(unittest.TestCase):
         for token in ("id=\"savedStylesSection\"", "id=\"savedStylesList\"", "id=\"deleteSavedStyleBtn\"",
                       "selectSavedStyle(", "generateStyleThumb(", "What is a House Style?",
                       "id=\"sqModal\"", "function sqConfirm(", "await sqConfirm(",
-                      "id=\"savedStylesLog\"", "appendStyleLog(", "Thumbnail generation activity"):
+                      "id=\"savedStylesLog\"", "appendStyleLog(", "Thumbnail generation activity",
+                      "id=\"thumbProgressFill\"", "function thumbProgress(", "thumbProgress('start')"):
             self.assertIn(token, old, token)
         self.assertNotIn("if(!confirm('Generate a new example thumbnail", old)
         for token in ("id=\"setThumbPrompt\"", "id=\"setThumbPromptSave\"",
                       "Generate new thumbnail", "/api/thumbs/generate",
-                      "id=\"thumbActivityLog\"", "Request sent — starting local generation"):
+                      "id=\"thumbActivityLog\"", "id=\"thumbProgressFill\"",
+                      "function thumbProgress(", "thumbProgress('start')",
+                      "Request sent — starting local generation"):
             self.assertIn(token, v6, token)
         self.assertIn("/api/thumbs/generate", app)
+        self.assertIn('self.send_header("Cache-Control", "no-store")', app)
 
 
 if __name__ == "__main__":

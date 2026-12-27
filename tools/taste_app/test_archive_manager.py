@@ -136,7 +136,15 @@ class ArchiveManagerTests(unittest.TestCase):
         self.assertIn("galTrashKeys(", old)
         self.assertIn("isoTrash(", old)
         for group in ("Image Creation", "Image Adjustments", "My AI Model", "My Settings"):
-            self.assertIn(f'<div class="nav-group">{group}</div>', v6)
+            self.assertIn(f'>{group}</button>', v6)
+        self.assertIn('function initNavGroups()', v6)
+        self.assertIn('aria-expanded', v6)
+        self.assertIn('aria-controls="navgrp-creation"', v6)
+        self.assertIn('NAV_STATE_KEY', v6)
+        self.assertIn('initNavGroups(); boot().then(route);', v6)
+        self.assertIn('background:var(--field);border:1px solid var(--line)', v6)
+        self.assertIn('.nav-items[hidden]{display:none}', v6)
+        self.assertIn('navExpandFor(h);', v6)
 
     def test_trash_and_archive_saved_pattern_all_tile_variants(self):
         import pattern_studio

@@ -18,8 +18,13 @@ html:not([data-theme="dark"]) .brand .logo-on-dark{display:none}
 .nav a{display:block;padding:7px 10px;border-radius:var(--r-btn);color:var(--muted);text-decoration:none;font-size:14px}
 .nav a.on{background:var(--bg);color:var(--ink);font-weight:600}
 .nav .sep{height:1px;background:var(--line);margin:8px 0}
-.nav-group{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:10px 10px 4px;opacity:.8}
-.nav .nav-group+.nav-group{margin-top:4px}
+.nav-group{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:8px;padding:8px 11px;font-family:inherit;font-size:11.5px;font-weight:700;line-height:1.2;letter-spacing:.07em;text-transform:uppercase;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:var(--r-btn);cursor:pointer;text-align:left}
+.nav-group:first-child{margin-top:0}
+.nav-group:hover,.nav-group:focus-visible{border-color:var(--accent)}
+.nav-group::after{content:'▾';font-size:11px;color:var(--ink2);transition:transform .15s}
+.nav-group[aria-expanded="false"]::after{content:'▸'}
+.nav-items{padding-top:4px}
+.nav-items[hidden]{display:none}
 .nav .later{opacity:.55;pointer-events:none}
 .rail .foot{margin-top:auto;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:var(--s1)}
 section.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
@@ -149,6 +154,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   body:has(#fontgenView:not(.hidden)) .nav a{flex:0 0 auto;padding:6px 9px}
   body:has(#fontgenView:not(.hidden)) .nav .sep,
   body:has(#fontgenView:not(.hidden)) .nav-group{display:none}
+  body:has(#fontgenView:not(.hidden)) .nav-items{display:contents}
   body:has(#fontgenView:not(.hidden)) section.main{grid-column:1;grid-row:2;min-height:0}
   body:has(#fontgenView:not(.hidden)) .stage{padding:10px}
   .fg-grid{grid-template-columns:minmax(0,1fr);gap:7px}
@@ -159,26 +165,34 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
 <aside class="rail">
   <h2 class="brand"><img class="logo-on-light" src="/assets/squiggy-logo-transparent.png" alt=""><img class="logo-on-dark" src="/assets/squiggy-logo-transparent-light.png" alt="">Squiggy<small>local image studio</small></h2>
   <nav class="nav">
-    <div class="nav-group">Image Creation</div>
-    <a class="on" id="navGen" href="#generate">Generate</a>
-    <a href="#gallery">Gallery</a>
-    <a href="#curate">Curate</a>
-    <a href="#style">Style</a>
-    <a href="#bulk">Bulk</a>
-    <a href="#ranker">Ranker</a>
-    <a href="#refs">References</a>
-    <div class="nav-group">Image Adjustments</div>
-    <a href="#isolated">Isolated Images</a>
-    <a href="#patterns">Patterns</a>
-    <a href="#savedpatterns">Saved Patterns</a>
-    <a href="#fontgen">Font Generator</a>
-    <div class="nav-group">My AI Model</div>
-    <a href="#refine">Refine</a>
-    <a href="#mymodel">My model</a>
-    <div class="nav-group">My Settings</div>
-    <a id="navSettings" href="#settings">Settings</a>
-    <a href="#export">Export</a>
-    <a href="#archive">Archive</a>
+    <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-creation" data-group="creation">Image Creation</button>
+    <div class="nav-items" id="navgrp-creation">
+      <a class="on" id="navGen" href="#generate">Generate</a>
+      <a href="#gallery">Gallery</a>
+      <a href="#curate">Curate</a>
+      <a href="#style">Style</a>
+      <a href="#bulk">Bulk</a>
+      <a href="#ranker">Ranker</a>
+      <a href="#refs">References</a>
+    </div>
+    <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-adjust" data-group="adjust">Image Adjustments</button>
+    <div class="nav-items" id="navgrp-adjust">
+      <a href="#isolated">Isolated Images</a>
+      <a href="#patterns">Patterns</a>
+      <a href="#savedpatterns">Saved Patterns</a>
+      <a href="#fontgen">Font Generator</a>
+    </div>
+    <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-model" data-group="model">My AI Model</button>
+    <div class="nav-items" id="navgrp-model">
+      <a href="#refine">Refine</a>
+      <a href="#mymodel">My model</a>
+    </div>
+    <button type="button" class="nav-group" aria-expanded="true" aria-controls="navgrp-settings" data-group="settings">My Settings</button>
+    <div class="nav-items" id="navgrp-settings">
+      <a id="navSettings" href="#settings">Settings</a>
+      <a href="#export">Export</a>
+      <a href="#archive">Archive</a>
+    </div>
   </nav>
   <div class="foot">GPU ready · one job at a time<br>Local only · nothing uploaded</div>
 </aside>
@@ -306,7 +320,7 @@ aside.panel{background:var(--surface);border-left:1px solid var(--line);padding:
   <div class="btns"><button class="btn" id="tokRotate">Rotate token</button><button class="btn hidden" id="tokReload" onclick="location.reload()">Reload this page</button></div>
   <div class="note" id="tokNote">Rotating signs out open pages. You will need to reload.</div>
   <div class="lbl">Pattern Studio default paper colour</div>
-  <div class="btns"><input type="color" id="setPatternPaper" value="#F3ECDC" aria-label="Default paper colour" style="width:54px;height:32px;padding:2px;border:1px solid var(--line2);border-radius:8px;background:var(--bg)"><button class="btn on" id="setPatternPaperSave">Save paper colour</button></div>
+  <div class="btns"><input type="color" id="setPatternPaper" value="#F3ECDC" aria-label="Default paper colour" style="width:54px;height:32px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--bg)"><button class="btn on" id="setPatternPaperSave">Save paper colour</button></div>
   <p class="note">Warm cream (#F3ECDC) by default. Applies to “Warm paper (default)” in Pattern Studio's Background picker and to the rendered tile's tone balance. Saved on this machine; no existing artwork is changed.</p>
   <div class="note" id="paperNote"></div>
 </div>
@@ -867,8 +881,32 @@ function jumpSet(ev,id){
   el.focus({preventScroll:true});
   el.scrollIntoView({behavior:'auto',block:'start'});
 }
+const NAV_STATE_KEY='squiggy-nav-groups';
+function navGroupsState(){try{return JSON.parse(localStorage.getItem(NAV_STATE_KEY)||'{}')}catch(_){return {}}}
+function setNavGroup(key,open){
+  const b=document.querySelector(`.nav-group[data-group="${key}"]`); if(!b) return;
+  const items=document.getElementById(b.getAttribute('aria-controls'));
+  b.setAttribute('aria-expanded',open?'true':'false');
+  if(items) items.hidden=!open;
+  const st=navGroupsState(); st[key]=!!open;
+  try{ localStorage.setItem(NAV_STATE_KEY,JSON.stringify(st)); }catch(_){}
+}
+function navExpandFor(hash){
+  const a=document.querySelector(`.nav a[href="#${hash}"]`);
+  const items=a&&a.closest('.nav-items');
+  const b=items&&document.querySelector(`.nav-group[aria-controls="${items.id}"]`);
+  if(b&&b.getAttribute('aria-expanded')==='false') setNavGroup(b.dataset.group,true);
+}
+function initNavGroups(){
+  const st=navGroupsState();
+  document.querySelectorAll('.nav-group').forEach(b=>{
+    setNavGroup(b.dataset.group, st[b.dataset.group]!==false);
+    b.addEventListener('click',()=>setNavGroup(b.dataset.group,b.getAttribute('aria-expanded')!=='true'));
+  });
+}
 function route(){
   const h=(location.hash||'#generate').slice(1);
+  navExpandFor(h);
   const settings=h==='settings'||h.startsWith('settings-');
   const fontgen=h==='fontgen';
   const archive=h==='archive';
@@ -1499,7 +1537,7 @@ function openV6Lb(src,cap){ if(!src) return; $('v6LbImg').src=src; $('v6LbCap').
 function closeV6Lb(){ $('v6Lb').hidden=true; $('v6LbImg').src=''; }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeV6Lb(); });
 showTheme(document.documentElement.dataset.theme==='dark'?'dark':'light');
-boot().then(route);
+initNavGroups(); boot().then(route);
 async function loadSettings(){ SETTINGS=await api('/api/settings'); CHECKS=SETTINGS.feedback_checks||CHECKS; }
 let AR_POLL=null;
 async function loadArchive(){

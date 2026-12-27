@@ -171,6 +171,107 @@ def clean_components2(rgba, min_area=None, near_px=6, min_alpha=24):
                                           "kept_near_small": kept_small}
 
 
+def paper_margin_stats(rgb, paper_rgb, ring_frac=0.04):
+    """Measure the outer paper margin's luminance/variance and colour distance
+    to paper_rgb. Used to judge whether an enclosed region is paper-like."""
+    rgb = np.array(rgb, dtype=float)
+    h, w = rgb.shape[:2]
+    t = max(1, int(round(min(h, w) * ring_frac)))
+    ring = np.concatenate([rgb[:t].reshape(-1, 3), rgb[-t:].reshape(-1, 3),
+                           rgb[:, :t].reshape(-1, 3), rgb[:, -t:].reshape(-1, 3)])
+    lum = ring.mean(axis=1)
+    keep = lum >= np.percentile(lum, 20)
+    sample = ring[keep] if keep.any() else ring
+    return {"margin_lum": float(sample.mean(axis=1).mean()),
+            "margin_std": float(sample.mean(axis=1).std()),
+            "margin_paper_dist": float(np.median(np.linalg.norm(sample - paper_rgb, axis=1)))}
+
+
+def knock_out_counters(rgba, paper_rgb, margin=None, mode="auto",
+                       min_area=120, lum_tol=25.0, std_factor=1.6,
+                       stroke_lum=140.0, min_dark_ring=0.55,
+                       paper_colour_tol=55.0):
+    """Knock out enclosed letter/figure counters (holes in D, e, a, o).
+
+    mode='never': no change.
+    mode='always': knock out every enclosed transparent cavity whose perimeter
+        is predominantly dark stroke.
+    mode='auto': knock out dark-stroke-bounded enclosed regions that are either
+        (a) already transparent, or (b) paper-like bright pixels close to
+        paper_rgb (when a cutout model filled a letter counter with paper).
+        Shaded interiors (gear face, eye.png body) are darker than paper and
+        stay opaque. Returns (rgba, report).
+    """
+    import cv2
+    if mode not in ("auto", "always", "never"):
+        raise ValueError("counter_mode must be auto, always or never")
+    arr = np.array(rgba.convert("RGBA"))
+    a = arr[..., 3]
+    rgb = arr[..., 0:3].astype(float)
+    lum = rgb.mean(axis=2)
+    paper = np.array(paper_rgb, dtype=float)
+    paper_dist = np.linalg.norm(rgb - paper, axis=2)
+    if margin is None:
+        margin = paper_margin_stats(rgb, paper)
+    if mode == "always":
+        candidate = (a < 10).astype(np.uint8)
+    else:
+        # enclosed paper-like regions (whether alpha=0 or filled by the model)
+        candidate = (((a < 10) & (lum >= 120) & (paper_dist < paper_colour_tol)) |
+                     ((a > 120) & (lum >= 140) &
+                      (paper_dist < paper_colour_tol))).astype(np.uint8)
+    num, labels, stats, _ = cv2.connectedComponentsWithStats(candidate, connectivity=8)
+    if num <= 1:
+        return rgba, {"mode": mode, "knocked": 0, "cavities": 0}
+    border = set(np.unique(np.concatenate(
+        [labels[0], labels[-1], labels[:, 0], labels[:, -1]])).tolist())
+    kernel = np.ones((7, 7), np.uint8)
+    knocked, cavities, knocked_areas = [], 0, []
+    for lab in range(1, num):
+        area = int(stats[lab, cv2.CC_STAT_AREA])
+        if lab in border or area < min_area or area > 25000:
+            continue
+        sel = labels == lab
+        dil = cv2.dilate(sel.astype(np.uint8), kernel) > 0
+        ring = dil & ~sel
+        if not ring.any():
+            continue
+        dark_frac = float((lum[ring] < stroke_lum).mean())
+        if dark_frac < min_dark_ring:
+            continue  # not bounded by dark stroke -> real shaded interior
+        cavities += 1
+        cav_lum = lum[sel]
+        low_variance = float(cav_lum.std()) <= max(6.0, margin["margin_std"] * std_factor)
+        paper_like = float(np.median(paper_dist[sel])) <= 45.0
+        near_paper_bright = abs(float(cav_lum.mean()) - margin["margin_lum"]) <= lum_tol
+        compact = area <= 1500 and float(area) / max(stats[lab, 2] * stats[lab, 3], 1) >= 0.45
+        if mode == "always" or ((low_variance and near_paper_bright) or paper_like) and compact:
+            knocked.append(lab)
+            knocked_areas.append(area)
+    if knocked:
+        arr[..., 3] = np.where(np.isin(labels, knocked), 0, a).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA"), {"mode": mode, "knocked": len(knocked),
+                                           "cavities": cavities,
+                                           "knocked_areas": knocked_areas}
+
+
+def decontaminate_edges(rgba, paper_rgb, floor=0.06, ceil=0.96):
+    """Un-multiply semi-transparent edge RGB against the measured paper colour
+    so pencil-edge pixels do not carry a pale cream fringe on #181818.
+    Only 0 < alpha < ceil is touched; opaque interior tones are untouched."""
+    arr = np.array(rgba.convert("RGBA"))
+    a = arr[..., 3].astype(float) / 255.0
+    band = (a >= floor) & (a < ceil)
+    if not band.any():
+        return rgba, {"decontaminated_px": 0}
+    paper = np.array(paper_rgb, dtype=float)
+    rgb = arr[..., 0:3].astype(float)
+    ab = a[band][:, None]
+    fg = (rgb[band] - (1.0 - ab) * paper) / np.maximum(ab, floor)
+    arr[..., 0:3][band] = np.clip(fg, 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA"), {"decontaminated_px": int(band.sum())}
+
+
 def cavity_check(rgba, min_cavity_px=64, suspect_frac=0.05):
     """Conservative interior-cavity check: flood-fill transparency from the
     image border; transparent regions never reached are enclosed cavities
@@ -294,10 +395,12 @@ def default_method_for(key, config=None):
 DEFAULT_CONFIG = {"ink_mode": "legacy", "default_method": "ai",
                   "model": "u2net", "strip_frame": True,
                   "decontaminate": True, "silhouette_fill": False,
-                  "clean_mode": "near", "cavity_qa": True}
+                  "clean_mode": "near", "cavity_qa": True,
+                  "counter_mode": "auto", "edge_decontaminate": True}
 LEGACY_CONFIG = {"ink_mode": "legacy", "default_method": None, "model": "u2net", "strip_frame": False,
                  "decontaminate": True, "silhouette_fill": False,
-                 "clean_mode": "legacy", "cavity_qa": False}
+                 "clean_mode": "legacy", "cavity_qa": False,
+                 "counter_mode": "never", "edge_decontaminate": False}
 
 
 def normalize_config(config=None):
@@ -378,6 +481,13 @@ def isolate_image(src_path, method="ink", config=None, precut_path=None, ink=Non
         else:
             rgba, comp = clean_components(rgba)
     report["components"] = comp
+    if cfg["counter_mode"] != "never":
+        rgba, counter_rep = knock_out_counters(
+            rgba, report["paper"]["paper_rgb"], mode=cfg["counter_mode"])
+        report["counters"] = counter_rep
+    if cfg["edge_decontaminate"]:
+        rgba, edge_rep = decontaminate_edges(rgba, report["paper"]["paper_rgb"])
+        report["edge"] = edge_rep
     report["cavity"] = cavity_check(rgba)
     return rgba, report
 
@@ -406,6 +516,7 @@ def make(key, method, name, crop=True, ink=None, clean=True, config=None, precut
     meta = {"file": out.name, "source": key, "method": method, "cropped": bool(crop),
             "size": list(rgba.size), "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "config": cfg, "paper": report["paper"], "strip": report.get("strip"),
+            "counters": report.get("counters"), "edge": report.get("edge"),
             "cavity": cavity, "qa": qa}
     out.with_suffix(".json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return {"ok": True, **meta, "url": f"/api/transparent/file?name={out.name}"}

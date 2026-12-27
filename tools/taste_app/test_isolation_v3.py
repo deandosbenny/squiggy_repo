@@ -218,3 +218,46 @@ class MakeConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CounterAndDecontamTests(unittest.TestCase):
+    def test_counter_modes_knock_out_paper_counters_only(self):
+        # Enclosed paper-coloured counter inside a dark stroke (as u2net fills
+        # the e/a/o counters), surrounded by a measured paper margin.
+        arr = np.zeros((120, 120, 4), np.uint8)
+        arr[..., 0:3] = (200, 194, 184)
+        arr[..., 3] = 255
+        arr[20:100, 20:100, 0:3] = (50, 48, 45)
+        arr[42:78, 42:78, 0:3] = (200, 194, 184)  # 1296 px compact counter
+        base = Image.fromarray(arr, "RGBA")
+        no_cav, r0 = transparent.knock_out_counters(Image.new("RGBA", (120, 120), (200, 194, 184, 0)), [200, 194, 184], mode="auto")
+        auto, r1 = transparent.knock_out_counters(base, [200, 194, 184], mode="auto")
+        self.assertEqual(r0["knocked"], 0)
+        self.assertEqual(int(np.array(base.split()[3])[60, 60]), 255)
+        self.assertGreaterEqual(r1["knocked"], 1)
+        self.assertIn(1296, r1["knocked_areas"])
+        self.assertEqual(int(np.array(auto.split()[3])[60, 60]), 0)
+        with self.assertRaises(ValueError):
+            transparent.knock_out_counters(base, [200, 194, 184], mode="bogus")
+
+    def test_edge_decontamination_removes_paper_fringe(self):
+        arr = np.zeros((20, 20, 4), np.uint8)
+        paper = np.array([200, 194, 184], float)
+        graphite = np.array([50, 48, 45], float)
+        alpha = 0.5
+        arr[..., 0:3] = np.clip(alpha * graphite + (1 - alpha) * paper, 0, 255).astype(np.uint8)
+        arr[..., 3] = 128
+        out, rep = transparent.decontaminate_edges(Image.fromarray(arr, "RGBA"), [200, 194, 184])
+        px = np.array(out)[10, 10]
+        self.assertEqual(rep["decontaminated_px"], 400)
+        self.assertTrue((np.abs(px[:3].astype(float) - graphite) < 10).all())
+        self.assertEqual(int(px[3]), 128)
+
+    def test_default_config_enables_auto_counters_and_edge_decontamination(self):
+        self.assertEqual(transparent.DEFAULT_CONFIG["counter_mode"], "auto")
+        self.assertTrue(transparent.DEFAULT_CONFIG["edge_decontaminate"])
+        self.assertEqual(transparent.LEGACY_CONFIG["counter_mode"], "never")
+        self.assertFalse(transparent.LEGACY_CONFIG["edge_decontaminate"])
+        eval_text = (Path(__file__).resolve().parents[2] / "scripts/eval_bg_removal.py").read_text()
+        self.assertIn('"ai-counters"', eval_text)
+        self.assertIn('"ai-counters-always"', eval_text)

@@ -44,6 +44,12 @@ CONFIGS = {
                            "clean_mode": "near", "cavity_qa": True}),
     "ai-vitmatte": ("ai", {"model": "vitmatte", "strip_frame": True,
                            "clean_mode": "near", "cavity_qa": True}),
+    "ai-counters": ("ai", {"model": "u2net", "strip_frame": True,
+                           "clean_mode": "near", "cavity_qa": True,
+                           "counter_mode": "auto", "edge_decontaminate": True}),
+    "ai-counters-always": ("ai", {"model": "u2net", "strip_frame": True,
+                                  "clean_mode": "near", "cavity_qa": True,
+                                  "counter_mode": "always", "edge_decontaminate": True}),
 }
 # rembg 2.0.94 session registry (checked 2026-12-26); anything else is unsupported here.
 REMBG_SESSIONS = {"u2net", "u2netp", "isnet-general-use", "isnet-anime", "birefnet-general",
@@ -66,6 +72,8 @@ def build_fixtures(dest):
         ("street-sign-source.png", bench / "20261225T092151/candidate-00.png"),
         ("cutting-board-source.png", bench / "20261225T093306/candidate-00.png"),
         ("robot-source.png", bench / "20261224T101119/candidate-00.png"),
+        ("deandos-zine-lettering.png", bench / "20261226T203133/candidate-00.png"),
+        ("deandos-linocut.png", bench / "20261226T203109/candidate-00.png"),
     ]
     made = []
     for name, src in plan:
